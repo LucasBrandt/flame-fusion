@@ -3,6 +3,7 @@ mod ast;
 mod bounds;
 mod bridge;
 mod captures;
+mod cuts;
 mod codegen;
 mod consteval;
 mod discards;
@@ -35,6 +36,7 @@ mod typename;
 mod types;
 mod widths;
 
+use std::io::IsTerminal;
 use std::rc::Rc;
 use std::collections::HashSet;
 
@@ -71,6 +73,14 @@ RubyVM::InstructionSequence.compile($below[0], __FILE__, File.expand_path(__FILE
 __END__
 "#;
 const LARGE: usize = 300_000;
+
+// Before a program that goes straight on to Ruby. That keeps no text of what it has read, and a panic has to look up where it was.
+const PIPED: &str = r#"# Ruby is not going to know the text of what it reads from a pipe. What is below __END__ is left for the program itself.
+below = __FILE__ == $0 ? Object.send(:remove_const, :DATA) : File.open(__FILE__).tap { |file| nil until file.gets == "__END__\n" }
+$below = below.set_encoding("UTF-8").read, __LINE__ + 3
+RubyVM::InstructionSequence.compile($below[0], __FILE__, File.expand_path(__FILE__), $below[1]).eval
+__END__
+"#;
 
 const USAGE: &str = "usage: verneuil [options] file.rs      prints it as Ruby, to run with `ruby`
        verneuil [options] Cargo.toml   a package, or its directory: see verneuil-cargo --help
@@ -425,6 +435,8 @@ fn work() {
     let mut text = format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body);
     if restarts && text.len() > LARGE {
         text.insert_str(0, RESTART);
+    } else if output.is_empty() && body.contains("Rust.places ") && std::fs::metadata("/dev/stdout").is_ok_and(|to| !to.is_file()) && !std::io::stdout().is_terminal() {
+        text.insert_str(0, PIPED);
     }
     if output.is_empty() {
         print!("{}", text);

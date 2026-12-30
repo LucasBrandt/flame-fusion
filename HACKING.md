@@ -40,6 +40,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/findings.rs` | What only shows while compiling and changes what is written already. |
 | `src/bounds.rs` | What numbers can be at a place in a function, from conditions, ranges and types: which sums need no check for overflow, which indices none for being there. |
 | `src/options.rs`, `src/copies.rs` | Options that nobody ever sees whole (`if let Some(x) = m.get(k)`), done without making one; Copy structs that are only read by whoever they are lent to, so that no copy is made. |
+| `src/cuts.rs` | What patterns have taken out of an array by the time it is dropped, whichever way control went. |
 | `src/captures.rs` | What closures hold, by rustc's rules: for their code, and for programs that ask how large they are. |
 | `src/layout.rs`, `src/memory.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules; pointers, places and bytes, for programs that look at memory. |
 | `src/places.rs` | Where in the Rust a panic comes from. |
@@ -166,6 +167,13 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   a side of `&&`, the body of a closure, the end of a block since 2024 (`Gen::ends_here`). There each operand is followed by its own.
 - Every mention of a `const` is a value of its own. It is copied (`Gen::is_new_each_time`) unless it is Copy, has nothing in it that can change, or is only
   looked at where it is mentioned (`Gen::only_looked_at`).
+- rustc drops an array in pieces, the last one first (`b c d a`), where any of it may be gone by then: whichever way led there, and all ways that leave the
+  function, or go on with a loop, are one (rustc's elaborate_drop.rs). The pieces are those of all patterns in the function. `src/cuts.rs` follows control through
+  the body for that, with the walk that also finds what closures hold; `Gen::cuts_here` writes `x&.cut_at(..)` ahead of the drops, `Gen::way_out` notes
+  that somebody left another way. Only functions with a `[a, ..]` in a pattern pay for it, and in low mode those with an `x = ..`.
+- A `collect` into a Vec out of a Vec's `into_iter()` puts the new one where the old one is if the items fit (std's in_place_collect.rs). That shows
+  if it panics half way: what is left goes after what was collected then, and before it otherwise. `Iter#in_place?` knows, `.fixed`, `.sized(..)` tell it
+  about the source and `.anew`, `.fit(..)` about the result (`Gen::whose_room`, `Gen::anew`); sizes are only told to programs in which it matters (`"room"`).
 
 Closures:
 
@@ -348,6 +356,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 Ruby reads and compiles all of a file before it does anything, and a program that needs a large stack has to start twice
 (`Rust.run(deep: true)`). So one over 300 KB, the compiler first of all, is written below an `__END__`, with a few lines above
 it that start it again (`RESTART` in `src/main.rs`): it is read once. Whoever reads generated Ruby has to look there.
+Any program that goes to a pipe instead of a file is, too (`PIPED`): Ruby keeps no text of what it reads from one, and a panic looks up where it was.
 
 A program only gets the part of `runtime/*.rb` that it can reach, and what can be reached is decided by
 names alone: `src/trim.rs` says how. A method stays if its name comes up in anything else that stays, as
@@ -390,7 +399,7 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
-| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
@@ -479,18 +488,11 @@ Each with a program that shows it. Take one out when it is fixed.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`), except for `next` and `nth` of a
   `RangeFromIter` (a method called `.._otherwise` in src/std is taken by crates that differ from the program). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
-- An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped in pieces, last one first (`b c d a`), by rustc even if the
-  program took the other branch: `Gen::note_parts`. Not here if several branches take it apart in other places and all end in `return` or `continue`:
-  `fn g(c: i32) { let x = mk(); if c == 1 { let [_, a, ..] = x; return; } if c == 2 { let [.., a, _] = x; return; } }`.
-- A program that Ruby reads from a pipe (`| ruby -`) has no text to look a panic up in: on a line with several calls that can panic it says `<unknown>:0:0`,
-  and an index past 2^63 is not named. One over 300 KB that needs a large stack keeps its text (`$below`): `tests/through_a_pipe.rs`.
-- After a panic half way through a `collect` out of a Vec's `into_iter()`: std may make the new Vec where the old one is, and what is left then
-  goes after what was collected. Here it always does; there only if the new items are no larger, nor aligned differently, and the result is
-  a Vec (`Iter#in_place?`).
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.
 - A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder. Whoever goes on with the `u8` afterwards mostly
   stops with a NoMethodError.
-- `x = S { .. }`, for a variable whose address somebody has asked for: here that is another object, somewhere else. (It cannot take over the old one's
-  address, because that may have moved to a Box that a pointer leads to.)
+- `x = S { .. }` after `x` was moved away: here that is another object, somewhere else, and a pointer to the old `x` leads to where that went. (It
+  cannot take over the address, because a pointer may lead to the old one in a Box, say.) So it is for a map, a Cell or an iterator even if it was
+  not moved. Otherwise the new one is put where the old one was (`Gen::move_in`).

@@ -642,57 +642,112 @@ impl Gen {
         }
     }
 
-    // An array that a pattern takes apart anywhere in the function is dropped in pieces, the last one first, even if it was another branch
-    // that was taken: notes where this pattern would cut the array `e`. Not if nobody comes back from there.
-    pub(super) fn note_parts(&mut self, e: &Expr, p: &Pat) {
-        if !self.destructors || !p.has(&|x| matches!(x.kind, PatKind::Slice(_))) {
-            return;
-        }
-        let mut whole = e;
-        while let ExprKind::Field(x, _) = &whole.kind {
-            whole = x;
-        }
-        let t = self.own_ty(e);
-        if !matches!(&whole.kind, ExprKind::Path(name) if name.is_self() || self.variable(name).is_some()) || !self.needs_drop(&t) {
-            return;
-        }
-        let root = self.expr(whole);
-        let place = if whole.id == e.id { root.clone() } else { format!("({} && {})", root, self.expr(e)) };
-        for p in spread(p) {
-            self.cuts_of(&place, &p, &mut |cut| self.parted.borrow_mut().push(Cut { of: root.clone(), text: cut, always: true }));
-        }
-    }
-
-    // Nobody comes back from where the patterns after the first `known` are, unless by a panic: those all go the same way.
-    pub(super) fn leaves_cuts(&self, known: usize) {
-        self.parted.borrow_mut().iter_mut().skip(known).for_each(|c| c.always = false);
-    }
-
-    fn cuts_of(&self, place: &str, p: &Pat, found: &mut dyn FnMut(String)) {
-        let is_rest = |p: &Pat| matches!(&p.kind, PatKind::Rest) || matches!(&p.kind, PatKind::Bind(_, _, _, Some(s)) if matches!(s.kind, PatKind::Rest));
-        let (items, list) = match &p.kind {
-            PatKind::Slice(items) => (items, is_con(&self.cx.full(&self.cx.types[p.id]), "Array")),
-            PatKind::Tuple(items) => (items, false),
-            PatKind::Struct(_, fields) => {
-                return fields.iter().filter(|f| !is_object_method(&f.name)).for_each(|f| self.cuts_of(&format!("{}&.{}", place, ident(&f.name)), &f.pat, found));
-            }
-            _ => return,
-        };
-        let rest = items.iter().position(is_rest);
-        let mut cuts = Vec::new();
-        for (i, x) in items.iter().enumerate() {
-            let at = match rest {
-                Some(r) if i > r => format!("-{}", items.len() - i),
-                _ => i.to_string(),
+    // Finds the arrays that patterns take apart in a function or a closure, whose variables are in the scopes from the innermost one on.
+    // => those of whatever is around it
+    pub(super) fn find_cuts(&mut self, body: Body) -> (Vec<Cut>, usize) {
+        let mut all = Vec::new();
+        if self.destructors && self.cx.slices || self.cx.low && self.cx.renews {
+            let whole;
+            (all, whole) = match body {
+                Body::Of(f) => self.cx.cuts_in_fn(f),
+                Body::Closure(e) => self.cx.cuts_in_closure(e),
             };
-            if list && x.has(&|b| matches!(b.kind, PatKind::Bind(_, _, RefKind::Move, _)) && !self.cx.ref_binds.contains_key(&b.id) && !self.cx.is_copy(&self.cx.full(&self.cx.types[b.id]))) {
-                cuts.push(if rest == Some(i) { format!("{}..{}", i, i as i64 - items.len() as i64) } else { at.clone() });
+            all.retain(|c| self.destructors && self.needs_drop(&self.cx.full(&c.ty)));
+            self.whole.extend(whole);
+        }
+        let outer = std::mem::replace(&mut self.cut_from, self.scopes.len() - 1);
+        (std::mem::replace(&mut self.cuts, all), outer)
+    }
+
+    // The variable that a cut is about, and the scope that it ends with. (One from outside of a closure ends with that.)
+    fn cut_home(&self, c: &Cut) -> Option<(String, usize)> {
+        if c.root == 0 {
+            return Some((self.self_name.clone(), self.cut_from));
+        }
+        if let Some(tmp) = self.cut_temps.get(&c.root) {
+            let at = self.scopes.iter().rposition(|s| s.drops.contains(tmp))?;
+            return Some((tmp.clone(), at.max(self.cut_from)));
+        }
+        let at = self.scopes.iter().rposition(|s| s.names.iter().any(|n| n.at == c.root))?;
+        let name = self.scopes[at].names.iter().rfind(|n| n.at == c.root)?;
+        Some((name.ruby.clone(), at.max(self.cut_from)))
+    }
+
+    // `x&.f&.cut_at(1, 3..4)`: from then on, that array goes in pieces.
+    pub(super) fn cut_text(&mut self, name: &str, c: &Cut) -> String {
+        let mut path = Vec::new();
+        for s in &c.steps {
+            if let Some(variant) = s.field.strip_prefix('@') {
+                let of = self.cx.full(&s.of);
+                path.push(self.ctor_name(&of, variant, false));
+            } else if let Some(i) = s.field.strip_prefix('[') {
+                path.push(i.trim_end_matches(']').to_string());
+            } else if let (Some(i), "tuple") = (s.field.strip_prefix('_'), con_name(&self.cx.full(&s.of)).as_str()) {
+                path.push(i.to_string());
+            } else {
+                path.push(format!(":@{}", ident(&s.field)));
             }
-            self.cuts_of(&format!("{}&.at({})", place, at), x, found);
         }
-        if !cuts.is_empty() {
-            found(format!("{}&.cut_at({})", place, cuts.join(", ")));
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for i in &c.at {
+            match runs.last_mut() {
+                Some(r) if r.1 + 1 == *i => r.1 = *i,
+                _ => runs.push((*i, *i)),
+            }
         }
+        let runs: Vec<String> = runs.into_iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{}..{}", a, b) }).collect();
+        if path.is_empty() { format!("{}&.cut_at({})", name, runs.join(", ")) } else { format!("Rust.cut_part({}, [{}], {})", name, path.join(", "), runs.join(", ")) }
+    }
+
+    // What to do about arrays at the end of the innermost scope, before anything in it is dropped.
+    pub(super) fn cuts_here(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        let cuts = std::mem::take(&mut self.cuts);
+        for c in &cuts {
+            let Some((name, _)) = self.cut_home(c).filter(|(_, at)| *at + 1 == self.scopes.len()) else { continue };
+            let cut = self.cut_text(&name, c);
+            // (A panic could come from anywhere, and all of them go the same way.)
+            out.push(match (c.taken, c.flag.as_str()) {
+                (true, "") => cut,
+                (false, "") => format!("{} if $!", cut),
+                (true, flag) => format!("{} if !{} || $!", cut, flag),
+                (false, flag) => format!("{} if {} || $!", cut, flag),
+            });
+        }
+        self.cuts = cuts;
+        out
+    }
+
+    // This way out, `return` or the like, is one of those that take arrays along in pieces, while the end of the block does not, or the other way
+    // around: makes a note of that while running, in front of the value `v`.
+    pub(super) fn way_out(&mut self, id: usize, v: &str) -> String {
+        let mut notes = String::new();
+        let mut cuts = std::mem::take(&mut self.cuts);
+        for c in cuts.iter_mut().filter(|c| c.others.contains(&id)) {
+            let Some((_, at)) = self.cut_home(c) else { continue };
+            if c.flag.is_empty() {
+                c.flag = self.temp();
+            }
+            if !self.scopes[at].places.contains(&c.flag) {
+                self.scopes[at].places.push(c.flag.clone());
+            }
+            notes.push_str(&format!("{} = true; ", c.flag));
+        }
+        self.cuts = cuts;
+        if notes.is_empty() { v.to_string() } else { format!("({}{})", notes, or_nil(v.to_string())) }
+    }
+
+    // Before `target` gets something else, it may be in pieces.
+    pub(super) fn cuts_before(&mut self, target: &Expr) -> String {
+        let cuts = std::mem::take(&mut self.cuts);
+        let mut out = String::new();
+        for c in cuts.iter().filter(|c| c.assigned.contains(&target.id)) {
+            if let Some((name, _)) = self.cut_home(c) {
+                out.push_str(&format!("{}; ", self.cut_text(&name, c)));
+            }
+        }
+        self.cuts = cuts;
+        out
     }
 
     pub(super) fn if_expr(&mut self, e: &Expr, word: &str) -> String {
@@ -703,7 +758,6 @@ impl Gen {
                 self.listen(e);
             }
             let mark = self.temps.len();
-            let parted = self.parted.borrow().len();
             if let ExprKind::Let(p, _) = &c.kind {
                 self.note_read(p, &[&|f: &mut dyn FnMut(&Expr)| walk_block(then, f)]);
             }
@@ -712,9 +766,6 @@ impl Gen {
             let known = self.mark();
             self.learn(c, e);
             let body = self.block_body(then);
-            if self.cx.diverges(then) {
-                self.leaves_cuts(parted);
-            }
             self.back_to(known);
             let known = self.mark();
             self.learn_not(c, e);
@@ -993,12 +1044,7 @@ impl Gen {
                     }
                 }
                 self.takes = takes;
-                let parted = self.parted.borrow().len();
-                self.note_parts(subject, &p);
                 let body = self.body_of(&a.body);
-                if self.cx.expr_diverges(&a.body) {
-                    self.leaves_cuts(parted);
-                }
                 let last = self.scopes.len() - 1;
                 self.scopes[last].places.retain(|at| !kept.contains(at));
                 let body = or_nil(self.close_scope(body, false));

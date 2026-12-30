@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use crate::ast::*;
+use crate::cuts::*;
 use crate::infer::*;
 use crate::memory::is_box;
 use crate::names::position;
@@ -17,18 +18,18 @@ pub enum Use {
 
 // A variable from outside, or a part of one: `(*x.0).name`.
 #[derive(Clone, Debug)]
-struct Held {
-    root: usize,
+pub struct Held {
+    pub root: usize,
     spent: bool,
-    steps: Vec<Step>,
-    ty: Ty,
-    cut: bool, // an element of a list stands for the list, and nothing further down matters
+    pub steps: Vec<Step>,
+    pub ty: Ty,
+    pub cut: bool, // an element of a list stands for the list, and nothing further down matters
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct Step {
-    field: String, // or * for what a reference or a Box leads to
-    of: Ty,
+pub struct Step {
+    pub field: String, // or * for what a reference or a Box leads to; for src/cuts.rs also `[1]`, and `@Some` for what a variant has
+    pub of: Ty,
 }
 
 // A variable from outside, or a field of one, up to the first reference or Box on the way.
@@ -49,7 +50,8 @@ impl Held {
     }
 }
 
-struct Finder<'a> {
+pub struct Finder<'a> {
+    pub flow: Option<Flow>, // for those who only want to know what is gone by when, see src/cuts.rs
     cx: &'a Cx,
     inner: HashSet<usize>, // the patterns whose variables are the closure's own
     moves: bool,
@@ -57,7 +59,7 @@ struct Finder<'a> {
     doubt: Option<String>,
 }
 
-fn collect(p: &Pat, out: &mut HashSet<usize>) {
+pub fn collect(p: &Pat, out: &mut HashSet<usize>) {
     out.insert(p.id);
     p.parts().into_iter().for_each(|x| collect(x, out));
 }
@@ -121,7 +123,7 @@ impl Cx {
 
     fn places_held(&self, e: &Expr) -> (Vec<(Held, Use)>, Option<String>) {
         let moves = matches!(e.kind, ExprKind::Closure(_, _, true) | ExprKind::Async(_, Takes::All));
-        let mut f = Finder { cx: self, inner: own_patterns(e), moves, found: Vec::new(), doubt: None };
+        let mut f = Finder { inner: own_patterns(e), moves, ..Finder::new(self) };
         let whole = self.edition(e.id) < 2021;
         match &e.kind {
             ExprKind::Closure(_, body, _) => f.used(body, None),
@@ -172,7 +174,11 @@ impl Cx {
     }
 }
 
-impl Finder<'_> {
+impl<'a> Finder<'a> {
+    pub fn new(cx: &'a Cx) -> Finder<'a> {
+        Finder { flow: None, cx, inner: HashSet::new(), moves: true, found: Vec::new(), doubt: None }
+    }
+
     fn unsure(&mut self, why: &str) {
         if self.doubt.is_none() {
             self.doubt = Some(why.to_string());
@@ -221,6 +227,9 @@ impl Finder<'_> {
     }
 
     fn record(&mut self, p: Held, by: Use) {
+        if self.flow.is_some() {
+            return if by == Use::Value { self.moved(&p) };
+        }
         self.found.push((p, by));
     }
 
@@ -246,7 +255,7 @@ impl Finder<'_> {
     }
 
     // `e`, looked at (Some) or taken (None).
-    fn used(&mut self, e: &Expr, by: Option<Use>) {
+    pub fn used(&mut self, e: &Expr, by: Option<Use>) {
         if !matches!(&e.kind, ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)) && !matches!(&e.kind, ExprKind::Unary(op, _) if op == "*") {
             return self.value(e);
         }
@@ -330,16 +339,22 @@ impl Finder<'_> {
         list.iter().for_each(|x| self.used(x, None));
     }
 
-    fn block(&mut self, b: &Block) {
+    pub fn block(&mut self, b: &Block) {
+        let depth = self.depth();
         for s in &b.stmts {
             match s {
                 Stmt::Let(p, _, Some(x), els) => {
-                    self.matched(x, &[p]);
+                    let known = self.depth();
+                    let before = self.tried(x, p);
+                    self.leave(known);
                     if let Some(b) = els {
+                        let after = self.go_on(before);
                         self.block(b);
+                        self.join(after);
                     }
+                    self.declare(p, true);
                 }
-                Stmt::Let(_, _, None, _) => {}
+                Stmt::Let(p, _, None, _) => self.declare(p, false),
                 // `x;` moves it, too.
                 Stmt::Expr(x) => self.used(x, None),
             }
@@ -347,15 +362,109 @@ impl Finder<'_> {
         if let Some(x) = &b.tail {
             self.used(x, None);
         }
+        self.leave(depth);
+    }
+
+    // Matches one pattern. => how things are if it does not fit
+    fn tried(&mut self, x: &Expr, p: &Pat) -> Option<HashSet<(usize, Vec<String>)>> {
+        if self.flow.is_none() {
+            self.matched(x, &[p]);
+            return None;
+        }
+        let from = if is_place(x) { self.place(x, Use::Shared) } else {
+            self.value(x);
+            if !self.flow.as_ref().is_some_and(|f| f.has(x.id)) {
+                self.stays(x.id);
+                self.splits(x.id, &None);
+            }
+            Some(whole(x.id, self.ty(x)))
+        };
+        let before = self.now();
+        self.asked();
+        if let Some(from) = &from {
+            self.pattern(from, p, None);
+        }
+        let asked = self.asked();
+        let after = self.go_on(before);
+        self.mark(&asked);
+        let no = self.go_on(after);
+        if !is_place(x) && self.flow.as_ref().is_some_and(|f| f.splits_at(x.id)) {
+            self.splits(x.id, &no);
+        }
+        no
+    }
+
+    // The same for `a && let Some(b) = c`.
+    fn condition(&mut self, c: &Expr) -> Option<HashSet<(usize, Vec<String>)>> {
+        match &c.kind {
+            ExprKind::Binary(op, a, b) if op == "&&" => {
+                let no = self.condition(a);
+                either(no, self.condition(b))
+            }
+            ExprKind::Let(p, x) => {
+                let no = self.tried(x, p);
+                self.declare(p, true);
+                no
+            }
+            _ => {
+                self.used(c, None);
+                self.now()
+            }
+        }
+    }
+
+    // One arm after another, each with what is left after the guards before it.
+    fn arms(&mut self, x: &Expr, arms: &[Arm]) {
+        let from = if is_place(x) { self.place(x, Use::Shared) } else {
+            self.value(x);
+            Some(whole(x.id, self.ty(x)))
+        };
+        let outside = self.depth();
+        if !is_place(x) {
+            self.stays(x.id);
+        }
+        let mut start = self.go_on(None);
+        let mut out = None;
+        let mut others: Vec<(usize, Vec<String>)> = Vec::new();
+        for a in arms {
+            self.go_on(start.clone());
+            let depth = self.depth();
+            self.declare(&a.pat, true);
+            if let Some(g) = &a.guard {
+                start = either(start, self.condition(g));
+            }
+            self.asked();
+            if let Some(p) = &from {
+                self.pattern(p, &a.pat, None);
+            }
+            let asked = self.asked();
+            self.mark(&others.iter().filter(|o| !asked.contains(o)).cloned().collect::<Vec<_>>());
+            others.extend(asked);
+            self.used(&a.body, None);
+            self.leave(depth);
+            out = either(out, self.go_on(None));
+        }
+        self.go_on(out);
+        self.leave(outside);
     }
 
     // Closures, blocks and calls: whatever has a value of its own.
     fn value(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) | ExprKind::Continue(_) => {}
+            ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => {}
             ExprKind::Ref(m, x) => self.used(x, Some(if *m { Use::Mut } else { Use::Shared })),
             ExprKind::Unary(op, x) if op.starts_with("&raw") => self.used(x, Some(if op == "&raw mut" { Use::Mut } else { Use::Shared })),
-            ExprKind::Unary(_, x) | ExprKind::Cast(x, _) | ExprKind::Try(x) => self.used(x, None),
+            ExprKind::Try(x) => {
+                self.used(x, None);
+                self.exit(x.id, Out::Return);
+            }
+            ExprKind::Unary(_, x) | ExprKind::Cast(x, _) => self.used(x, None),
+            ExprKind::Binary(op, a, b) if op == "&&" || op == "||" => {
+                self.used(a, None);
+                let short = self.now();
+                self.used(b, None);
+                self.join(short);
+            }
             ExprKind::Binary(op, a, b) => {
                 let compares = compares(op);
                 for x in [a, b] {
@@ -363,11 +472,15 @@ impl Finder<'_> {
                     self.used(x, if compares && !plain { Some(Use::Shared) } else { None });
                 }
             }
-            ExprKind::Assign(_, p, x) => {
+            ExprKind::Assign(op, p, x) => {
                 if matches!(p.kind, ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Call(_, _)) {
                     self.unsure("a closure with a destructuring assignment");
                     self.used(x, None);
                     return self.assigned(p);
+                }
+                if self.flow.is_some() {
+                    self.used(x, None);
+                    return if op == "=" { self.assigned(p) } else { self.used(p, Some(Use::Mut)) };
                 }
                 self.used(p, Some(Use::Mut));
                 self.used(x, None);
@@ -386,11 +499,24 @@ impl Finder<'_> {
             }
             ExprKind::Range(a, b, _) => a.iter().chain(b).for_each(|x| self.used(x, None)),
             ExprKind::If(c, then, els) => {
-                self.used(c, None);
+                let outside = self.depth();
+                if self.flow.is_some() && self.cx.edition(e.id) < 2024 {
+                    // Those stay for the `else`.
+                    let mut made = Vec::new();
+                    made_for(c, &mut made);
+                    made.iter().for_each(|id| self.stays(*id));
+                }
+                let depth = self.depth();
+                let no = self.condition(c);
                 self.block(then);
+                self.leave(depth);
+                let yes = self.go_on(no);
                 els.iter().for_each(|x| self.used(x, None));
+                self.join(yes);
+                self.leave(outside);
             }
             ExprKind::Let(p, x) => self.matched(x, &[p]),
+            ExprKind::Match(x, arms) if self.flow.is_some() => self.arms(x, arms),
             ExprKind::Match(x, arms) => {
                 self.matched(x, &arms.iter().map(|a| &a.pat).collect::<Vec<_>>());
                 for a in arms {
@@ -398,16 +524,39 @@ impl Finder<'_> {
                     self.used(&a.body, None);
                 }
             }
-            ExprKind::Block(b) | ExprKind::Loop(_, b) | ExprKind::Labeled(_, b) => self.block(b),
-            ExprKind::While(_, c, b) => {
-                self.used(c, None);
-                self.block(b);
-            }
-            ExprKind::For(_, _, x, b) => {
+            ExprKind::Block(b) => self.block(b),
+            ExprKind::Labeled(l, b) => self.labeled(e.id, l, b),
+            ExprKind::Loop(l, b) => self.looped(e.id, l, &mut |f| {
+                f.block(b);
+                None
+            }),
+            ExprKind::While(l, c, b) => self.looped(e.id, l, &mut |f| {
+                let depth = f.depth();
+                let no = f.condition(c);
+                f.block(b);
+                f.leave(depth);
+                no
+            }),
+            ExprKind::For(l, p, x, b) => {
                 self.used(x, None);
-                self.block(b);
+                self.looped(e.id, l, &mut |f| {
+                    let depth = f.depth();
+                    let no = f.now();
+                    f.declare(p, true);
+                    f.block(b);
+                    f.leave(depth);
+                    no
+                });
             }
-            ExprKind::Break(_, x) | ExprKind::Return(x) => x.iter().for_each(|x| self.used(x, None)),
+            ExprKind::Break(_, x) | ExprKind::Return(x) => {
+                x.iter().for_each(|x| self.used(x, None));
+                self.exit(e.id, if let ExprKind::Break(l, _) = &e.kind { Out::Break(l) } else { Out::Return });
+                self.go_on(None);
+            }
+            ExprKind::Continue(l) => {
+                self.exit(e.id, Out::Continue(l));
+                self.go_on(None);
+            }
             ExprKind::Tuple(l) | ExprKind::Array(l, _) => self.all(l),
             ExprKind::Repeat(x, _, _) => self.used(x, None),
             ExprKind::Struct(_, fields, base) => {
@@ -465,6 +614,9 @@ impl Finder<'_> {
                 }
             },
         }
+        if self.flow.is_some() && matches!(e.kind, ExprKind::Call(_, _) | ExprKind::Method(_, _, _, _) | ExprKind::Macro(_, _)) && self.cx.expr_diverges(e) {
+            self.go_on(None);
+        }
     }
 
     // What `x.name(..)` has of x.
@@ -495,6 +647,11 @@ impl Finder<'_> {
         match &e.kind {
             ExprKind::Tuple(l) | ExprKind::Array(l, _) | ExprKind::Call(_, l) => l.iter().for_each(|x| self.assigned(x)),
             ExprKind::Struct(_, fields, _) => fields.iter().for_each(|f| self.assigned(&f.value)),
+            _ if self.flow.is_some() => {
+                if let Some(at) = self.place(e, Use::Mut) {
+                    self.renewed(e.id, &at);
+                }
+            }
             _ => self.used(e, Some(Use::Mut)),
         }
     }
@@ -511,7 +668,7 @@ impl Finder<'_> {
     }
 
     // `below`: under a reference, names are references, too.
-    fn pattern(&mut self, p: &Held, pat: &Pat, below: Option<Use>) {
+    pub fn pattern(&mut self, p: &Held, pat: &Pat, below: Option<Use>) {
         let mut p = p.clone();
         let mut below = below;
         if !matches!(pat.kind, PatKind::Wild | PatKind::Rest | PatKind::Bind(_, _, _, _) | PatKind::Ref(_) | PatKind::Or(_)) {
@@ -552,6 +709,7 @@ impl Finder<'_> {
                 }).collect(),
                 None => return self.unsure("a closure that matches one of std's enums"),
             },
+            PatKind::Slice(items) if self.flow.is_some() && is_con(&p.ty, "Array") => return self.elements(&p, args, items, below),
             PatKind::Slice(items) => {
                 p.cut = true;
                 if !is_con(&p.ty, "Array") {
@@ -566,6 +724,22 @@ impl Finder<'_> {
         };
         if several {
             self.record(p.clone(), Use::Shared); // which one it is
+            if self.flow.is_some() {
+                let all = match (name.as_str(), self.cx.enums.get(name)) {
+                    (_, Some(e)) => e.variants.iter().filter(|v| !v.fields.is_empty()).map(|v| v.name.clone()).collect(),
+                    ("Option", _) => vec!["Some".to_string()],
+                    ("Result", _) => vec!["Ok".to_string(), "Err".to_string()],
+                    _ => Vec::new(),
+                };
+                match &pat.kind {
+                    PatKind::TupleStruct(ids, _) | PatKind::Struct(ids, _) => self.asks(&p, &last(ids), &all),
+                    PatKind::Path(to) => self.asks(&p, &last(&to.canon), &all),
+                    _ => {}
+                }
+            }
+        }
+        if let (PatKind::TupleStruct(ids, _) | PatKind::Struct(ids, _), true, true) = (&pat.kind, several, self.flow.is_some()) {
+            p = self.step(&p, &format!("@{}", last(ids)), p.ty.clone());
         }
         for (field, ty, pat) in parts {
             let mut part = self.step(&p, &field, ty.clone());
@@ -577,6 +751,30 @@ impl Finder<'_> {
                 continue;
             }
             self.pattern(&part, pat, below);
+        }
+    }
+
+    // `[a, .., b]` for an array.
+    fn elements(&mut self, p: &Held, args: &[Ty], items: &[Pat], below: Option<Use>) {
+        let size: usize = con_name(&args[1]).get(1..).and_then(|n| n.parse().ok()).unwrap_or(0);
+        let mut at = 0;
+        for x in items {
+            let rest = match &x.kind {
+                PatKind::Rest => Some(false),
+                PatKind::Bind(_, _, how, Some(s)) if matches!(s.kind, PatKind::Rest) => Some(*how == RefKind::Move && below.is_none() && !self.cx.is_copy(&args[0])),
+                _ => None,
+            };
+            let Some(taken) = rest else {
+                self.pattern(&self.step(p, &format!("[{}]", at), args[0].clone()), x, below);
+                at += 1;
+                continue;
+            };
+            for _ in 0..(size + 1).saturating_sub(items.len()) {
+                if taken {
+                    self.record(self.step(p, &format!("[{}]", at), args[0].clone()), Use::Value);
+                }
+                at += 1;
+            }
         }
     }
 
@@ -623,6 +821,27 @@ impl Finder<'_> {
             _ => {}
         }
     }
+}
+
+// Something without a name that patterns look into.
+fn whole(root: usize, ty: Ty) -> Held {
+    Held { root, spent: false, steps: Vec::new(), ty, cut: false }
+}
+
+// What the patterns of `a && let Some(b) = c()` look into that is not in a variable.
+fn made_for(c: &Expr, out: &mut Vec<usize>) {
+    match &c.kind {
+        ExprKind::Binary(op, a, b) if op == "&&" => {
+            made_for(a, out);
+            made_for(b, out);
+        }
+        ExprKind::Let(_, x) if !is_place(x) => out.push(x.id),
+        _ => {}
+    }
+}
+
+fn is_place(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)) || matches!(&e.kind, ExprKind::Unary(op, _) if op == "*")
 }
 
 // The fields that a tuple's patterns are for, `..` standing for any number of them.

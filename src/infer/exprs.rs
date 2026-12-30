@@ -499,6 +499,7 @@ impl Cx {
 
     pub(super) fn assign(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
         if op == "=" {
+            self.renews = true;
             if let ExprKind::Path(p) = &a.kind {
                 if p.segs[0] == "_" {
                     self.types[a.id] = self.infer(b);

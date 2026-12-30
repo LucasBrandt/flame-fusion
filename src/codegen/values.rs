@@ -471,6 +471,9 @@ impl Gen {
         }
         self.temps.push(tmp.clone());
         self.on_exit(&tmp, &t);
+        if self.cuts.iter().any(|c| c.root == e.id) {
+            self.cut_temps.insert(e.id, tmp.clone());
+        }
         format!("({} = {})", tmp, s)
     }
 
@@ -948,8 +951,8 @@ impl Gen {
         }
         if owned {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
-            let fixed = if self.destructors && n != "Vec" { ".fixed" } else { "" };
-            return self.owning(format!("{}.{}{}", atom(s), self.leaving(t), fixed), &con1("Iter", item));
+            let room = if self.destructors { self.whose_room(t) } else { String::new() };
+            return self.owning(format!("{}.{}{}", atom(s), self.leaving(t), room), &con1("Iter", item));
         }
         let text = format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)));
         if matches!(t, Ty::Con(_, _)) && ["Vec", "Array", "VecDeque", "Option", "Result"].contains(&n.as_str()) { self.keeping(text, &con1("Iter", payload(t)[0].clone())) } else { text }
@@ -1034,6 +1037,9 @@ impl Gen {
             }
             let hows: Vec<String> = hows.into_iter().map(|h| h.unwrap_or("nil".to_string())).collect();
             return Some(format!("[{}]", hows.join(", ")));
+        }
+        if let Some(add) = self.adder(to) {
+            return Some(format!("->(m, x) {{ m{}(x) }}", add));
         }
         if !self.cx.is_user(&con_name(to)) {
             return None;

@@ -401,10 +401,10 @@ impl Gen {
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
         }
-        if sig.rb == "$0.merge!($1.to_a.to_h)" && recv.contains(".tidy") {
-            // One pair at a time: what a list has twice is dropped once.
+        if ["$0.merge!($1.to_a.to_h)", "$0.merge($1.to_set)"].contains(&sig.rb.as_str()) && recv.contains(".tidy") {
+            // One at a time: what a list has twice is dropped once.
             let mut sig = sig.clone();
-            sig.rb = "$0.merge!($1)".to_string();
+            sig.rb = if sig.owner == "HashMap" { "$0.merge!($1)" } else { "$0.merge($1)" }.to_string();
             return self.fill(&sig, recv, callee, args, ret);
         }
         if let Some((before, recv, args)) = self.settled(sig, recv, args) {
@@ -892,7 +892,8 @@ impl Gen {
                 let item = if sig.owner.ends_with("Map") { tuple(items.into_iter().take(2).collect()) } else { items[0].clone() };
                 // `map(HashSet::from_iter)` passes what may not be an iterator yet.
                 let from = if is_word(&args[0]) { format!("Rust.iter({})", args[0]) } else { atom(&args[0]) };
-                return format!("{}.{}", from, self.collector(&strip(ret), &item, line));
+                let anew = std::mem::take(&mut self.anew);
+                return format!("{}{}.{}", from, anew, self.collector(&strip(ret), &item, line));
             }
             if sig.owner == "mem" && sig.name == "drop" && (matches!(c.args[0], Ty::Ref(_) | Ty::RefMut(_)) || self.cx.is_copy(&c.args[0])) {
                 return format!("({}; nil)", args[0]);
@@ -1174,6 +1175,7 @@ impl Gen {
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
                             // The kind of a Lazy is only a mark.
                             let out = if sig.name == "default" && is_con(&out, "Lazy") { self.cx.exact(&self.cx.types[e.id]) } else { out.clone() };
+                            self.anew = if sig.rb == "$1.$U" { self.anew(e, &args[0]) } else { String::new() };
                             let mut made = if args.len() > sig.params.len() && self.cx.defs[c.sig].rest.is_none() { self.with_more(&sig, args, &vals, e.line) } else { self.static_call(&c, &vals, &out, e.line) };
                             if made.contains(", :rc, ") && is_arc(&self.cx.exact(&self.cx.types[e.id])) {
                                 made = made.replace(", :rc, ", ", :arc, "); // each has its own lines in std

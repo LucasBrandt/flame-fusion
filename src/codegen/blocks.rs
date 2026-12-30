@@ -212,24 +212,16 @@ impl Gen {
 
     // Leaves the innermost scope, dropping what it owns even on early exits and panics.
     pub(super) fn close_scope(&mut self, body: String, in_method: bool) -> String {
+        let mut drops = if self.cuts.is_empty() { Vec::new() } else { self.cuts_here() };
         let mut scope = self.scopes.pop().unwrap();
         let mut body = body;
         if !scope.places.is_empty() {
             scope.places.dedup();
             body = format!("{} = nil\n{}", scope.places.join(" = "), body);
         }
-        if scope.drops.is_empty() {
+        if scope.drops.is_empty() && drops.is_empty() {
             return body;
         }
-        let mut drops = Vec::new();
-        self.parted.borrow_mut().retain(|c| {
-            let mine = scope.drops.contains(&c.of);
-            let cut = if c.always { c.text.clone() } else { format!("{} if $!", c.text) };
-            if mine && !drops.contains(&cut) {
-                drops.push(cut);
-            }
-            !mine
-        });
         drops.extend(self.drops_after(&body, &scope.drops.iter().rev().cloned().collect()));
         if in_method {
             return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
@@ -329,8 +321,24 @@ impl Gen {
         let mut out = Vec::new();
         while self.temps.len() > mark {
             let t = self.temps.pop().unwrap();
-            out.push(self.drop_now(&t));
+            out.extend(self.drop_temp(&t));
         }
+        out
+    }
+
+    pub(super) fn drop_temp(&mut self, name: &String) -> Vec<String> {
+        let mut out = self.temp_cuts(name);
+        out.push(self.drop_now(name));
+        out
+    }
+
+    fn temp_cuts(&mut self, name: &String) -> Vec<String> {
+        let mut out = Vec::new();
+        let cuts = std::mem::take(&mut self.cuts);
+        for c in cuts.iter().filter(|c| c.ends && self.cut_temps.get(&c.root) == Some(name)).collect::<Vec<_>>() {
+            out.push(self.cut_text(name, c));
+        }
+        self.cuts = cuts;
         out
     }
 
@@ -344,7 +352,6 @@ impl Gen {
     pub(super) fn block_body(&mut self, b: &Block) -> String {
         let open = std::mem::take(&mut self.open_tail);
         let known = self.mark();
-        let parted = self.parted.borrow().len();
         self.scopes.push(Scope::default());
         let outer_quiet = self.quiet;
         let mut lines: Vec<String> = std::mem::take(&mut self.prologue);
@@ -434,9 +441,6 @@ impl Gen {
         self.back_to(known);
         lines.retain(|l| !l.is_empty());
         let text = self.close_scope(lines.join("\n"), false);
-        if self.cx.diverges(b) {
-            self.leaves_cuts(parted); // (Those of arrays from outside: for its own it is all one.)
-        }
         text
     }
 
@@ -547,7 +551,8 @@ impl Gen {
             let made: Vec<String> = self.scopes[depth].drops[owned..].iter().rev().cloned().collect();
             let mut held = Vec::new();
             held.append(&mut self.takes);
-            let mut other = self.drop_names(&made);
+            let mut other: Vec<String> = made.iter().flat_map(|n| self.temp_cuts(n)).collect();
+            other.extend(self.drop_names(&made));
             other.push(self.block_body(b));
             let bound = self.scopes[depth].drops.len();
             self.keep_whole = keep;
@@ -659,7 +664,6 @@ impl Gen {
         }
         let p = self.pat(pat);
         self.takes.extend(from);
-        self.note_parts(e, pat);
         format!("{} => {}", atom(&v), p)
     }
 

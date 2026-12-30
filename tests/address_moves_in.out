@@ -1,0 +1,15 @@
+9 5 2
+[7, 5]
+true false
+88 true XYZ XYZ
+8 true [4, 8]
+10 true
+[5, 4] false true
+8 true
+S { a: 6 } true S { a: 6 }
+d1 d2 | 4 1 true
+d5 d6 | 8 true
+d4 | 10 true
+false 2
+[] 9
+d7 d8 d10 

@@ -133,14 +133,7 @@ impl Gen {
         let target = self.inner_place(target);
         self.mark_written(target);
         // What is in there now may be cut in pieces, what comes is whole.
-        let mut cuts = String::new();
-        if let ExprKind::Path(p) = &target.kind {
-            let whole = self.variable(p);
-            for c in self.parted.borrow_mut().iter_mut().filter(|c| c.always && Some(&c.of) == whole.as_ref()) {
-                cuts.push_str(&format!("{}; ", c.text));
-                c.always = false;
-            }
-        }
+        let cuts = self.cuts_before(target);
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
@@ -165,6 +158,10 @@ impl Gen {
                 if s == "me" {
                     return format!("me.v = {}", over("me.v", "me.v"));
                 }
+                // Where things have addresses, what comes is where the old one was, unless that has gone and lives on somewhere else.
+                if self.cx.low && self.whole.contains(&target.id) && self.stays_put(&self.exact_ty(target)) {
+                    return self.move_in(&s, v, &t);
+                }
                 format!("{} = {}", s, over(&s, &s))
             }
             ExprKind::Unary(op, inner) if op == "*" && self.is_boxed(inner) => self.assign(inner, v),
@@ -181,7 +178,7 @@ impl Gen {
                         match self.kind(t) {
                             Kind::Value if drops => format!("Rust.reset({}, {})", s, v),
                             Kind::Value => format!("{}.v = {}", atom(&s), v),
-                            Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", s, v) } else { format!("{}.replace({})", atom(&s), v) },
+                            Kind::InPlace => self.move_in(&s, v, t),
                         }
                     }
                     Ty::Con(n, _) if n == "*ptr" => {
@@ -204,8 +201,7 @@ impl Gen {
                             let s = self.hold(inner);
                             let place = format!("{}.{}", atom(&s), self.name_ref(&c));
                             return match self.kind(&t) {
-                                Kind::InPlace if drops => format!("Rust.overwrite({}, {})", place, v),
-                                Kind::InPlace => format!("{}.replace({})", place, v),
+                                Kind::InPlace => self.move_in(&place, v, &t),
                                 Kind::Value if drops => format!("Rust.reset({}, {})", place, v),
                                 Kind::Value => format!("{}.v = {}", place, v),
                             };
@@ -241,7 +237,7 @@ impl Gen {
                 if self.cx.calls.get(&target.id).is_some() {
                     let r = self.index_mut(target, base, i);
                     return match self.kind(&t) {
-                        Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", r, v) } else { format!("{}.replace({})", r, v) },
+                        Kind::InPlace => self.move_in(&r, v, &t),
                         Kind::Value if drops => format!("Rust.reset({}, {})", r, v),
                         Kind::Value => format!("{}.v = {}", r, v),
                     };
@@ -288,6 +284,24 @@ impl Gen {
             }
             _ => die(target.line, "cannot assign to this expression"),
         }
+    }
+
+    // Something new in an object that stays the one it is.
+    fn move_in(&mut self, place: &str, v: &str, t: &Ty) -> String {
+        let heap = self.cx.low && ["Vec", "String"].contains(&con_name(t).as_str());
+        if self.needs_drop(t) {
+            format!("Rust.overwrite({}, {}{})", place, v, if heap { ", true" } else { "" })
+        } else if heap {
+            format!("Rust.move_in({}, {})", place, v)
+        } else {
+            format!("{}.replace({})", atom(place), v)
+        }
+    }
+
+    // Is a variable of this type an object with what is in it, and not only a pointer to that?
+    fn stays_put(&self, t: &Ty) -> bool {
+        let name = con_name(t);
+        self.kind(t) == Kind::InPlace && !is_mark(t, "Box") && (["tuple", "Array", "Vec", "String"].contains(&name.as_str()) || self.cx.structs.contains_key(&name) && self.cx.is_user(&name))
     }
 
     // Ruby's ranges never change: `r.start = x` makes a new one.

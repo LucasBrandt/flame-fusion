@@ -80,7 +80,8 @@ module Rust
     # sort_by_cached_key: the keys go when all is done.
     def stable_sort_by_key!
       return if @x.size < 2
-      keys = @x.map { |v| yield(v) }
+      keys = []
+      Rust.or_drop(-> { toss_all(keys, 1) }) { @x.each { |v| keys << yield(v) } }
       order = keys.each_index.to_a.stable_sort_by_key! { |i| keys[i] }
       @x.refill(@x.values_at(*order))
       order.each { |i| toss(keys[i], 1) }

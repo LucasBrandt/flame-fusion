@@ -1,0 +1,50 @@
+vec same: d0 d1 d2 d100 d101 d3 d4 caught
+vec big: d0 d100 d1 d101 d2 d3 d4 B100 B101 caught
+vec small: d0 d100 d1 d101 d2 d3 d4 s100 s101 caught
+vec rc: d0 d1 d2 d3 d4 d100 d101 caught
+vec pair: d0 d1 d2 d3 d4 d100 d7 d101 d7 caught
+vec filter: d1 d3 d0 d2 d4 caught
+vec enumerate: d0 d1 d2 d3 d4 d100 d101 caught
+vec zip: d0 d1 d2 d2 d3 d4 d3 d100 d0 d101 d1 caught
+vec chain: d0 d1 d2 d0 d1 d2 d3 d100 d101 caught
+vec rev: d4 d3 d2 d0 d1 d104 d103 caught
+vec take: d0 d1 d2 d100 d101 d3 d4 caught
+vec skip: d0 d1 d2 d101 d3 d4 caught
+vec option: d0 d1 d2 d100 d101 d3 d4 caught
+vec result: d0 d1 d2 d100 d101 d3 d4 caught
+vec resulterr: d0 d1 d3 d4 d100 d101 d2 fine
+deque: d0 d1 d2 d100 d101 d3 d4 caught
+deque big: d0 d100 d1 d101 d2 d3 d4 B100 B101 caught
+from deque: d0 d1 d2 d3 d4 d100 d101 caught
+list: d0 d1 d2 d3 d4 d100 d101 caught
+btree: d0 d1 d2 d3 d4 d100 d101 caught
+btreeset: d0 d1 d2 d100 d101 d3 d4 caught
+heap: d0 d1 d2 d100 d101 d3 d4 caught
+hash: d0 d1 d100 d2 d3 d4 d101 caught
+hashset: d0 d1 d2 d3 d4 d100 caught
+box: d0 d1 d2 d100 d101 d3 d4 caught
+rc: d0 d1 d2 d3 d4 d100 d101 caught
+rc filter: d0 d1 d2 d100 d101 d3 d4 caught
+rc array: d0 d1 d2 d3 d100 d101 caught
+range: d0 d1 d2 d100 d101 caught
+array: d0 d1 d2 d3 d100 d101 caught
+array map: d0 d1 d2 d100 d101 d3 caught
+from_fn: d0 d1 d2 d100 d101 caught
+unzip: d0 d1 d2 d52 d3 d4 d50 d51 d100 d101 caught
+partition: d3 d4 d1 d0 d2 caught
+sum: d0 d100 d1 d101 d2 d3 d4 S201 caught
+own from_iter: d0 d100 d1 d101 d2 d3 d4 S201 caught
+fold: d0 d100 d70 d1 d101 d71 d2 d72 d3 d4 caught
+fold vec: d0 d1 d2 d70 d100 d101 d3 d4 caught
+reduce: d1 d0 d2 d101 d3 d4 caught
+unit: d0 d100 d1 d101 d2 d3 d4 caught
+max_by: d0 d1 d3 d2 d4 caught
+max_by_key: d30 d0 d31 d1 d3 d32 d2 d4 caught
+last: d0 d1 d100 d2 d101 d3 d4 caught
+count: d0 d100 d1 d101 d2 d3 d4 caught
+flat_map: d0 d1 d2 d22 d3 d20 d100 d21 d101 caught
+flatten: d0 d1 d0 d1 d2 d100 d101 d100 d101 caught
+peekable: d0 d1 d2 d3 d4 d100 d101 caught
+map_while: d0 d1 d2 d100 d101 d3 d4 caught
+scan: d0 d1 d2 d100 d101 d3 d4 d63 caught
+drain: d1 d2 d3 d101 d0 d4 caught

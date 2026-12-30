@@ -94,9 +94,11 @@ Dir.mktmpdir do |tmp|
       programs = { name => File.join(tmp, "#{name}.rb") }
       programs["#{name} with the full runtime"] = File.join(tmp, "#{name}.full.rb") if full_too
       # Panics say which file they are in the way it was named here.
-      args = ["tests/#{name}.rs", "-o", programs[name], *(["--also-full", programs.values[1]] if full_too)]
-      out, status = native || ORDINARY.include?(name) ? Limit.both(*compiler, *args, chdir: root) : hosted.both(*args, chdir: root)
+      piped = File.read(src).match?(%r{^// piped}) # `verneuil x.rs | ruby -`
+      args = ["tests/#{name}.rs", *(["-o", programs[name]] unless piped), *(["--also-full", programs.values[1]] if full_too)]
+      out, status = native || piped || ORDINARY.include?(name) ? Limit.both(*compiler, *args, chdir: root) : hosted.both(*args, chdir: root)
       next programs.keys.map { |n| [n, false, out] } unless status.success?
+      File.write(programs[name], out) if piped
       next [[name, false, "no expected output: ask dev/expect"]] unless File.exist?(src.sub(/rs\z/, "out"))
       input = src.sub(/rs\z/, "in")
       input = File.exist?(input) ? File.read(input) : ""
@@ -104,7 +106,6 @@ Dir.mktmpdir do |tmp|
       said = src.sub(/rs\z/, "err")
       said = File.exist?(said) ? File.read(said) : ""
       code = File.read(src)[%r{\A// exit: (\d+)}, 1].to_i
-      piped = File.read(src).match?(%r{^// piped}) # `verneuil x.rs | ruby -`
       programs.map do |n, rb|
         # (With the whole runtime it does not start itself, and has nothing at hand.)
         out, err, status = piped && n == name ? Limit.run(ruby, "-", input: File.read(rb)) : Limit.run(ruby, rb, input:)

@@ -2256,6 +2256,15 @@ module Rust
   class Global < Struct; end
 
   class << self
+    # `*r = list`: whoever has a pointer to what is in that list still has one.
+    def move_in(place, x)
+      return place if place.equal?(x)
+      mem = Mem.buffer_of(x)
+      place.replace(x)
+      Mem.hand_over(mem, place)
+      place
+    end
+
     # `&raw mut list[i]`
     def element(list, i, type, whole = nil)
       size = list.size

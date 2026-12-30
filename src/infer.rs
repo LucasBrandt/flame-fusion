@@ -207,6 +207,8 @@ pub struct Cx {
     pub expect: HashMap<usize, Ty>,
     pub res: HashMap<usize, Res>,
     pub calls: HashMap<usize, Callee>,
+    pub renews: bool, // there is an `x = ..` in this function
+    pub slices: bool, // a pattern in this function is a `[a, ..]`
     pub meant: HashMap<usize, usize>, // for paths: the pattern whose variable it is
     pub chains: HashMap<usize, Vec<Ty>>,
     pub through: HashSet<usize>, // fields that are all there is to what they belong to
@@ -357,6 +359,8 @@ impl Cx {
         self.res = HashMap::new();
         self.calls = HashMap::new();
         self.meant = HashMap::new();
+        self.slices = false;
+        self.renews = false;
         self.chains = HashMap::new();
         self.through = HashSet::new();
         self.behind_mut = HashSet::new();

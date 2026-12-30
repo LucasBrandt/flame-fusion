@@ -1,0 +1,27 @@
+vec: d0 d1 d2 d3 d4 caught [D(80), D(100), D(101)]
+d80 d100 d101 vec filter: d0 d1 d2 d3 d4 caught [D(80), D(100), D(101)]
+d80 d100 d101 deque: d0 d1 d2 d3 d4 caught [D(80), D(100), D(101)]
+d80 d100 d101 deque filter: d0 d1 d2 d3 d4 caught [D(80), D(100), D(101)]
+d80 d100 d101 list: d0 d1 d2 d3 d4 caught [D(80), D(100), D(101)]
+d80 d100 d101 btree: d0 d1 d80 d2 d3 d4 caught {0: D(100), 1: D(101)}
+d100 d101 btreeset: d0 d1 d2 d3 d4 caught {D(80), D(100), D(101)}
+d80 d100 d101 hash: d0 d80 d1 d100 d2 d3 d4 caught {1: D(101)}
+d101 hashset: d0 d100 d1 d2 d3 d4 caught {D(100)}
+d100 heap: d0 d1 d2 d3 d4 caught [D(101), D(100), D(80)]
+d101 d100 d80 string: d0 d100 d1 d101 d2 d3 d4 caught "a100101"
+string char: d0 d100 d1 d101 d2 d3 d4 caught "acc"
+ints: caught [1, 0, 1, 2]
+ints refs: caught [1, 1, 2]
+strings: caught ["", "0", "1", "2"]
+splice: d1 d2 caught [D(0), D(40), D(41), D(42), D(3)]
+d0 d40 d41 d42 d3 splice drain: d0 d1 d2 d1 d2 caught [D(0), D(100), D(3)]
+d0 d100 d3 resize_with: caught [D(0), D(1), D(11), D(12)]
+d0 d1 d11 d12 retain: d1 caught [D(0), D(2), D(3), D(4)]
+d0 d2 d3 d4 dedup: d1 caught [D(0), D(2), D(3), D(4)]
+d0 d2 d3 d4 tuple: d0 d1 d2 d52 d3 d4 caught ([D(80), D(50), D(51)], [D(81), D(100), D(101)])
+d80 d50 d51 d81 d100 d101 extract_if: d0 d2 caught [D(1), D(3), D(4)]
+d1 d3 d4 fill_with: d0 d1 caught [D(11), D(12), D(2), D(3)]
+d11 d12 d2 d3 map entry: caught {1: [D(0), D(1)]}
+d0 d1 by_ref: d0 d1 d2 d100 d101 caught (IntoIter([D(3), D(4)]), 0)
+d3 d4 heap retain: caught [D(1)]
+d1 

@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::bounds::calm;
+use crate::cuts::Cut;
 use crate::bounds::{covers, type_span, Known, Span};
 use crate::facts::FORMATS;
 use crate::findings::{Findings, ELSEWHERE};
@@ -73,11 +74,10 @@ struct LoopCtx {
     shares: bool, // `while` bodies reuse their variables on every pass; `each` blocks do not
 }
 
-// Where a pattern cuts an array that is in the variable `of`, and whether that is so for whoever leaves the scope or only if there is a panic.
-pub struct Cut {
-    of: String,
-    text: String,
-    always: bool,
+// Whose arrays, for `find_cuts`.
+enum Body<'a> {
+    Of(&'a FnDef),
+    Closure(&'a Expr),
 }
 
 #[derive(Default)]
@@ -234,7 +234,11 @@ pub struct Gen {
     only_test_with: usize, // a constant in a pattern
     ends: HashSet<usize>, // see `ends_here`
     closure_body: usize, // of the closure that was begun last: what is made for that ends with it, in every edition
-    parted: RefCell<Vec<Cut>>, // see `note_parts`
+    anew: String, // what `Gen::anew` says of the list that is made next
+    cuts: Vec<Cut>, // the arrays that patterns take apart in this function or closure, see `find_cuts`
+    cut_temps: HashMap<usize, String>, // the temporaries among them, for the expressions that they are of
+    whole: HashSet<usize>, // the places that are assigned to while what they had is still there
+    cut_from: usize, // which has its variables in the scopes from this one on
     pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
     pub looks: RefCell<(usize, HashSet<usize>)>, // for which function this was found out, see `only_looked_at`
     pub formatted: HashSet<String>, // what has been formatted as what, see `formats_as`
@@ -327,7 +331,9 @@ impl Gen {
         self.let_from = 0;
         self.prologue = Vec::new();
         self.takes = Vec::new();
-        self.parted.borrow_mut().clear();
+        self.cuts.clear();
+        self.cut_temps.clear();
+        self.whole.clear();
         self.in_const = None;
         self.ends.clear();
         self.fn_count += 1;
@@ -392,6 +398,7 @@ impl Gen {
         let mut params = Vec::new();
         let mut lines = Vec::new();
         self.scopes.push(Scope::default());
+        self.find_cuts(Body::Of(&f));
         if self.uses_me(c) {
             self.self_name = "me".to_string();
             params.push("me".to_string());
@@ -875,7 +882,6 @@ impl Gen {
                     let test = self.test_item(inner, &s, p);
                     self.only_test = outer;
                     self.takes_whole(inner, &s, p);
-                    self.note_parts(inner, p);
                     test
                 };
                 let test = if self.chained || self.in_matches { self.opened(test, p) } else { test };
@@ -933,9 +939,11 @@ impl Gen {
                 let loops = std::mem::take(&mut self.loops);
                 self.scopes.push(Scope::default());
                 let depth = self.scopes.len();
+                let outer = self.find_cuts(Body::Closure(e));
                 let body = self.block_body(b);
+                let body = self.close_scope(body, false);
+                (self.cuts, self.cut_from) = outer;
                 let body = self.polled_unit(b, body);
-                self.scopes.pop();
                 self.loops = loops;
                 self.rets.pop();
                 // (Where the future of an async closure begins and ends is for `own_captures` to know.)
@@ -1033,16 +1041,20 @@ impl Gen {
                     Some(x) => jump_value(self.val(x)),
                     None => String::new(),
                 };
+                let v = self.way_out(e.id, &v);
                 self.jump(label, "break", &v)
             }
-            ExprKind::Continue(label) => self.jump(label, "next", ""),
+            ExprKind::Continue(label) => {
+                let v = self.way_out(e.id, "");
+                self.jump(label, "next", &v)
+            }
             ExprKind::Return(v) => {
-                let s = match v {
-                    Some(x) => format!("return {}", jump_value(self.val(x))),
-                    None => "return".to_string(),
+                let v = match v {
+                    Some(x) => jump_value(self.val(x)),
+                    None => String::new(),
                 };
                 self.saw_return = true;
-                s
+                format!("return {}", self.way_out(e.id, &v)).trim_end().to_string()
             }
             ExprKind::Closure(params, body, is_move) => self.lambda(e, params, body, *is_move),
             ExprKind::Tuple(items) => {
@@ -1347,7 +1359,7 @@ impl Gen {
         }
         self.temps.truncate(mark);
         let all = self.scopes[self.scopes.len() - 1].drops[owned..].to_vec();
-        all.iter().rev().map(|d| self.drop_now(d)).collect()
+        all.iter().rev().flat_map(|d| self.drop_temp(d)).collect()
     }
 
     // The temporaries of a condition belong to what is around the `if` or `while`, should the condition itself panic. Do

@@ -1,0 +1,8 @@
+d2 | true 1
+d10 d11 | true true N { v: [10] } N { v: [20] }
+d20 | 21 N { v: [10] }
+d100 | 101 true
+d200 | 201 true
+d50 d51 | 40 60
+d81 d80 | true
+d40 d41 d60 d61 d70 d71 d201 d101 d21 d1 d30 d31 

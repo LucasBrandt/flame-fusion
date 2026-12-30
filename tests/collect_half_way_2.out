@@ -1,0 +1,66 @@
+opaque same: d0 d1 d2 d100 d101 d3 d4 caught
+opaque larger: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+opaque arr: d0 d1 d2 d3 d100 d101 caught
+generic vec: d0 d1 d2 d100 d101 d3 d4 caught
+generic larger: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+generic list: d0 d1 d2 d3 d4 d100 d101 caught
+generic set: d0 d1 d2 d100 d101 d3 d4 caught
+from generic: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+from_iter: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+from_iter same: d0 d1 d2 d100 d101 d3 d4 caught
+from_iter box: d0 d1 d2 d3 d4 d100 d101 caught
+give: d0 d1 d2 d100 d101 d3 d4 caught
+give larger: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+dyn: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+dyn same: w0 w1 w2 w200 w201 caught
+var: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+boxes: d0 d1 d2 d3 d4 d100 d101 caught
+boxes to boxes: d0 d1 d2 d100 d101 d3 d4 caught
+boxes to arcs: d0 d100 d1 d101 d2 w100 w101 d3 d4 caught
+boxes to pairs: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+options: d0 d1 d2 d3 d4 d100 d101 caught
+from options: d0 d1 d2 d100 d101 d3 d4 caught
+enums: d0 d1 d2 d3 d4 d100 d101 caught
+enums back: d0 d100 d1 d101 d2 w100 w101 d3 d4 caught
+heap: d4 d3 d2 d104 d103 d0 d1 caught
+heap larger: d4 d104 d3 d103 d2 d0 d1 w104 w103 caught
+set: d0 d1 d2 d3 d4 d100 d101 caught
+arrays flat: d0 d1 d2 d3 d4 d5 d100 d101 caught
+opts flat: d0 d1 d2 d3 d4 d100 d101 caught
+fuse: d0 d1 d2 d3 d4 d100 d101 caught
+step_by: d0 d1 d2 d3 d4 d100 caught
+inspect: d3 d0 d1 d2 d4 caught
+skip_while: d0 d1 d2 d3 d101 d102 d4 caught
+take_while: d0 d100 d1 d101 d2 d102 d3 d4 w100 w101 w102 caught
+cycle: d1 d0 d1 d0 d1 d0 caught
+chunks: d0 d1 d0 d1 d2 d3 d4 caught
+rc larger: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+rc filter larger: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+res larger: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+res err: d0 d100 d1 d101 d3 d4 w100 w101 d2 fine
+opt list: d0 d1 d2 d3 d4 d100 d101 caught
+opt opt: d0 d100 d1 d101 d2 d3 d4 w100 w101 caught
+unzip maps: d0 d100 d1 d101 d2 d102 d10 k0102 d3 d13 d4 d12 d11 k0100 k1101 caught
+unzip maps fine: d0 d100 d1 d101 d2 d102 d10 k0102 d3 d103 d11 k1103 d12 d13 k0100 k1101 fine
+unzip hash: d0 d100 d1 d101 d10 k0101 d2 d102 d11 k0102 d3 d103 d12 k0103 d13 k0100 fine
+extend pair maps: d0 d100 d1 d101 d2 d102 d10 k0102 d3 d103 d11 k1103 d4 d14 d12 d13 k0100 k1101 caught
+extend hash: d0 d100 d1 d101 d10 k0101 d2 d102 d11 k0102 d3 d103 d12 k0103 d4 d14 d13 k0100 caught
+extend heaps: d0 d1 d2 d3 d4 d14 d13 d12 d11 d10 d100 d101 d102 d103 caught
+hashset dup: k01 k02 k03 | k00 fine
+btreeset dup: k01 k02 k03 | k00 fine
+btreeset collect dup: k00 k01 k02 | k03 fine
+btreemap collect dup: k00 d0 k01 d1 k02 d2 | k03 d3 fine
+hashmap collect dup: k01 d0 k02 d1 k03 d2 | k00 d3 fine
+array from vec: d0 d1 d2 | d0 d1 d2 caught
+sort by key: d20 d19 d0 d1 d2 d3 caught
+min_by_key: d20 d0 d2 d19 d1 d3 caught
+try_fold: d0 d100 d50 d1 d101 d51 d2 d52 d3 caught
+try_for_each: d0 d100 d1 d101 d2 d3 caught
+into_iter for: d0 d100 d1 d101 d2 d3 caught
+eq: d0 d0 d100 d1 d2 d3 d1 d2 d3 fine
+cmp: d0 d0 d1 d1 d2 d2 d3 d3 caught
+find_map: d0 d100 d1 d101 d2 d3 caught
+position: d0 d100 d1 d101 d2 d3 caught
+nth: d0 d100 d1 d101 d2 d3 caught
+repeat_n: d5 d5 d5 caught
+once chain: d5 d0 d1 d2 d8 d105 caught

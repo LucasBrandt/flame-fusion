@@ -198,6 +198,7 @@ impl Cx {
                 }
             }
             PatKind::Slice(items) => {
+                self.slices = true;
                 let rest = items.iter().any(|i| match &i.kind {
                     PatKind::Rest => true,
                     PatKind::Bind(_, _, _, Some(sub)) => matches!(sub.kind, PatKind::Rest),

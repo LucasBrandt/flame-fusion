@@ -603,13 +603,14 @@ impl Gen {
         self.saw_return = true;
         let t = self.ty(inner);
         if con_name(&t) == "Option" {
+            let none = self.way_out(inner.id, "None");
             if let Some(item) = self.or_nil(inner, &s) {
-                return format!("{} || (return None)", item);
+                return format!("{} || (return {})", item, none);
             }
-            return format!("{}.try {{ return None }}", atom(&s));
+            return format!("{}.try {{ return {} }}", atom(&s), none);
         }
         if con_name(&t) == "ControlFlow" {
-            return format!("{}.try {{ |b| return Rust::ControlFlow::Break[b] }}", atom(&s));
+            return format!("{}.try {{ |b| return {} }}", atom(&s), self.way_out(inner.id, "Rust::ControlFlow::Break[b]"));
         }
         let ret = self.cx.full(&self.rets[self.rets.len() - 1]);
         if con_name(&t) == "Poll" || con_name(&ret) == "Poll" {
@@ -617,7 +618,7 @@ impl Gen {
             let from = result_in(&t).map(|r| r[1].clone()).unwrap_or(unit());
             let to = result_in(&ret).map(|r| r[1].clone()).unwrap_or(unit());
             let conv = self.convert("e", &from, &to, inner.line);
-            return format!("{}.try {{ |e| return {} }}", atom(&s), wrap_err(&ret, &format!("Err[{}]", conv)));
+            return format!("{}.try {{ |e| return {} }}", atom(&s), self.way_out(inner.id, &wrap_err(&ret, &format!("Err[{}]", conv))));
         }
         let mut conv = "e".to_string();
         if let (Ty::Con(_, a), Ty::Con(n, b)) = (&t, &ret) {
@@ -625,6 +626,6 @@ impl Gen {
                 conv = self.convert("e", &a[1], &b[1], inner.line);
             }
         }
-        format!("{}.try {{ |e| return Err[{}] }}", atom(&s), conv)
+        format!("{}.try {{ |e| return {} }}", atom(&s), self.way_out(inner.id, &format!("Err[{}]", conv)))
     }
 }

@@ -51,6 +51,7 @@ impl Gen {
         };
         self.rets.push(ret);
         self.scopes.push(Scope::default());
+        let outer = self.find_cuts(Body::Closure(e));
         let loops = std::mem::take(&mut self.loops);
         let temps = std::mem::take(&mut self.temps);
         let mut lines = Vec::new();
@@ -68,6 +69,7 @@ impl Gen {
         self.rets.pop();
         lines.retain(|l| !l.is_empty());
         let text = self.close_scope(lines.join("\n"), false);
+        (self.cuts, self.cut_from) = outer;
         (names, text)
     }
 

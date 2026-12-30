@@ -1,0 +1,22 @@
+P { a: 2, b: [1, 1] } P { a: 0, b: [0, 0] } P { a: 0, b: [0, 0] } P { a: 1, b: [1, 1] } true
+P { a: 0, b: [0, 9] } P { a: 0, b: [0, 0] } true
+P { a: 0, b: [0, 9] } P { a: 77, b: [0, 9] }
+P { a: 1, b: [1, 9] }
+[1, 7, 7] [1, 2, 3] [1, 2, 3] true
+abcd "" true
+B { x: P { a: 0, b: [0, 9] } } true
+C true
+A([]) C
+2 true 3 true true
+true
+[4, 5] true
+5..9 true
+P { a: 3, b: [3, 3] } [2, 2] true
+[3, 3, 3] true
+[[1, 0]] [1, 2]
+8 true
+6 5 true
+2 true
+2
+(2, "b")
+[2] true

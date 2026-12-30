@@ -1,0 +1,312 @@
+a0: end d0 d1 d2 d3 
+a1: a1 d1 d3 d2 d0 
+a2: a2 d2 d3 d1 d0 
+a3: end d0 d1 d2 d3 
+a4: end d0 d1 d2 d3 
+a5: end d0 d1 d2 d3 
+a6: end d0 d1 d2 d3 
+a7: end d0 d1 d2 d3 
+a8: end d0 d1 d2 d3 
+a9: end d0 d1 d2 d3 
+a10: end d0 d1 d2 d3 
+a11: end d0 d1 d2 d3 
+b0: end d3 d2 d1 d0 
+b1: d1 d3 d2 d0 
+b2: d2 end d3 d1 d0 
+b3: end d3 d2 d1 d0 
+b4: end d3 d2 d1 d0 
+b5: end d3 d2 d1 d0 
+b6: end d3 d2 d1 d0 
+b7: end d3 d2 d1 d0 
+b8: end d3 d2 d1 d0 
+b9: end d3 d2 d1 d0 
+b10: end d3 d2 d1 d0 
+b11: end d3 d2 d1 d0 
+c0: end d2 d3 d1 d0 
+c1: d1 d2 d3 d0 
+c2: d0 d1 d2 d3 end 
+c3: end d2 d3 d1 d0 
+c4: end d2 d3 d1 d0 
+c5: end d2 d3 d1 d0 
+c6: end d2 d3 d1 d0 
+c7: end d2 d3 d1 d0 
+c8: end d2 d3 d1 d0 
+c9: end d2 d3 d1 d0 
+c10: end d2 d3 d1 d0 
+c11: end d2 d3 d1 d0 
+d0: end d0 d1 d2 d3 
+d1: d1 d2 d3 d0 
+d2: d2 d3 d1 d0 
+d3: d0 d1 d2 d3 
+d4: end d0 d1 d2 d3 
+d5: end d0 d1 d2 d3 
+d6: end d0 d1 d2 d3 
+d7: end d0 d1 d2 d3 
+d8: end d0 d1 d2 d3 
+d9: end d0 d1 d2 d3 
+d10: end d0 d1 d2 d3 
+d11: end d0 d1 d2 d3 
+e0: d1 d3 d2 d0 end d0 d1 d2 d3 end d0 d1 d2 d3 
+e1: end d0 d1 d2 d3 d1 d3 d2 d0 end d0 d1 d2 d3 
+e2: end d0 d1 d2 d3 end d0 d1 d2 d3 d1 d3 d2 d0 
+e3: d2 d3 d1 d0 end d0 d1 d2 d3 end d0 d1 d2 d3 
+e4: end d0 d1 d2 d3 d2 d3 d1 d0 end d0 d1 d2 d3 
+e5: end d0 d1 d2 d3 end d0 d1 d2 d3 d2 d3 d1 d0 
+e6: d3 d2 d1 d0 
+e7: end d0 d1 d2 d3 d3 d2 d1 d0 
+e8: end d0 d1 d2 d3 end d0 d1 d2 d3 d3 d2 d1 d0 
+e9: d0 d3 d2 d1 
+e10: end d0 d1 d2 d3 d0 d3 d2 d1 
+e11: end d0 d1 d2 d3 end d0 d1 d2 d3 d0 d3 d2 d1 
+f0: end d0 d1 d2 d3 end d0 d1 d2 d3 end d0 d1 d2 d3 done 
+f1: d1 d2 d3 d0 end d0 d1 d2 d3 end d0 d1 d2 d3 done 
+f2: end d0 d1 d2 d3 d1 d2 d3 d0 end d0 d1 d2 d3 done 
+f3: end d0 d1 d2 d3 end d0 d1 d2 d3 d1 d2 d3 d0 done 
+f4: d2 d3 d1 d0 end d0 d1 d2 d3 end d0 d1 d2 d3 done 
+f5: end d0 d1 d2 d3 d2 d3 d1 d0 end d0 d1 d2 d3 done 
+f6: end d0 d1 d2 d3 end d0 d1 d2 d3 d2 d3 d1 d0 done 
+f7: d2 d3 d1 d0 
+f8: end d0 d1 d2 d3 d2 d3 d1 d0 
+f9: end d0 d1 d2 d3 end d0 d1 d2 d3 d2 d3 d1 d0 
+f10: d0 d2 d3 d1 
+f11: end d0 d1 d2 d3 d0 d2 d3 d1 
+g0: end d0 d1 d2 d3 d9 
+g1: d3 d2 d0 d1 
+g2: d3 d1 d0 d2 
+g3: d3 d2 d1 d0 
+g4: end d0 d1 d2 d3 d9 
+g5: end d0 d1 d2 d3 d9 
+g6: end d0 d1 d2 d3 d9 
+g7: end d0 d1 d2 d3 d9 
+g8: end d0 d1 d2 d3 d9 
+g9: end d0 d1 d2 d3 d9 
+g10: end d0 d1 d2 d3 d9 
+g11: end d0 d1 d2 d3 d9 
+h0: end d12 d11 d10 d20 d21 d22 d30 
+h1: d11 d12 d10 d22 d20 d21 d30 
+h2: d22 d12 d11 d10 d20 d21 d30 
+h3: d30 d12 d11 d10 d22 d20 d21 
+h4: d10 d11 d12 end d20 d21 d22 d30 
+h5: end d12 d11 d10 d20 d21 d22 d30 
+h6: end d12 d11 d10 d20 d21 d22 d30 
+h7: end d12 d11 d10 d20 d21 d22 d30 
+h8: end d12 d11 d10 d20 d21 d22 d30 
+h9: end d12 d11 d10 d20 d21 d22 d30 
+h10: end d12 d11 d10 d20 d21 d22 d30 
+h11: end d12 d11 d10 d20 d21 d22 d30 
+i0: end d10 d11 d12 d22 d20 d21 d30 
+i1: d11 d12 d10 d20 d21 d22 d30 
+i2: d22 end d10 d11 d12 d20 d21 d30 
+i3: end d10 d11 d12 d22 d20 d21 d30 
+i4: end d10 d11 d12 d22 d20 d21 d30 
+i5: end d10 d11 d12 d22 d20 d21 d30 
+i6: end d10 d11 d12 d22 d20 d21 d30 
+i7: end d10 d11 d12 d22 d20 d21 d30 
+i8: end d10 d11 d12 d22 d20 d21 d30 
+i9: end d10 d11 d12 d22 d20 d21 d30 
+i10: end d10 d11 d12 d22 d20 d21 d30 
+i11: end d10 d11 d12 d22 d20 d21 d30 
+j0: d0 d1 d2 d3 end d0 d1 d2 d3 
+j1: d3 d2 d0 new d1 d3 d2 d1 d0 
+j2: d3 d2 d1 d0 
+j3: d0 d1 d2 d3 end d0 d1 d2 d3 
+j4: d0 d1 d2 d3 end d0 d1 d2 d3 
+j5: d0 d1 d2 d3 end d0 d1 d2 d3 
+j6: d0 d1 d2 d3 end d0 d1 d2 d3 
+j7: d0 d1 d2 d3 end d0 d1 d2 d3 
+j8: d0 d1 d2 d3 end d0 d1 d2 d3 
+j9: d0 d1 d2 d3 end d0 d1 d2 d3 
+j10: d0 d1 d2 d3 end d0 d1 d2 d3 
+j11: d0 d1 d2 d3 end d0 d1 d2 d3 
+k0: d1 d2 d3 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k1: d2 d3 d1 d0 | d1 d2 d3 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k2: d2 d3 d1 d0 | d2 d3 d1 d0 | d1 d2 d3 d0 | end d0 d1 d2 d3 
+k3: d0 d1 d2 d3 
+k4: d2 d3 d1 d0 | d0 d1 d2 d3 
+k5: d2 d3 d1 d0 | d2 d3 d1 d0 | d0 d1 d2 d3 
+k6: d2 d3 d1 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k7: d2 d3 d1 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k8: d2 d3 d1 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k9: d2 d3 d1 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k10: d2 d3 d1 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+k11: d2 d3 d1 d0 | d2 d3 d1 d0 | d2 d3 d1 d0 | end d0 d1 d2 d3 
+l0: in end d3 d2 d1 d0 
+l1: d1 end d3 d2 d0 
+l2: d2 d3 d1 d0 
+l3: in end d3 d2 d1 d0 
+l4: in end d3 d2 d1 d0 
+l5: in end d3 d2 d1 d0 
+l6: in end d3 d2 d1 d0 
+l7: in end d3 d2 d1 d0 
+l8: in end d3 d2 d1 d0 
+l9: in end d3 d2 d1 d0 
+l10: in end d3 d2 d1 d0 
+l11: in end d3 d2 d1 d0 
+m0: end d0 d1 d2 d3 
+m1: d1 d3 d2 d0 
+m2: d2 d3 d1 d0 
+m3: d3 d2 d1 d0 
+m4: end d0 d1 d2 d3 
+m5: end d0 d1 d2 d3 
+m6: end d0 d1 d2 d3 
+m7: end d0 d1 d2 d3 
+m8: end d0 d1 d2 d3 
+m9: end d0 d1 d2 d3 
+m10: end d0 d1 d2 d3 
+m11: end d0 d1 d2 d3 
+n0: end d0 d1 d2 d3 
+n1: d1 d3 d2 d0 caught
+n2: d2 d3 d1 d0 caught
+n3: d3 d2 d1 d0 caught
+n4: end d0 d1 d2 d3 
+n5: end d0 d1 d2 d3 
+n6: end d0 d1 d2 d3 
+n7: end d0 d1 d2 d3 
+n8: end d0 d1 d2 d3 
+n9: end d0 d1 d2 d3 
+n10: end d0 d1 d2 d3 
+n11: end d0 d1 d2 d3 
+o0: end d0 d1 d2 d3 
+o1: d1 d3 d2 d0 
+o2: d2 d3 d1 d0 
+o3: d3 d2 d1 d0 
+o4: end d0 d1 d2 d3 
+o5: end d0 d1 d2 d3 
+o6: end d0 d1 d2 d3 
+o7: end d0 d1 d2 d3 
+o8: end d0 d1 d2 d3 
+o9: end d0 d1 d2 d3 
+o10: end d0 d1 d2 d3 
+o11: end d0 d1 d2 d3 
+p0: end d50 d51 d52 d0 d1 d2 d3 
+p1: d2 d3 d0 d50 d51 d52 d1 
+p2: d2 d51 d52 d50 d3 d0 d1 
+p3: d50 d51 d52 d3 d2 d0 d1 
+p4: end d50 d51 d52 d0 d1 d2 d3 
+p5: end d50 d51 d52 d0 d1 d2 d3 
+p6: end d50 d51 d52 d0 d1 d2 d3 
+p7: end d50 d51 d52 d0 d1 d2 d3 
+p8: end d50 d51 d52 d0 d1 d2 d3 
+p9: end d50 d51 d52 d0 d1 d2 d3 
+p10: end d50 d51 d52 d0 d1 d2 d3 
+p11: end d50 d51 d52 d0 d1 d2 d3 
+q0: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q1: d2 d8 d9 d7 d4 d5 d6 d3 d1 
+q2: d4 d5 d6 d8 d9 d7 d3 d2 d1 
+q3: d7 d8 d9 d4 d5 d6 d3 d2 d1 
+q4: d8 d9 d7 d4 d5 d6 d3 d2 d1 
+q5: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q6: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q7: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q8: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q9: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q10: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+q11: end d1 d2 d3 d4 d5 d6 d7 d8 d9 
+r0: end d1 d2 d3 d9 
+r1: d2 d3 d1 d9 
+r2: d9 d1 d3 d2 
+r3: d3 d2 d1 d9 
+r4: end d1 d2 d3 d9 
+r5: end d1 d2 d3 d9 
+r6: end d1 d2 d3 d9 
+r7: end d1 d2 d3 d9 
+r8: end d1 d2 d3 d9 
+r9: end d1 d2 d3 d9 
+r10: end d1 d2 d3 d9 
+r11: end d1 d2 d3 d9 
+s0: end d3 d2 d1 
+s1: d2 d3 d1 
+s2: d1 end d3 d2 
+s3: d3 d2 d1 
+s4: end d3 d2 d1 
+s5: end d3 d2 d1 
+s6: end d3 d2 d1 
+s7: end d3 d2 d1 
+s8: end d3 d2 d1 
+s9: end d3 d2 d1 
+s10: end d3 d2 d1 
+s11: end d3 d2 d1 
+t0: end d3 d2 d1 d0 
+t1: d1 d3 d2 d0 
+t2: d3 d2 d1 d0 
+t3: d3 d2 d1 d0 
+t4: end d3 d2 d1 d0 
+t5: end d3 d2 d1 d0 
+t6: end d3 d2 d1 d0 
+t7: end d3 d2 d1 d0 
+t8: end d3 d2 d1 d0 
+t9: end d3 d2 d1 d0 
+t10: end d3 d2 d1 d0 
+t11: end d3 d2 d1 d0 
+u0: end d0 d1 d2 d3 d70 
+u1: z1 d1 d70 d3 d2 d0 
+u2: z2 d2 d70 d3 d1 d0 
+u3: w1 d1 d2 d3 d0 d70 
+u4: d0 d1 d2 d3 d70 
+u5: end d0 d1 d2 d3 d70 
+u6: end d0 d1 d2 d3 d70 
+u7: end d0 d1 d2 d3 d70 
+u8: end d0 d1 d2 d3 d70 
+u9: end d0 d1 d2 d3 d70 
+u10: end d0 d1 d2 d3 d70 
+u11: end d0 d1 d2 d3 d70 
+v0: in d0 d1 d2 d3 end 
+v1: d1 d2 d3 d0 end 
+v2: d0 d2 d3 d1 end 
+v3: d2 d3 d1 d0 end 
+v4: in d0 d1 d2 d3 end 
+v5: in d0 d1 d2 d3 end 
+v6: in d0 d1 d2 d3 end 
+v7: in d0 d1 d2 d3 end 
+v8: in d0 d1 d2 d3 end 
+v9: in d0 d1 d2 d3 end 
+v10: in d0 d1 d2 d3 end 
+v11: in d0 d1 d2 d3 end 
+w0: d3 d2 d1 d0 
+w1: a d1 d3 d2 d0 end 
+w2: d2 d3 d1 d0 
+w3: a d0 d3 d2 d1 end 
+w4: w d3 d2 d1 d0 end 
+w5: d3 d2 d1 d0 
+w6: d3 d2 d1 d0 
+w7: d3 d2 d1 d0 
+w8: d3 d2 d1 d0 
+w9: d3 d2 d1 d0 
+w10: d3 d2 d1 d0 
+w11: d3 d2 d1 d0 
+x0: end2 d2 d3 d1 d0 
+x1: d1 d2 d3 d0 
+x2: d0 end1 d2 d3 d1 
+x3: end2 d2 d3 d1 d0 
+x4: end2 d2 d3 d1 d0 
+x5: end2 d2 d3 d1 d0 
+x6: end2 d2 d3 d1 d0 
+x7: end2 d2 d3 d1 d0 
+x8: end2 d2 d3 d1 d0 
+x9: end2 d2 d3 d1 d0 
+x10: end2 d2 d3 d1 d0 
+x11: end2 d2 d3 d1 d0 
+y0: d0 d1 d2 d3 
+y1: d1 d2 d3 d0 
+y2: d2 d3 d1 d0 
+y3: moved d0 d1 d2 d3 
+y4: d0 d1 d2 d3 
+y5: d0 d1 d2 d3 
+y6: d0 d1 d2 d3 
+y7: d0 d1 d2 d3 
+y8: d0 d1 d2 d3 
+y9: d0 d1 d2 d3 
+y10: d0 d1 d2 d3 
+y11: d0 d1 d2 d3 
+z0: loop d2 d3 d1 d0 
+z1: d1 end d2 d3 d0 
+z2: d0 d2 d3 d1 
+z3: d2 d3 d1 d0 
+z4: end d2 d3 d1 d0 
+z5: loop d2 d3 d1 d0 
+z6: loop d2 d3 d1 d0 
+z7: loop d2 d3 d1 d0 
+z8: loop d2 d3 d1 d0 
+z9: loop d2 d3 d1 d0 
+z10: loop d2 d3 d1 d0 
+z11: loop d2 d3 d1 d0 

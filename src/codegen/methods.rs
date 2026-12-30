@@ -794,8 +794,8 @@ impl Gen {
         };
         let whose = own.len();
         let mut own = self.owning(own, &out);
-        if self.destructors && name == "into_iter" && own.len() > whose && !["Vec", "Iter"].contains(&con_name(&self.own_ty(recv)).as_str()) {
-            own.push_str(".fixed");
+        if self.destructors && name == "into_iter" && own.len() > whose {
+            own.push_str(&self.whose_room(&self.exact_ty(recv)));
         }
         if self.asks_size {
             if let Some(how) = hint_of(&sig.owner, name) {
@@ -968,7 +968,7 @@ impl Gen {
                         return short.clone();
                     }
                 }
-                return format!("{}.{}", atom(r), how);
+                return format!("{}{}.{}", atom(r), self.anew(e, recv), how);
             }
             "flatten" | "flat_map" if sig.owner == "Iter" => {
                 let inner = match args.first().map(|a| self.own_ty(a)) {
@@ -1351,6 +1351,66 @@ impl Gen {
         self.cx.from_iter(t, from)
     }
 
+    // What to say of `into_iter()` of this: that a collect() can not take over its memory, or how large its items are, if somebody asks.
+    pub(super) fn whose_room(&mut self, t: &Ty) -> String {
+        match con_name(t).as_str() {
+            "Iter" => String::new(),
+            "Vec" | "BinaryHeap" if self.found.is_known("room") => {
+                let (size, align) = self.bytes_of(&payload(t)[0]);
+                format!(".sized({}, {})", size, align)
+            }
+            "Vec" | "BinaryHeap" => String::new(),
+            _ => ".fixed".to_string(),
+        }
+    }
+
+    // The Vec that the items of an iterator come from, or None if they do not. None at all if that is not to be seen here.
+    fn vec_behind(&self, e: &Expr) -> Option<Option<Ty>> {
+        let t = self.exact_ty(e);
+        match con_name(&t).as_str() {
+            "Vec" | "BinaryHeap" => return Some(if matches!(t, Ty::Con(_, _)) { payload(&t).into_iter().next() } else { None }),
+            "Iter" => {}
+            _ => return Some(None),
+        }
+        let ExprKind::Method(x, name, _, _) = &e.kind else { return None };
+        let sig = &self.cx.sigs[self.cx.res.get(&e.id)?.callee.sig];
+        if sig.user {
+            return None;
+        }
+        if sig.owner == "Iter" || name == "into_iter" { self.vec_behind(x) } else { Some(None) }
+    }
+
+    // Before a collect() of what is in `from`: does std make a new list, and not where the old one is? That shows if there is a panic.
+    pub(super) fn anew(&mut self, e: &Expr, from: &Expr) -> String {
+        let mut t = self.exact_ty(e);
+        while ["Option", "Result"].contains(&con_name(&t).as_str()) {
+            t = payload(&t)[0].clone();
+        }
+        if !self.destructors || self.asks_capacity || !self.needs_drop(&self.cx.full(&t)) {
+            return String::new();
+        }
+        let items = payload(&t);
+        let item = match con_name(&t).as_str() {
+            "LinkedList" => return ".anew".to_string(),
+            "Vec" | "VecDeque" | "BinaryHeap" | "BTreeSet" => items[0].clone(),
+            "BTreeMap" => tuple(items[..2].to_vec()),
+            "Rc" if is_slice(&items[0]) => payload(&items[0])[0].clone(),
+            _ => return String::new(),
+        };
+        let (size, align) = self.bytes_of(&item);
+        match self.vec_behind(from) {
+            Some(Some(was)) => {
+                let (had, at) = self.bytes_of(&was);
+                if size > 0 && had >= size && at == align { String::new() } else { ".anew".to_string() }
+            }
+            Some(None) => String::new(),
+            None => {
+                self.found.want("room".to_string());
+                format!(".fit({}, {})", size, align)
+            }
+        }
+    }
+
     // How a HashMap or HashSet comes to be. With std's RandomState it is a plain Hash or Set; with
     // anybody else's hasher it has to be laid out as std would, because then the order shows.
     pub(super) fn table(&mut self, t: &Ty, builder: Option<String>, capacity: Option<String>) -> Option<String> {
@@ -1374,6 +1434,20 @@ impl Gen {
         Some(format!("Rust::Hash{}.new({}, {}{})", if is_map { "Table" } else { "TableSet" }, builder, hash, cap))
     }
 
+    // How something is added to a map or a set that is one half of a tuple, if what is in there already may go for it at once.
+    pub(super) fn adder(&mut self, t: &Ty) -> Option<String> {
+        let (call, held) = match con_name(t).as_str() {
+            "HashMap" | "BTreeMap" => ("merge!", 2),
+            "HashSet" | "BTreeSet" => ("merge", 1),
+            _ => return None,
+        };
+        if !self.destructors || !self.needs_drop(t) {
+            return None;
+        }
+        self.tidies = true;
+        Some(format!("{}.{}", self.what_drops(&payload(t)[..held]), call))
+    }
+
     // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
     // The same as something to pass along. `item` is what will be collected.
     pub(super) fn how(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
@@ -1382,6 +1456,9 @@ impl Gen {
             if let Some(c) = self.cx.callee(t, "extend", &vec![con1("Option", item.clone())]) {
                 return format!("Rust::Filled.new({}) {{ |list, x| list.{}(Some[x]) }}", self.default_of(t), self.name_ref(&c));
             }
+        }
+        if let Some(add) = self.adder(t) {
+            return format!("Rust::Filled.new({}) {{ |m, x| m{}([x]) }}", self.default_of(t), add);
         }
         let s = self.collector(t, item, line);
         match s.find('(') {

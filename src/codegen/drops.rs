@@ -404,7 +404,7 @@ impl Gen {
         format!("{}{}", atom(s), parts)
     }
 
-    fn what_drops(&mut self, held: &[Ty]) -> String {
+    pub(super) fn what_drops(&mut self, held: &[Ty]) -> String {
         let mut parts = Vec::new();
         for t in held {
             let whole = if self.needs_drop(t) { "true" } else { "false" };

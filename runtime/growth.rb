@@ -246,6 +246,7 @@ module Rust
         caps = src.caps
         return src.reuse(to_a).allot(caps.map { |c| c * src.item_size / size })
       end
+      anew
       return hint[1].then { |n| Rust.fits(n || ENDLESS[0], size); to_a.allot([n, n, n]) } if trusted?
       first = pull
       return (release; []) if DONE.equal?(first)
@@ -292,7 +293,7 @@ module Rust
     def unzip(*into)
       least = hint[0]
       lists = into.map do |how, *|
-        next how if how.is_a?(Filled)
+        next how.tap { |f| f.list.reserve(least) if least > 0 && (f.list.is_a?(::Hash) || f.list.is_a?(Set)) } if how.is_a?(Filled)
         list = { to_hash_map: {}, to_hash_set: Set.new }.fetch(how) { [] }
         list.is_a?(::Array) ? list.room(least) : list.reserve(least) if least > 0
         list

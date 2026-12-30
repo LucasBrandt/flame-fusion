@@ -1348,6 +1348,12 @@ module Rust
     def owning(parts = true) = (@owned = parts; self)
     # The items come from an array or a deque, say, and not from a Vec.
     def fixed = (@fixed = true; self)
+    # They do, and this is how large and aligned they are.
+    def sized(size, align) = (@sized = [size, align]; self)
+    # Whoever collects these makes a new list, and not one where the old one was: because the items are larger, say.
+    def anew = (@anew = true; self)
+    # The same, unless what is collected fits into where it comes from.
+    def fit(size, align) = !(was = in_place?) || was == true || size > 0 && was[0] >= size && was[1] == align ? self : anew
     def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop_parts(x, @owned) : nil
 
     # Marks one whose items are nobody else's, so that a clone of it needs clones of them.
@@ -1428,14 +1434,14 @@ module Rust
       release
       out
     rescue StandardError
-      place = in_place?
+      place = in_place? && !@anew
       release unless place
       Rust.in_spite(out) { |x| toss(x) } unless place && forgets?
       release if place
       raise
     end
 
-    # Does std collect this into the Vec that it comes from? Then that goes last if there is a panic.
+    # Does std collect this into the Vec that it comes from, if there is room? Then that goes last if there is a panic. (true, or the room)
     def in_place? = false
 
     # When the destructor of an item that was filtered out panics, a function was about to return what is
@@ -1592,7 +1598,7 @@ module Rust
       c = nil
       over = true
       try_each do |x|
-        c = DONE.equal?(y = other.pull) ? 1 : yield(x, y)
+        c = DONE.equal?(y = @owned ? Rust.or_toss(self, x) { other.pull } : other.pull) ? 1 : yield(x, y)
         other.toss(y)
         toss(x)
         break over = false unless c == 0
@@ -1699,7 +1705,15 @@ module Rust
     end
 
     def drop_halves(lists)
-      Rust.in_spite(lists.each_with_index.to_a) { |list, i| list.is_a?(Filled) ? Rust.drop(list.list) : Rust.drop_parts(list, @owned.is_a?(::Array) ? [@owned[i]] : true) }
+      Rust.in_spite(lists.each_with_index.to_a) do |list, i|
+        own = @owned.is_a?(::Array) ? @owned[i] : true
+        list = list.list if list.is_a?(Filled)
+        case list
+        when ::Hash, BTreeMap, HashTable then Rust.drop_parts(list, own)
+        when ::Array, ::Set, BTreeSet, HashTableSet then Rust.drop_parts(list, own == true || [own])
+        else Rust.drop(list) # the program's own
+        end
+      end
     end
 
     def parts(how) = how.is_a?(Filled) ? how : []
@@ -1752,11 +1766,12 @@ module Rust
       +to_a.join
     end
 
-    def to_rc = Rc.new(to_a)
+    def to_rc = Rc.new((trusted? ? anew : self).to_a)
     def to_unit = for_each { |x| toss(x) }
 
     def try_collect(ok, into)
       shunt = Shunt.new(self, ok)
+      shunt.anew if @anew
       shunt.owned = @owned.is_a?(::Array) ? @owned[0] : @owned
       out = begin
         shunt.gather(into)
@@ -1902,7 +1917,7 @@ module Rust
       toss_rest if @owned && @i < @j
     end
 
-    def in_place? = @owned && !@fixed
+    def in_place? = @owned && !@fixed && (@sized || true)
   end
 
   # An array's worth of items whose Rust original does not know its length so well.
@@ -4133,7 +4148,7 @@ module Rust
     def get_key_value(k) = (i = find(k)) ? Some[pair(i)] : None
     def remove_entry(k) = (i = find(k)) ? Some[erase(i)] : None
     def remove(k) = (i = find(k)) ? Some[erase(i)[1]] : None
-    def drain_all = iter.tap { clear }
+    def drain_all = iter.fixed.tap { clear }
     def retain(toss = nil) = full.each { |i| yield(@ks[i], @vs[i]) || erase(i).then { |k, v| toss&.call(k, v) } }
     def retain_ref(toss = nil) = full.each { |i| yield(@ks[i], @vs.ref_at(i)) || erase(i).then { |k, v| toss&.call(k, v) } }
     def extract_if(&f) = Iter.picking(full, ->(i) { f.(@ks[i], @vs[i]) }) { |i| erase(i) }
@@ -4213,7 +4228,7 @@ module Rust
     def each(&) = to_a.each(&)
     def iter = VagueIter.exact(to_a)
     alias into_iter iter
-    def drain_all = iter.tap { clear }
+    def drain_all = iter.fixed.tap { clear }
     def retain(toss = nil) = @m.retain(toss) { |k, _| yield(k) }
     alias select! retain
     def extract_if(&f) = @m.extract_if { |k, _| f.(k) }.map(&:first)
@@ -4251,7 +4266,7 @@ module Rust
     def to_a = @a.dup
     def iter = ListIter.new(@a)
     def clear = @a.clear
-    def drain_all = ListIter.new([*@a]).tap { @a.clear }
+    def drain_all = ListIter.new([*@a]).fixed.tap { @a.clear }
     def deep_dup = BinaryHeap.new.replace(@a.deep_dup)
     def dup = BinaryHeap.new.replace(@a)
     def replace(o) = (@a = o.to_a.dup; self)
@@ -4331,6 +4346,7 @@ module Rust
     def extend(items)
       start = @a.size
       Rust.extend(@a, items)
+    ensure # also if there is a panic half way through
       rebuild_tail(start)
     end
 
@@ -6410,7 +6426,7 @@ module Rust
     # Functions of std's are left out, and so is whatever is only Ruby's.
     def trace(frames)
       return [] unless @program
-      return [["<unknown: the program was not read from a file>", nil]] unless File.file?(@program)
+      return [["<unknown: the program was not read from a file>", nil]] unless File.file?(@program) || $below
       frames = frames.select { |f| in_program?(f) }
       last = {}
       frames.each_with_index.filter_map do |frame, i|
@@ -6571,9 +6587,10 @@ module Rust
       nil
     end
 
-    def overwrite(place, x)
+    # (`heap`: it is only a pointer to something, and that comes along. See runtime/memory.rb.)
+    def overwrite(place, x, heap = false)
       old = keep(place)
-      place.replace(x)
+      heap ? move_in(place, x) : place.replace(x)
       drop(old)
       nil
     end
@@ -6873,6 +6890,19 @@ module Rust
     end
 
     # drop, for something of which only parts are owned; `parts` mirrors its type.
+    # Says that the array in that place of x goes in pieces, if there is one.
+    def cut_part(x, path, *at)
+      path.each do |i|
+        return if x.nil?
+        case i
+        when Symbol then x = x.instance_variable_get(i)
+        when Class then return unless x.is_a?(i)
+        else x = x[i]
+        end
+      end
+      x&.cut_at(*at)
+    end
+
     def drop_parts(x, parts)
       return parts ? drop(x) : nil unless parts.is_a?(Array)
       case x
@@ -7204,7 +7234,8 @@ module Rust
     # `how`: what the program calls its own ways to do this.
     def extend_all(to, items, how = nil)
       return to.public_send(how, Iter.of(items)) && nil if how.is_a?(::Symbol)
-      return items.each { |x| to.each_with_index { |part, i| extend_all(part, [x[i]], how && how[i]) } } && nil if to.is_a?(Tuple)
+      return how.(to, items) && nil if how.is_a?(::Proc)
+      return Rust.iter(items).use_up { |x| to.each_with_index { |part, i| extend_all(part, [x[i]], how && how[i]) } } && nil if to.is_a?(Tuple)
       case to
       when Array then extend(to, items)
       when Hash, BTreeMap, HashTable then items.each { |k, v| to[k] = v }
@@ -8115,7 +8146,7 @@ class Array
 
   def drain(range)
     lo, hi = bounds(range)
-    Rust::Iter.of(slice!(lo...hi))
+    Rust::Iter.of(slice!(lo...hi)).fixed
   end
 
   def drain_open(range)
@@ -8361,7 +8392,7 @@ class Hash
   def remove_entry(k) = get_key_value(k).map { |e| delete(k); Tuple[e[0].thaw, e[1]] }
   def get_key_value(k) = (e = assoc(k)) ? Some[Tuple[*e]] : None
   def ref_at(k) = Rust::IndexRef.new(self, k)
-  def drain_all = into_iter.tap { clear }
+  def drain_all = into_iter.fixed.tap { clear }
   def extract_if(&f) = Rust::Iter.picking(keys, ->(k) { f.(k, self[k]) }) { |k| remove_entry(k).unwrap }
   def extract_if_ref(&f) = Rust::Iter.picking(keys, ->(k) { f.(k, ref_at(k)) }) { |k| remove_entry(k).unwrap }
   def iter_mut_ref = Rust::Iter.of(keys.map { |k| Tuple[k, Rust::IndexRef.new(self, k)] })
@@ -8400,7 +8431,7 @@ class Set
   def get(x) = include?(x) ? Some[find { |y| y == x }] : None
   def extract_if(&f) = Rust::Iter.picking(to_a, f) { |x| delete(x); x.thaw }
   def take_item(x) = get(x).map { |y| delete(y); y.thaw }
-  def drain_all = into_iter.tap { clear }
+  def drain_all = into_iter.fixed.tap { clear }
 
   def replace_item(x)
     old = take_item(x)
