@@ -1,0 +1,14 @@
+[(3, "idle"), (2, "cron"), (1, "shell"), (0, "init")]
+[(1, "shell"), (3, "idle"), (0, "init"), (2, "cron")]
+[(3, "idle"), (2, "cron"), (1, "shell")] [(3, "idle"), (0, "init"), (2, "cron")] true
+true
+1 2
+1a 2b 3c 5e! 8h 9i
+[(0, 10), (2, 20), (4, 30)]
+true true
+"shared text"x2 "shared text"x2 true
+"shared text"x1 "SHARED TEXT"x1 false
+["shared text"x1, "SHARED TEXT"x2, ""x1] 7
+free 11
+free 0
+free 11

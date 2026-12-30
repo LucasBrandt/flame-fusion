@@ -1,0 +1,10 @@
+1
+ManuallyDrop { value: D(6) } ManuallyDrop { value: D(12) }
+true
+Some([3, 1])
+D(4) Some(D(4))
+ManuallyDrop { value: D(5) } 1
+4 Some(4)
+ManuallyDrop { value: 5 }
+D(7)
+7

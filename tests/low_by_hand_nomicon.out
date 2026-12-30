@@ -1,0 +1,24 @@
+[D(0), D(1), D(2), D(3), D(4)] 5 8
+D(0)
+~0 [D(1), D(20), D(2), D(3), D(4)] 5 8
+[D(20), D(4), D(3), D(2), D(1)] 5 8
+Some(D(1))
+~1 Some(D(20)) (3, Some(3))
+~20 ~4 ~3 ~2 
+[] 0 8
+Some(D(7)) Some(D(10)) (2, Some(2))
+~10 ~7 ~8 ~9 
+[Zst, Zst, Zst] 3 18446744073709551615
+Some(Zst)
+(2, Some(2)) Some(Zst) Some(Zst)
+None
+["a!?", "b"] 2 2
+b-a!?
+~2 ~1 true
+true 2 true
+Some(false)
+~51 true
+[freed] 
+kid true true
+true
+~root true ~kid true [freed] [freed] 

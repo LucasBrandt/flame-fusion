@@ -509,6 +509,14 @@ impl Gen {
             Some(t) => unnamed(&self.cx.exact(t)),
             None => return s,
         };
+        // What a block ends in was made what is wanted in there.
+        let within = match &e.kind {
+            ExprKind::Block(b) => b.tail.as_ref().and_then(|t| self.cx.expect.get(&t.id)).map(|t| unnamed(&self.cx.exact(t))),
+            _ => None,
+        };
+        if within.as_ref() == Some(&want) {
+            return s;
+        }
         let have = self.exact_ty(e);
         // Only `dyn Any` can tell that something is pinned, a `dyn Error + Send`, or this closure.
         let named = self.cx.exact(&self.cx.types[e.id]);

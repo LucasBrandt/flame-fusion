@@ -374,15 +374,37 @@ module Rust
       (size + align - 1) / align * align
     end
 
-    def behind(ptr) = fill { |off, type, _| (p = Ptr.new(ptr.mem, ptr.at + off, type, ptr.extra)).unsized? ? p.v : ptr.mem.load(ptr.at + off, type) }
+    # The same struct with so many items at its end. (Not for a str, which is no array.)
+    def with_count(n)
+      (@counted ||= {})[n] ||= begin
+        *others, (at, type, key) = @fields
+        last = type.is_a?(SliceType) ? !type.str? && ArrayType.new("[#{type.item.name}; #{n}]", type.item, n) : type.with_count(n)
+        last && StructType.new("#{@name} of #{n}", told_with(n), align, @klass).tap { |t| t.fields = [*others, [at, last, key]] }
+      end
+    end
+
+    # What a pointer leads to is one object, whoever goes there: if bytes are all there is, it takes their place.
+    def behind(ptr)
+      whole = with_count(ptr.extra) or return fill { |off, type, _| (p = Ptr.new(ptr.mem, ptr.at + off, type, ptr.extra)).unsized? ? p.v : ptr.mem.load(ptr.at + off, type) }
+      cell, _, off = ptr.mem.find(ptr.at, whole)
+      return cell.v if cell && off == 0 && @klass.is_a?(::Class) && cell.v.is_a?(@klass)
+      ptr.mem.load(ptr.at, whole, true)
+    end
+
     def pointer_to(v)
       at, type, key = @fields.last
       p = Ptr.of(v.instance_variable_get(key), type)
-      # (An array in a struct lies in there, as whoever has asked for the struct itself knows.)
-      whole = v.instance_variable_get(:@mem)
-      p.mem.home ||= [whole, at - p.at] if whole && whole.owner.equal?(v) && p.mem && !whole.within?(p.mem)
-      Ptr.new(p.mem, p.at - at, self, p.extra)
+      return Ptr.new(p.mem, p.at - at, self, p.extra) unless at > 0 && p.mem && (whole = with_count(p.extra))
+      # (The array lies in there, as whoever has asked for the struct itself knows.)
+      if (part = v.instance_variable_get(:@part)) && part[2].equal?(v)
+        mem, start = part
+      else
+        mem, start = Mem.root(v, whole, Cell.new(v)), 0
+      end
+      p.mem.home ||= [mem, start + at - p.at] unless mem.within?(p.mem)
+      Ptr.new(mem, start, self, p.extra)
     end
+
     def in_place? = true
     def plain? = @fields.all? { |_, type, _| type.plain? }
     def parts(_) = @fields
@@ -1668,6 +1690,7 @@ module Rust
 
     # A field of what this points at.
     def field(off, type) = Ptr.new(@mem, @at + off, type)
+    def last_field(off, key, type) = @extra.is_a?(Integer) ? Ptr.new(@mem, @at + off, type, @extra) : Ptr.of(v.instance_variable_get(IVARS[key]), type)
     # A field of a struct that ends in a trait object, which is what is there.
     def open_field(key, type)
       name = IVARS[key]

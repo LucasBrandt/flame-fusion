@@ -406,6 +406,8 @@ impl Gen {
                 match self.cx.field_place(&unbox(&from), name) {
                     // Two functions in a tuple are in the same place: neither takes any room.
                     Some((at, _)) if by_cell && self.cx.layout_of(&self.cx.exact(&t)).is_ok_and(|l| l.size == 0) => format!("{}.empty_field({}, {}, {})", owner, at, key, ty),
+                    // The slice at the end of a struct knows its length from the pointer.
+                    Some((at, x)) if self.cx.is_unsized(&x) => format!("{}.last_field({}, {}, {})", owner, at, key, ty),
                     Some((at, _)) => format!("{}.field({}, {})", owner, at, ty),
                     None if self.cx.is_open(&unbox(&from)) => {
                         self.found.want("dyn".to_string());

@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/low_by_hand_nomicon.rs:77:9:
+index out of bounds
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
