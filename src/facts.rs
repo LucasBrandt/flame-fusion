@@ -104,8 +104,12 @@ impl Cx {
         match trait_name {
             "Default" => Some(is_mark(x, "str") && shared || is_slice(x) || ["OsStr", "std::OsStr", "CStr", "std::CStr"].contains(&con_name(x).as_str()) && shared),
             "FromStr" => Some(false),
-            "Display" | "Hash" | "Eq" | "Ord" => Some(self.fits(x, trait_name, &Vec::new())),
-            "Debug" => None,
+            "Debug" | "Display" | "Hash" | "Eq" | "Ord" => Some(self.fits(x, trait_name, &Vec::new())),
+            "PartialEq" | "PartialOrd" => match args.first().map(|a| self.shallow(a)) {
+                None => Some(self.fits(x, trait_name, &Vec::new())),
+                Some(Ty::Ref(y)) | Some(Ty::RefMut(y)) => Some(self.fits(x, trait_name, &vec![*y])),
+                _ => None, // a `&str` can be compared with a String
+            },
             t if FORMATS.contains(&t) => Some(self.fits(x, trait_name, &Vec::new())),
             "From" if !args.is_empty() => Some(show(&self.full(&args[0])) == show(&self.full(t))),
             _ => None,

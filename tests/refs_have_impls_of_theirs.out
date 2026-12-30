@@ -1,0 +1,22 @@
+Plain            debug true display false eq false clone false default false Eq false
+&Plain           debug true display false eq false clone true default false Eq false
+&&Plain          debug true display false eq false clone true default false Eq false
+&mut Plain       debug true display false eq false clone false default false Eq false
+N                debug false display false eq false clone false default false Eq false
+&N               debug false display false eq false clone true default false Eq false
+G(1)             debug true display true eq true clone true default true Eq false
+&G(1)            debug true display true eq true clone true default false Eq false
+&&G(1)           debug true display true eq true clone true default false Eq false
+&mut G(1)        debug true display true eq true clone false default false Eq false
+G(N)             debug true display false eq false clone false default false Eq false
+&G(N)            debug true display false eq false clone true default false Eq false
+&mut G(N)        debug true display false eq false clone false default false Eq false
+G("a")           debug true display true eq true clone true default true Eq false
+&G("a")          debug true display true eq true clone true default false Eq false
+Some(G(1))       debug true display false eq true clone true default true Eq false
+Some(&G(1))      debug true display false eq true clone true default true Eq false
+&Some(G(N))      debug true display false eq false clone true default false Eq false
+Some(&G(N))      debug true display false eq false clone true default true Eq false
+&Enum::<dyn Debug + Sync>::Generic debug true display false eq true clone true default false Eq false
+&Enum::<str>::Generic debug true display false eq true clone true default false Eq false
+Enum::<[u8]>::Generic debug true display false eq true clone false default false Eq false

@@ -2317,6 +2317,9 @@ impl Parser {
         loop {
             if self.is("::") && !self.at_lt(1) {
                 self.pos += 1;
+                if self.is("(") {
+                    break; // `Fn::(u8) -> u8`
+                }
                 let s = self.ident();
                 segs.push(s);
             } else if self.at_lt(0) || self.is("::") {

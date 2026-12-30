@@ -449,7 +449,9 @@ impl Gen {
         let constant = self.is_constant(e) && !self.cx.has_drop_glue(&t, 0);
         if constant || !self.needs_drop(&t) {
             let s = self.expr(e);
-            return self.unit_value(e, s);
+            // `&(for x in list {})`
+            let s = self.unit_value(e, s);
+            return if t == unit() && !matches!(e.kind, ExprKind::Assign(_, _, _)) { self.pure_unit(e, s) } else { s };
         }
         if self.quiet && self.is_borrow(e) {
             self.elide = true;

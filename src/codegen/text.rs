@@ -208,10 +208,7 @@ impl Gen {
     pub fn shown(&mut self, a: &Expr) -> String {
         match self.settled.iter().rev().find(|(id, _)| *id == a.id) {
             Some((_, name)) => name.clone(),
-            None => {
-                let s = self.rv(a);
-                self.pure_unit(a, s)
-            }
+            None => self.rv(a),
         }
     }
 

@@ -1,25 +1,6 @@
-# 3986 of 4238 pass, 216 cut short, 36 fail
+# 4005 of 4238 pass, 216 cut short, 17 fail
 adler2               2.0.0         6 / 6
-anyhow               1.0.93       51 / 70   19 fail
-    tests/test_boxed.rs test_boxed_str
-    tests/test_ensure.rs test_closure
-    tests/test_ensure.rs test_if
-    tests/test_ensure.rs test_atom
-    tests/test_ensure.rs test_low_precedence_control_flow
-    tests/test_ensure.rs test_low_precedence_binary_operator
-    tests/test_ensure.rs test_loop
-    tests/test_ensure.rs test_match
-    tests/test_ensure.rs test_macro
-    tests/test_ensure.rs test_recursion
-    tests/test_ensure.rs test_raw_addr
-    tests/test_ensure.rs test_pat
-    tests/test_ensure.rs test_trailer
-    tests/test_ensure.rs test_whitespace
-    tests/test_ensure.rs test_unary
-    tests/test_ensure.rs test_too_long
-    tests/test_ensure.rs test_path
-    tests/test_ensure.rs test_high_precedence_binary_operator
-    tests/test_ensure.rs test_as
+anyhow               1.0.93       70 / 70
 arrayvec             0.7.6        51 / 51
 base64               0.22.1       49 / 192  143 cut
 bit-set              0.8.0        23 / 23

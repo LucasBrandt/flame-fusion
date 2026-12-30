@@ -1,0 +1,17 @@
+unit 1
+in 1
+drop 1
+unit 2
+true
+drop 3
+true
+drop 4
+[(), (), ()]
+say 5
+() () () () true
+say 1
+say 2
+((), (), ())
+say 3
+() () ()
+drop 5
