@@ -1,0 +1,15 @@
+A 5 5
+A 6
+A 8 8
+B 5
+B 9
+drop 1
+C 11 13 14 15 16
+drop 16
+C 21 23 24 25 26
+drop 1
+D 3
+E [[3], [2]]
+drop 3
+drop 2
+drop 26

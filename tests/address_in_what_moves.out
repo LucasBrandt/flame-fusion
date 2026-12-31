@@ -1,0 +1,23 @@
+start 1 1 1 2 | 5 5 5 6
+ptr::swap 5 5 5 6 | 1 1 1 2
+mem::swap 1 1 1 2 | 5 5 5 6
+mem::replace 9 9 9 10 | 5 5 5 6
+1 1
+fields 9 9 5 6 | 5 5 9 10
+100 Some((Cell { value: 101 }, 0)) [(Cell { value: 9 }, 0), (Cell { value: 102 }, 0)] 5
+list 3 3 3 4 | 1 1 1 2
+reverse 1 1 1 2 | 3 3 3 4
+rotate 2 2 2 3 | 1 1 1 2
+items 1 1 1 2 | 2 2 2 3
+RefCell 5 5 5 6 | 1 1 1 2
+Cell 5 1
+set 3
+replace 4
+sort_by_key 2 2 2 3 | 7 7 7 8
+sort_by 9 9 9 10 | 4 4 4 5
+7
+remove 9 9 9 10 | 2 2 2 3
+insert 9 9 9 10 | 4 4 4 5
+9
+swap_remove 2 2 2 3 | 4 4 4 5
+retain 2 2

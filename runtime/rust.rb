@@ -6690,25 +6690,31 @@ module Rust
     def set_pinned(place, x) = (place = yield if block_given?; begin; drop(deref(place)); ensure; assign(place, x); end; nil)
 
     # The new value for a place, after dropping the one it had. The block is for when that panics.
-    def swap_in(new, old)
+    # (With the `type`: somebody may point to a part of the old one, and to that of the new one from then on.)
+    def swap_in(new, old, type = nil)
+      led = type && Mem.pointed(old, type)
       drop(old)
+      Mem.lead_on(led, new) if led
       new
     rescue *PANICS
+      Mem.lead_on(led, new) if led
       yield(new)
       raise
     end
 
     # `list[i] = x`, for an x that is dropped if there is no such place.
-    def trade_in(list, i, x, get = :fetch, set = :set)
+    def trade_in(list, i, x, type = nil, get = :fetch, set = :set)
       old = begin
         list.public_send(get, i)
       rescue StandardError
         drop(x)
         raise
       end
+      led = type && Mem.pointed(old, type)
       begin
         drop(old)
       ensure
+        Mem.lead_on(led, x) if led
         list.public_send(set, i, x) # which may change `old` itself
       end
     end

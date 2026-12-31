@@ -395,6 +395,7 @@ impl Gen {
             "char" => if int_bits(&to) < 32 { cut_to(&format!("{}.ord", atom(&s)), &to) } else { format!("{}.ord", atom(&s)) },
             "*ptr" => {
                 self.asks_where(inner);
+                self.found.want("where".to_string());
                 format!("{}.addr{}", atom(&s), cut)
             }
             "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr{}", s, cut),
@@ -408,6 +409,9 @@ impl Gen {
 
     // `v.as_ptr() as usize`: if v is empty, the answer depends on whether it has room.
     pub(super) fn asks_where(&mut self, e: &Expr) {
+        if let (true, Some(t)) = (self.cx.low, Some(self.exact_ty(e)).filter(|t| is_con(t, "*ptr"))) {
+            self.found.want(format!("where {}", show(&payload(&t)[0]))); // see `part_with_place`
+        }
         let ExprKind::Method(x, m, _, _) = &e.kind else { return };
         if self.empties && self.cx.low && !self.asks_capacity && ["as_ptr", "as_mut_ptr"].contains(&m.as_str()) {
             let t = self.ty(x);

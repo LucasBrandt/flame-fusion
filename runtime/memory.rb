@@ -29,7 +29,9 @@ module Rust
     def most = @size || Float::INFINITY
     def deep_dup = self
     def in_place? = false
-    def enums? = false # Is there an enum in it that has something in it, not counting what it only points at?
+    # Has it a part that somebody may point to by itself, so that the pointer has to be told when something else comes there?
+    # Something in a Cell, or in an enum, not counting what it only points at.
+    def enums? = false
     def whole = false # is it a plain number of so many bits?
     # All of its bytes as one String, if it is nothing but such numbers and that is quickly done.
     def image(_value) = nil
@@ -600,7 +602,7 @@ module Rust
     def parts(v) = v.is_a?(Garbled) ? [] : variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
     def tag_of(v) = v.is_a?(Garbled) || !(number = variant(v)[0]) ? [] : Array.new(@tag[1]) { |i| [@tag[0] + i, (number >> (8 * i)) & 0xff] }
     def handle? = false
-    def enums? = !numbered?
+    def enums? = @enums.nil? ? @enums = !numbered? : @enums
 
     # A number written where others of its values say which variant it is may make it another one: `None` is a 0 in an
     # `Option<NonZeroU16>`.
@@ -669,7 +671,8 @@ module Rust
   class WrapType < Type
     def initialize(name, inner, klass) = (super(name, inner.sized? ? inner.size : nil, inner.align); @inner, @klass = inner, klass)
     def in_place? = true
-    def enums? = @inner.enums?
+    def enums? = @klass != ManuallyDrop || @inner.enums?
+    def nested_enums? = @inner.enums?
     # Is this the thing itself, and not an UnsafeCell with it inside?
     def wraps?(x) = x.is_a?(@klass) || !x.v.is_a?(@klass)
     def loose? = @inner.loose?
@@ -897,7 +900,12 @@ module Rust
     # What a cell holds. A RefCell and so on have more than that, so somebody may point to the whole of one as well.
     def self.inside(cell, &)
       return of(cell, &) unless [RefCell, Mutex, RwLock, OnceCell, OnceLock].any? { |c| cell.instance_of?(c) }
-      of(cell, :@Mem_in, &).tap { |m| m.home ||= cell.instance_variable_get(:@Part)&.then { |p| p.first(2) if p[2].equal?(cell) && !p[0].within?(m) } }
+      of(cell, :@Mem_in, &).tap do |m|
+        next if m.home
+        whole, part = cell.instance_variable_get(:@Mem), cell.instance_variable_get(:@Part)
+        part = [whole, 0, cell] if whole && whole.owner.equal?(cell)
+        m.home = part.first(2) if part && part[2].equal?(cell) && !part[0].within?(m)
+      end
     end
 
     FROZEN = {}.compare_by_identity
@@ -951,7 +959,11 @@ module Rust
     def self.buffer(list, item)
       mem = list.instance_variable_get(:@buffer)
       return mem if mem && mem.owner.equal?(list) && mem.slots[0]
-      of(list, :@buffer) { new(nil, item.align, list) }.tap { |m| m.slots[0] ||= [Buffer.new(item), Cell.new(list)] }
+      of(list, :@buffer) { new(nil, item.align, list) }.tap do |m|
+        m.slots[0] ||= [Buffer.new(item), Cell.new(list)]
+        part = list.instance_variable_get(:@Part)
+        m.home ||= part.first(2) if part && part[2].equal?(list) && !part[0].within?(m)
+      end
     end
 
     class Buffer < ArrayType
@@ -1039,6 +1051,7 @@ module Rust
 
     # An enum is another object for everything that it ever is. Who points to a part of it has a part of the new one now.
     def self.follow(new, old, type = nil)
+      return new.tap { into(new, old, type) } if type&.in_place?
       return new if !(type || into_enums) || old.equal?(new) || old.frozen? || !old.is_a?(Enum)
       same = old.instance_of?(new.class) && !new.frozen?
       lead(old, same ? new : nil, false)
@@ -1046,12 +1059,15 @@ module Rust
       new
     end
 
+    # The same for an item of a list, which `how` finds.
+    def self.follow_at(list, i, new, type, how = :[]) = i.between?(0, list.size - 1) ? follow(new, list.public_send(how, i), type) : new
+
     # The same for the enums in something that stays where it is and gets new contents.
     def self.follow_in(new, old, type)
       return follow(new, old, type) if type.is_a?(EnumType)
       return if new.nil? || old.nil? || old.equal?(new)
-      return old.each_with_index { |x, i| follow_in(new[i], x, type.item) } if type.is_a?(ArrayType)
-      type.parts(old).each { |_, t, key| follow_in(part_of(new, key), part_of(old, key), t) if t.enums? }
+      return old.each_with_index { |x, i| into(new[i], x, type.item) } if type.is_a?(ArrayType)
+      type.parts(old).each { |_, t, key| into(part_of(new, key), part_of(old, key), t) if t.enums? }
     end
 
     # Has somebody pointed to a part of any?
@@ -1069,8 +1085,41 @@ module Rust
       return if !type.in_place? || old.nil? || old.frozen? || old.equal?(new)
       new = nil unless old.instance_of?(new.class)
       lead(old, new)
-      return old.each_with_index { |x, i| into(new && new[i], x, type.item) } if type.is_a?(ArrayType) && type.item.in_place?
-      type.parts(old).each { |_, t, key| into(new && part_of(new, key), part_of(old, key), t) } if type.instance_of?(StructType) || type.is_a?(TupleType)
+      return old.each_with_index { |x, i| into(new && new[i], x, type.item) } if type.is_a?(ArrayType) && (type.item.in_place? || type.item.enums?)
+      type.parts(old).each { |_, t, key| into(new && part_of(new, key), part_of(old, key), t) } if type.instance_of?(StructType) || type.is_a?(TupleType) || type.is_a?(WrapType) && type.nested_enums?
+    end
+
+    # What is pointed at in something that is about to be dropped, which takes it apart, or to go elsewhere, and the way there.
+    def self.pointed(x, type, way = [], found = [])
+      return found if x.nil? || x.frozen? || !(type.in_place? || type.is_a?(EnumType) && x.is_a?(Enum))
+      x.instance_variables.each do |iv|
+        next unless iv.start_with?(type.in_place? ? "@Mem" : "@Mem_") || iv.equal?(:@buffer)
+        mem = x.instance_variable_get(iv)
+        found << [way, x.class, iv, mem, mem.slots[0]&.last.equal?(x)] if mem.is_a?(Mem) && mem.owner.equal?(x)
+      end
+      type.parts(x).each { |_, t, key| pointed(part_of(x, key), t, [*way, [x.class, key]], found) } if type.enums?
+      found
+    end
+
+    # And then it is this that has all of it.
+    def self.lead_on(found, new)
+      found.each do |way, kind, iv, mem, itself|
+        x = way.reduce(new) { |at, (whole, key)| at.instance_of?(whole) ? part_of(at, key) : nil }
+        lead_one(iv, mem, x.instance_of?(kind) && !x.frozen? ? x : nil, itself)
+      end
+    end
+
+    # While something of std's moves things about in the first `count` of these, whoever points into one of them goes on pointing there.
+    # What it moves are things of this type: the `:items` of a list, what is `:inside` of a cell, or at the `:place` that a reference is.
+    def self.staying(type, kind, count, *all)
+      places = all.first(count).map { |x| -> { kind == :inside || kind == :place && !type.in_place? ? x.v : x } }
+      found = places.map do |x|
+        next x.().each_with_index.with_object([]) { |(item, i), led| pointed(item, type, [[x.().class, i]], led) } if kind == :items
+        pointed(x.(), type).reject { |way, *| way.empty? && kind == :place && type.in_place? } # (that one stays where it is)
+      end
+      out = yield(*all)
+      found.zip(places) { |led, x| lead_on(led, x.()) unless led.empty? }
+      out
     end
 
     def self.part_of(x, key) = key.is_a?(::Symbol) ? x.instance_variable_get(key) : x[key]
@@ -1080,15 +1129,19 @@ module Rust
       old.instance_variables.each do |iv|
         next unless iv.start_with?(whole ? "@Mem" : "@Mem_") || iv == :@buffer
         mem = old.instance_variable_get(iv)
-        next unless mem.is_a?(Mem) && mem.owner.equal?(old)
-        case iv
-        when :@Mems then mem.by_key&.each { |key, m| m.lies_in(new, new && IndexRef.new(new, key)) }
-        when :@Mem, :@Mem_in, :@buffer then mem.lies_in(new, new && (mem.slots[0]&.last.equal?(old) ? new : Cell.new(new))) # (a Cell of the program's is itself what it is in)
-        else mem.lies_in(new, new && FieldRef.new(new, :"@#{iv[5..]}"))
-        end
-        mem.owner = new if new
-        new&.instance_variable_set(iv, mem)
+        lead_one(iv, mem, new, mem.slots[0]&.last.equal?(old)) if mem.is_a?(Mem) && mem.owner.equal?(old)
       end
+    end
+
+    # (A Cell of the program's is `itself` what it is in.)
+    def self.lead_one(iv, mem, new, itself)
+      case iv
+      when :@Mems then mem.by_key&.each { |key, m| m.lies_in(new, new && IndexRef.new(new, key)) }
+      when :@Mem, :@Mem_in, :@buffer then mem.lies_in(new, new && (itself ? new : Cell.new(new)))
+      else mem.lies_in(new, new && FieldRef.new(new, :"@#{iv[5..]}"))
+      end
+      mem.owner = new if new
+      new&.instance_variable_set(iv, mem)
     end
 
     def lies_in(new, cell)
@@ -1177,7 +1230,7 @@ module Rust
       return if obj.nil? || obj.frozen?
       mem = obj.instance_variable_get(type.is_a?(ArrayType) ? :@buffer : :@Mem)
       # Nobody has pointed at it yet, but whoever does may want to go back from there to the whole.
-      return obj.instance_variable_set(:@Part, [*place, obj]) if mem.nil? && !type.is_a?(ArrayType)
+      return obj.instance_variable_set(:@Part, [*place, obj]) if mem.nil?
       mem.home = place if mem && !mem.equal?(self) && mem.owner.equal?(obj) && mem.home != place && !place[0].within?(mem)
     end
 
@@ -1362,7 +1415,8 @@ module Rust
         Mem.follow_in(x, cell.v, type) if type.enums?
         cell.v.replace(x)
       else
-        cell.v = type.instance_of?(EnumType) ? Mem.follow(x, cell.v, type) : x
+        Mem.follow(x, cell.v, type) if type.enums?
+        cell.v = x
       end
       nil
     end
@@ -2223,12 +2277,13 @@ module Rust
     def swap_elements(i, j) = (a, b = self[i], self[j]; self[i], self[j] = b, a; nil)
     # As for copies, it does not matter if what is there is of another type.
     def swap_with(o)
-      return (a, b = read, o.read; self.v = b; o.v = a; nil) if @type.size == 0 || wide? || typed? && o.typed?
+      return @type.enums? ? Mem.staying(@type, :inside, 2, self, o) { exchange(o) } : exchange(o) if @type.size == 0 || wide? || typed? && o.typed?
       a, b = [self, o].map { |p| p.mem.pieces(p.at, @type.size) }
       put_pieces(b, @type.size)
       o.put_pieces(a, @type.size)
     end
 
+    def exchange(o) = (a, b = read, o.read; self.v = b; o.v = a; nil)
     def typed? = @mem && (@mem.numbers(@type) && @at % @type.size == 0 || @mem.find(@at, @type)&.last)
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]

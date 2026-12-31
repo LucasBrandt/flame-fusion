@@ -138,6 +138,15 @@ impl Gen {
 
     pub(super) fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
         let library = !self.cx.sigs[res.callee.sig].user;
+        // Where `self` is may be asked in there, as a number, and that has a place in what `recv` is a part of.
+        if !library && kind != SelfKind::Value && res.chain.len() == 1 && !res.to_iter && self.found.is_known("where") {
+            if let Some(s) = self.linked(recv) {
+                if kind == SelfKind::Mut {
+                    self.mark_written(recv);
+                }
+                return s;
+            }
+        }
         let outer = std::mem::replace(&mut self.borrowing, library);
         let s = self.receiver_of(recv, res, kind);
         self.borrowing = outer;
@@ -412,6 +421,10 @@ impl Gen {
     }
 
     fn call_text(&mut self, sig: Rc<Sig>, c: &Callee, recv: &str, vals: Vec<String>, out: &Ty, block: String, in_parens: bool) -> String {
+        let all: Vec<String> = Some(recv.to_string()).into_iter().chain(vals.iter().cloned()).collect();
+        if let Some(s) = self.staying(&sig.clone(), c, all, &mut |g, all| g.call_text(sig.clone(), c, &all[0], all[1..].to_vec(), out, block.clone(), in_parens)) {
+            return s;
+        }
         let (mut vals, mut block, recv) = (vals, block, recv.to_string());
         if in_parens {
             vals.push(block);
@@ -746,6 +759,7 @@ impl Gen {
             let again = name == "as_mut" && sig.name == "get_mut" && res.chain.len() > 1;
             self.receiver(recv, &res, if only_reads { SelfKind::Shared } else if again { SelfKind::Mut } else { sig.self_kind })
         };
+        let r = self.part_with_place(recv, &sig, &recv_ty).unwrap_or(r);
         let fixed = if self.cx.low && (name == "as_ptr" || name == "as_ptr_range") { crate::memory::literal_bytes(recv) } else { None };
         let r = fixed.unwrap_or(r);
         let given = self.any_drop && INSTEAD.contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
@@ -1021,6 +1035,7 @@ impl Gen {
         let done = tidied.is_some() && name != "or_default";
         if name == "addr" {
             self.asks_where(recv);
+            self.found.want("where".to_string());
         }
         if name == "as_slices" && !self.asks_capacity {
             self.found.want("rings".to_string()); // std reads a VecDeque<u8> by halves
@@ -1342,7 +1357,13 @@ impl Gen {
                 return self.hash_into(r, &recv_ty, &h, &ht);
             }
             _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) && name != "sort_by_cached_key" => {
-                if let Some(s) = self.sort(r, &recv_ty, name, args, &res.callee, out) {
+                let mut sorts = false;
+                let led = self.staying(&sig.clone(), &res.callee, vec![r.to_string()], &mut |g, list| {
+                    let s = g.sort(&list[0], &recv_ty, name, args, &res.callee, out);
+                    sorts = s.is_some();
+                    s.unwrap_or(String::new())
+                });
+                if let Some(s) = led.filter(|_| sorts).or_else(|| self.sort(r, &recv_ty, name, args, &res.callee, out)) {
                     return s;
                 }
             }

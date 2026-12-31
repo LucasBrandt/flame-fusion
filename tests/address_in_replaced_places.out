@@ -1,0 +1,28 @@
+field 10 10 10
+list 21 21 21
+item 22 22 22
+write 30 30 30
+write 32 32 32
+replace 40 40 40
+replace 42 42 42
+30 32
+swap 50 50 50
+swap 52 52 52
+40
+7 8 9
+true
+set 5
+6 5
+60
+borrow_mut 2 2 2
+borrow_mut 3 3 3
+replace 4 4 4
+3
+static 5 5 5
+static 6 6 6
+static 7 7 7
+heap 3 3 3
+heap 4 4 4
+heap 6 6 6
+heap 8 8 8
+OnceCell(<uninit>)

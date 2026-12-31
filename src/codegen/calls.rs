@@ -343,6 +343,38 @@ impl Gen {
         }
     }
 
+    // Something of std's that moves values with Cells in them about: a pointer into such a Cell stays where it is.
+    // `all` are its operands, which get names, and `call` writes the call with those.
+    pub(super) fn staying(&mut self, sig: &Sig, callee: &Callee, all: Vec<String>, call: &mut dyn FnMut(&mut Self, Vec<String>) -> String) -> Option<String> {
+        if !self.cx.low || sig.user || self.moves_about {
+            return None;
+        }
+        const LISTS: [&str; 24] = [
+            "swap", "reverse", "rotate_left", "rotate_right", "swap_with_slice", "sort", "sort_by", "sort_by_key", "sort_by_cached_key", "sort_unstable", "sort_unstable_by",
+            "sort_unstable_by_key", "fill", "fill_with", "remove", "swap_remove", "insert", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "select_nth_unstable", "select_nth_unstable_by",
+        ];
+        let (count, kind) = match (sig.owner.as_str(), sig.name.as_str()) {
+            ("mem", "swap") => (2, ":place"),
+            ("mem", "replace" | "take") => (1, ":place"),
+            ("Cell" | "RefCell", "swap") => (2, ":inside"),
+            ("Cell" | "RefCell" | "UnsafeCell", "set" | "replace" | "take" | "update" | "replace_with") => (1, ":inside"),
+            ("Vec", "swap_with_slice") => (2, ":items"),
+            ("Vec", name) if LISTS.contains(&name) => (1, ":items"),
+            _ => return None,
+        };
+        let of = if sig.owner == "mem" { self.cx.exact(callee.args.first()?) } else { payload(&strip(&self.cx.exact(&callee.self_ty))).first()?.clone() };
+        if !self.has_cells(&of) {
+            return None;
+        }
+        let text = all.join(" ");
+        let names: Vec<String> = (0..all.len()).map(|i| free_name(&format!("x{}", i), &text)).collect();
+        self.moves_about = true;
+        let done = call(self, names.clone());
+        self.moves_about = false;
+        let values: Vec<String> = all.iter().map(|a| strip_parens(a)).collect();
+        Some(format!("Rust::Mem.staying({}, {}, {}, {}) {{ |{}| {} }}", self.type_ref(&of), kind, count, values.join(", "), names.join(", "), done))
+    }
+
     // Every argument is evaluated once, and in order. Where the template does not see to that, those
     // it matters for go into variables first: what to write before the call, and the texts to use in it.
     pub(super) fn settled(&mut self, sig: &Sig, recv: &str, args: &Vec<String>) -> Option<(String, String, Vec<String>)> {
@@ -450,6 +482,11 @@ impl Gen {
         } else if sig.rb.starts_with("Rust.ffi(") && sig.rb.contains(":by_value") {
             let sig = self.by_value(sig);
             return self.fill(&sig, recv, callee, args, ret);
+        }
+        if sig.owner == "mem" {
+            if let Some(s) = self.staying(sig, callee, args.clone(), &mut |g, args| g.fill(sig, recv, callee, &args, ret)) {
+                return s;
+            }
         }
         let for_c: Vec<String>;
         let args = if self.cx.low && sig.rb.starts_with("Rust.ffi(") {

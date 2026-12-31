@@ -1,0 +1,19 @@
+drop b 2 false
+12
+drop a 1 false
+11
+drop l1 4 false
+14
+drop l0 3 false
+drop l12 14 false
+23 24
+drop a2 11 false
+drop b2 12 false
+drop l03 23 false
+drop l13 24 false
+31 32 33 34
+99
+drop a4 31 false
+drop b4 32 false
+drop l04 33 false
+drop l14 99 false

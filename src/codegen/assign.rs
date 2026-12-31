@@ -140,10 +140,12 @@ impl Gen {
         // one is in place all the same.
         let waiting = v.strip_prefix("Rust.moved(").and_then(|v| v.split_once(", ")).map(|(tmp, _)| tmp.to_string()).filter(|tmp| self.operands.contains(tmp));
         // Who points into an enum here wants to see what comes.
-        let follows = self.cx.low && (self.whole.contains(&target.id) || matches!(&target.kind, ExprKind::Field(base, _) if self.through_raw(base))) && self.has_parts(&t) && match &target.kind {
-            ExprKind::Path(_) => self.seen_at.contains(&target.id),
-            ExprKind::Field(base, _) => self.repeatable(base) || self.has_cells(&t),
-            ExprKind::Unary(_, inner) => !is_con(&self.own_ty(inner), "*ptr") && self.repeatable(inner), // (`Mem#put` does it for a pointer)
+        // (Who has the address of something in a Cell may keep it, whichever way the new one gets there.)
+        let cells = self.cx.low && self.has_cells(&t);
+        let follows = self.cx.low && (cells || (self.whole.contains(&target.id) || matches!(&target.kind, ExprKind::Field(base, _) if self.through_raw(base))) && self.has_parts(&t)) && match &target.kind {
+            ExprKind::Path(p) => self.has_parts(&t) && self.seen_at.contains(&target.id) || cells && self.is_static(p),
+            ExprKind::Field(base, _) => cells || self.repeatable(base),
+            ExprKind::Unary(_, inner) => !is_con(&self.own_ty(inner), "*ptr") && (cells || self.repeatable(inner)), // (`Mem#put` does it for a pointer)
             _ => false,
         };
         if follows {
@@ -152,17 +154,20 @@ impl Gen {
         // (Of what is not in a variable only the numbers in it are looked after, which takes no layout. A pointer to anything else in it
         // may only be used if that is in a Cell.)
         let layout = if follows && (matches!(target.kind, ExprKind::Path(_)) || self.has_cells(&t)) { format!(", {}", self.type_ref(&self.exact_ty(target))) } else { String::new() };
+        // (What is dropped is taken apart by that, so the runtime has to look before.)
+        let by_pointer = self.cx.low && self.has_cells(&t) && matches!(&target.kind, ExprKind::Unary(op, inner) if op == "*" && is_con(&self.own_ty(inner), "*ptr"));
+        let typed = if by_pointer && drops { format!(", {}", self.type_ref(&self.exact_ty(target))) } else { layout.clone() };
         let over = |old: &str, place: &str| if follows && !drops {
             format!("Rust::Mem.follow({}, {}{})", v, old, layout)
         } else if drops {
-            let v = &if follows { format!("Rust::Mem.follow({}, {}{})", v, old, layout) } else { v.to_string() };
+            let v = &if follows && typed.is_empty() { format!("Rust::Mem.follow({}, {}{})", v, old, layout) } else { v.to_string() };
             let old = &if cuts.is_empty() { old.to_string() } else { format!("({}{})", cuts, old) };
             let new = free_name("new", place);
             // Working out the old one may panic, and the new one is still ours then.
             if let Some(tmp) = &waiting {
-                return format!("Rust.moved(Rust.swap_in({}, {}) {{ |{}| {} = {}; {} = nil }}, {} = nil)", tmp, old, new, place, new, tmp, tmp);
+                return format!("Rust.moved(Rust.swap_in({}, {}{}) {{ |{}| {} = {}; {} = nil }}, {} = nil)", tmp, old, typed, new, place, new, tmp, tmp);
             }
-            format!("Rust.swap_in({}, {}) {{ |{}| {} = {} }}", v, old, new, place, new)
+            format!("Rust.swap_in({}, {}{}) {{ |{}| {} = {} }}", v, old, typed, new, place, new)
         } else {
             v.to_string()
         };
@@ -267,8 +272,18 @@ impl Gen {
                 let s = self.base(base, target.id);
                 let k = self.rv(i);
                 let set = if con_name(&self.chain_end(target.id)) == "VecDeque" { "put_at" } else { "set" };
+                let (mut s, mut k, mut v) = (s, k, v.to_string());
+                let led = self.cx.low && self.has_cells(&t);
+                if led && !drops {
+                    // As for a field: whoever points into the old one sees the new one.
+                    let (list, at) = (self.temp(), self.temp());
+                    v = format!("Rust::Mem.follow_at({}, {}, {}, {}{})", list, at, v, self.type_ref(&self.exact_ty(target)), if set == "set" { "" } else { ", :pick" });
+                    (s, k) = (format!("({} = {})", list, s), format!("({} = {})", at, strip_parens(&k)));
+                }
                 if drops {
-                    return format!("Rust.trade_in({}, {}, {}{})", s, k, v, if set == "set" { "" } else { ", :pick, :put_at" });
+                    let of = if led { self.type_ref(&self.exact_ty(target)) } else { "nil".to_string() };
+                    let more = if set != "set" { format!(", {}, :pick, :put_at", of) } else if led { format!(", {}", of) } else { String::new() };
+                    return format!("Rust.trade_in({}, {}, {}{})", s, k, v, more);
                 }
                 if set == "set" && self.is_there(base, i) {
                     return format!("{}[{}] = {}", atom(&s), strip_parens(&k), v);

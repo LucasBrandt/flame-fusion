@@ -86,10 +86,28 @@ impl Gen {
     // `&e`, where e is part of something and its address matters.
     pub fn linked(&mut self, e: &Expr) -> Option<String> {
         let part = matches!(&e.kind, ExprKind::Field(_, _)) || matches!(&e.kind, ExprKind::Index(_, i) if !cuts(&self.ty(i)));
-        if part && self.cx.calls.get(&e.id).is_none() && self.is_linked(&self.exact_ty(e)) {
+        let behind = matches!(&e.kind, ExprKind::Unary(op, p) if op == "*" && self.found.is_known("where") && is_con(&self.exact_ty(p), "*ptr"));
+        if (part || behind) && self.cx.calls.get(&e.id).is_none() && self.is_linked(&self.exact_ty(e)) {
             return Some(format!("{}.linked", self.place(e, true)));
         }
         None
+    }
+
+    // `s.cell.as_ptr()`: somebody asks where such a thing is, and that must be a place in `s`.
+    pub fn part_with_place(&mut self, e: &Expr, sig: &Sig, t: &Ty) -> Option<String> {
+        let inside = self.cx.low && !sig.user && ["as_ptr", "get"].contains(&sig.name.as_str()) && self.cx.is_cell(&sig.owner);
+        let of = payload(t).first().filter(|_| inside).map(|x| format!("where {}", show(x)))?;
+        if !self.found.is_known(&of) {
+            return None;
+        }
+        self.place_type(t);
+        let mut whole = e;
+        while let ExprKind::Field(base, _) | ExprKind::Index(base, _) = &whole.kind {
+            whole = base;
+            let of = strip(&self.exact_ty(whole)); // which may be only a reference to something that is a part itself
+            self.place_type(&unbox(&of));
+        }
+        self.linked(e)
     }
 
     // A list whose items are about to be handed out as references. (No list has a str or a slice for
@@ -468,6 +486,9 @@ impl Gen {
                     let k = self.rv(i);
                     if owner == "Array" {
                         let from = self.cx.exact(&self.cx.chains[&e.id][self.cx.chains[&e.id].len() - 1]);
+                        if self.found.is_known("where") {
+                            self.place_type(&unbox(&from)); // so whoever made the reference says where the list is
+                        }
                         let whole = self.type_ref(&unbox(&from));
                         return format!("Rust.element({}, {}, {}, {})", s, k, ty, whole);
                     }

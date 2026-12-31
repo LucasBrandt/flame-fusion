@@ -1,0 +1,8 @@
+3
+5
+3
+6
+[4, 5, 9]
+7
+8
+[[Some((Cell { value: 1 }, Cell { value: 1 })), None], [Some((Cell { value: 8 }, Cell { value: 80 })), None]]

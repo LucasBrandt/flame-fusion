@@ -151,6 +151,7 @@ pub struct Gen {
     pub foreign: HashSet<String>, // see Program: written out only if used
     pub globals: HashSet<String>,
     pub recursive: bool,
+    moves_about: bool, // see `staying`
     pub asks_capacity: bool,
     pub empties: bool, // an empty list may be one that has room
     pub huge: bool,  // the program has ways to come by numbers no collection has room for
