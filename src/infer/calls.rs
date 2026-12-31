@@ -893,6 +893,7 @@ impl Cx {
     pub(super) fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
         let i = self.resolve_path(p, line, args);
         self.hides.borrow_mut().clear();
+        self.only_named.borrow_mut().clear();
         i
     }
 
@@ -900,8 +901,12 @@ impl Cx {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() > 1 {
             let ty = self.owner_ty(p);
-            if self.is_only_bounds(&ty) || p.owner.is_some() && p.canon[p.canon.len() - 2] != "<>" {
-                self.hides.replace(con_name(&strip(&self.shallow(&ty)))); // `T::from(1)` and `<A as Clone>::clone(&a)` are not what the type has itself
+            let named = &p.canon[p.canon.len() - 2];
+            if p.owner.is_some() && named != "<>" {
+                self.only_named.replace(named.clone());
+            }
+            if self.is_only_bounds(&ty) {
+                self.hides.replace(con_name(&strip(&self.shallow(&ty)))); // `T::from(1)` is not what the type has itself
             }
             if let (true, Some(w)) = (last == "default" && args.is_empty(), self.wanted.clone()) {
                 // `take(Box::default())`: which Box is asked for tells the impls apart.

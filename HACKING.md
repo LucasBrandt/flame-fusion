@@ -138,7 +138,7 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
 - `let f = IntoIterator::into_iter;` becomes `|x| x.into_iter()`, and only once it is known what `f` is called with (`Pending::Spelled`; for `AsRef::as_ref` what comes
   out counts too). `<T as IntoIterator>::into_iter(x)` is `x.into_iter()` for an x that is told to be a T (`called_on`). Where a path names a
-  trait, the type's own method of that name is out of the question (`Cx::hides`, `of_std`).
+  trait, methods of that name that are of no trait or another one are out of the question (`Cx::only_named`, `of_std`).
 - A number whose type is open has a trait of the program's only if some impl for a number (or for any `T`) is there (`number_could`): with
   `impl Get for &i64` alone, `6.get()` borrows the 6. And an `impl Deref for Bar<u8>` that is the only one says what `Bar(0)` is (`step_into`).
 - What an `impl Trait` is that was made out of numbers of open type, nobody knows before the function's end. The methods its bounds promise

@@ -174,6 +174,10 @@ impl Cx {
             Some(ids) if self.only_of.get() != "" && crate::parser::std_trait_of(name) == self.only_of.get() => {
                 ids.iter().copied().filter(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == self.only_of.get()).collect()
             }
+            Some(ids) if !self.only_named.borrow().is_empty() => {
+                let of = self.only_named.borrow();
+                ids.iter().copied().filter(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == *of).collect()
+            }
             Some(ids) if *self.hides.borrow() == key => ids.iter().copied().filter(|i| !self.sigs[*i].user || !self.sigs[*i].trait_name.is_empty()).collect(),
             Some(ids) => ids.clone(),
             None if self.unread.contains(name) => std::panic::resume_unwind(Box::new(Missing(name.to_string()))),
