@@ -1,0 +1,23 @@
+12 1
+false true
+RefCell { value: 1 } RefCell { value: 12 }
+true false
+RefCell { value: 12 } RefCell { value: 1 }
+RefCell { value: 77 } RefCell { value: <borrowed> }
+RefCell { value: 77 } RefCell { value: 1 }
+77 3
+true false
+RefCell { value: 77 } RefCell { value: 101 } RefCell { value: 8 }
+77
+true false
+RefCell { value: 77 } RefCell { value: 0 } RefCell { value: 9 }
+true
+Some(9)
+false true
+RefCell { value: 77 } RefCell { value: 50 } RefCell { value: 9 }
+false true
+true false
+Mutex { data: [1], poisoned: false, .. } Mutex { data: [2, 7], poisoned: false, .. }
+50 77
+50 9
+RwLock { data: 2, poisoned: false, .. }
