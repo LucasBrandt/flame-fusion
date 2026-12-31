@@ -209,7 +209,7 @@ impl Gen {
     // Something with a length that memory limits. (Of `()` there can be more.)
     fn counted(&self, t: &Ty) -> bool {
         let n = con_name(t);
-        ["str", "String"].contains(&n.as_str()) || (is_slice(t) || ["Vec", "Array", "VecDeque"].contains(&n.as_str())) && payload(t).first().is_some_and(|x| self.cx.full(x) != unit())
+        ["str", "String"].contains(&n.as_str()) || (is_slice(t) || ["Vec", "Array", "VecDeque"].contains(&n.as_str())) && payload(t).first().is_some_and(|x| !is_unit(&self.cx.full(x)))
     }
 
     // Is the result of this in its type, whatever the numbers are?

@@ -209,7 +209,7 @@ impl Gen {
         self.type_queue.remove(mark);
         while outermost && !self.type_queue.is_empty() {
             let next = self.type_queue.remove(0);
-            if next != unit() {
+            if !is_unit(&next) {
                 self.define_type(&next);
             }
         }
@@ -240,7 +240,7 @@ impl Gen {
             // What `dlsym` found can only be called by somebody who knows what C function it is.
             Ty::Fn(args, ret) if !self.foreign.is_empty() => {
                 let kinds: Vec<Option<String>> = args.iter().map(|a| c_kind(a)).collect();
-                let back = if **ret == unit() { Some("void".to_string()) } else { c_kind(ret) };
+                let back = if is_unit(ret) { Some("void".to_string()) } else { c_kind(ret) };
                 return match back {
                     Some(r) if kinds.iter().all(|k| k.is_some()) => {
                         let kinds: Vec<String> = kinds.into_iter().flatten().map(|k| format!(":{}", k)).collect();

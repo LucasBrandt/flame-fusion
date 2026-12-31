@@ -701,18 +701,21 @@ impl Parser {
     fn walk(&mut self, toks: Vec<Tok>, place: &Place, out: &mut Vec<Part>) -> bool {
         let mut parts = Vec::new();
         let on = self.walk_in(&toks, 0, toks.len(), place, &mut parts);
-        let mut made = Vec::new();
-        let mut rest = toks.into_iter();
-        let mut at = 0;
-        for p in parts {
-            match p {
+        // What stays is cut off from the end on, many tokens at a time.
+        let mut toks = toks;
+        let mut pieces = Vec::new();
+        for p in parts.into_iter().rev() {
+            pieces.push(match p {
                 Part::Kept(from, to) => {
-                    rest.by_ref().take(from - at).for_each(drop);
-                    made.extend(rest.by_ref().take(to - from));
-                    at = to;
+                    toks.truncate(to);
+                    toks.split_off(from)
                 }
-                Part::Made(toks) => made.extend(toks),
-            }
+                Part::Made(made) => made,
+            });
+        }
+        let mut made = Vec::new();
+        while let Some(piece) = pieces.pop() {
+            made.extend(piece);
         }
         out.push(Part::Made(made));
         on

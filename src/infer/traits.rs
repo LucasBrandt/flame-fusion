@@ -301,8 +301,16 @@ impl Cx {
     }
 
     // `bounds_hold` for a method or an impl, where nothing may be made up if another one's turn is next.
-    pub(super) fn is_chosen(&self, what: &str, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
-        let before = self.deciding.replace(self.deciding.get() || self.choosing.contains(what));
+    pub(super) fn is_chosen(&self, trait_name: &str, method: &str, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        // (Nearly all methods have no bounds, and nearly all programs none that decide.)
+        if bounds.is_empty() {
+            return true;
+        }
+        if self.choosing.is_empty() {
+            return self.bounds_hold(bounds, map);
+        }
+        let what = if method.is_empty() { trait_name.to_string() } else { format!("{}.{}", trait_name, method) };
+        let before = self.deciding.replace(self.deciding.get() || self.choosing.contains(&what));
         let holds = self.bounds_hold(bounds, map);
         self.deciding.set(before);
         holds
@@ -478,7 +486,7 @@ impl Cx {
                     continue;
                 }
                 let mut map = HashMap::new();
-                if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.is_chosen(trait_name, &i.bounds, &map) {
+                if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.is_chosen(trait_name, "", &i.bounds, &map) {
                     return true;
                 }
             }

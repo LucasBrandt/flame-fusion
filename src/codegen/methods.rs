@@ -43,7 +43,7 @@ pub(super) fn takes_block(sig: &Sig, i: usize) -> bool {
 
 // Does this library function do anything with what the closure returns?
 pub(super) fn wants_result(sig: &Sig, i: usize) -> bool {
-    let gives = |t: &Ty| matches!(t, Ty::Fn(_, r) if **r != unit());
+    let gives = |t: &Ty| matches!(t, Ty::Fn(_, r) if !is_unit(r));
     let bounds = sig.bounds.iter().find(|b| con(&b.name) == sig.params[i] || Ty::Param(b.name.clone()) == sig.params[i]);
     gives(&sig.params[i]) || bounds.map(|b| b.bounds.iter().any(gives)).unwrap_or(false)
 }

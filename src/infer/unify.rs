@@ -88,6 +88,15 @@ impl Cx {
         self.root(t).clone()
     }
 
+    // Are these the same type, and such a simple one that there is nothing more to say of it: `usize`, or `&mut Dog`?
+    pub fn is_plainly(&self, a: &Ty, b: &Ty) -> bool {
+        match (self.root(a), self.root(b)) {
+            (Ty::Con(n, xs), Ty::Con(m, ys)) => xs.is_empty() && ys.is_empty() && n == m,
+            (Ty::Ref(x), Ty::Ref(y)) | (Ty::RefMut(x), Ty::RefMut(y)) => self.is_plainly(x, y),
+            _ => false,
+        }
+    }
+
     pub fn root<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let mut cur = t;
         // Only low programs have a "given" (see `some_fn`), and this is asked of everything: no guards here.
@@ -178,7 +187,7 @@ impl Cx {
     // is one, in programs that ask where such things are (`holds_boxes`).
     fn is_kept(&self, t: &Ty) -> bool {
         let t = self.bare(t);
-        self.is_value(t) && !matches!(t, Ty::Fn(_, _) | Ty::Param(_) | Ty::Proj(_, _, _)) && *t != unit()
+        self.is_value(t) && !matches!(t, Ty::Fn(_, _) | Ty::Param(_) | Ty::Proj(_, _, _)) && !is_unit(t)
     }
 
     pub fn is_value(&self, t: &Ty) -> bool {

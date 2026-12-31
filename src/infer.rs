@@ -177,6 +177,7 @@ pub struct Cx {
     pub iter_kinds: bool,
     pub choosing: HashSet<String>, // the methods, as `Yes.is`, and their traits, whose turn it is only if a bound holds: see `chosen_by`
     pub deciding: Cell<bool>, // is that being asked?
+    pub asks_caller: bool, // is there a function that asks who calls it, by #[track_caller]?
     pub lazy: std::cell::Cell<(bool, bool)>, // some type is a LazyCell, a LazyLock: here they are the same
     too_soon: RefCell<HashSet<String>>, // the constants named by types that could not be worked out while reading
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays

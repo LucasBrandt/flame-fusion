@@ -422,6 +422,10 @@ pub fn is_mark(t: &Ty, name: &str) -> bool {
     }
 }
 
+pub fn is_unit(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, _) if n == "()")
+}
+
 pub fn is_con(t: &Ty, name: &str) -> bool {
     match core(t) {
         Ty::Con(n, args) => if args.is_empty() { n == name } else { unshared(n) == name },

@@ -409,11 +409,15 @@ impl Gen {
 
     // `v.as_ptr() as usize`: if v is empty, the answer depends on whether it has room.
     pub(super) fn asks_where(&mut self, e: &Expr) {
-        if let (true, Some(t)) = (self.cx.low, Some(self.exact_ty(e)).filter(|t| is_con(t, "*ptr"))) {
+        if !self.cx.low {
+            return;
+        }
+        let t = self.exact_ty(e);
+        if is_con(&t, "*ptr") {
             self.found.want(format!("where {}", show(&payload(&t)[0]))); // see `part_with_place`
         }
         let ExprKind::Method(x, m, _, _) = &e.kind else { return };
-        if self.empties && self.cx.low && !self.asks_capacity && ["as_ptr", "as_mut_ptr"].contains(&m.as_str()) {
+        if self.empties && !self.asks_capacity && ["as_ptr", "as_mut_ptr"].contains(&m.as_str()) {
             let t = self.ty(x);
             if is_con(&t, "String") || is_con(&t, "Vec") && !is_slice(&t) {
                 self.found.want("rings".to_string());

@@ -854,7 +854,7 @@ impl Gen {
                 // `()` can also mean that inference never found out; it gets the benefit of the doubt.
                 // Not if it had to be a function or a pointer, though.
                 let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)) || is_con(b, "Deref")));
-                let known = map.iter().filter(|(g, t)| **t != unit() || calls(g)).map(|(g, t)| (g.clone(), t.clone())).collect();
+                let known = map.iter().filter(|(g, t)| !is_unit(t) || calls(g)).map(|(g, t)| (g.clone(), t.clone())).collect();
                 if self.cx.bounds_hold(&s.bounds, &known) {
                     let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
                     wanted.push(Callee { sig: *id, args, self_ty: t.clone() });
@@ -1196,7 +1196,7 @@ impl Gen {
             let Some(id) = self.cx.fns.get(name).copied() else { continue };
             let ret = self.cx.returned(id);
             let plain = match &ret {
-                Ty::Con(n, args) => n == "()" || (n == "Result" && args[0] == unit()),
+                Ty::Con(n, args) => n == "()" || (n == "Result" && is_unit(&args[0])),
                 _ => true,
             };
             if !plain {

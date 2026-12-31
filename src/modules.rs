@@ -92,18 +92,17 @@ pub fn group_end(toks: &Vec<Tok>, i: usize) -> usize {
     let mut depth = 0;
     for k in i..toks.len() {
         let t = &toks[k];
-        if t.kind != T::Punct {
-            continue;
-        }
-        match t.text.as_str() {
-            "(" | "[" | "{" => depth += 1,
-            ")" | "]" | "}" => {
-                depth -= 1;
-                if depth == 0 {
-                    return k + 1;
+        if t.kind == T::Punct {
+            match t.text.as_str() {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return k + 1;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
     i.max(toks.len())
@@ -152,21 +151,30 @@ pub struct ItemAt {
 // Is what starts here turned off from the inside: `impl A { #![cfg(windows)] .. }`?
 pub fn off_inside(toks: &Vec<Tok>, from: usize, cfgs: &HashSet<String>) -> bool {
     let mut i = from;
-    while i < toks.len() && !is(toks, i, ";") && !is(toks, i, "}") {
-        if is(toks, i, "{") && !(i > from && ["<", ",", "="].contains(&toks[i - 1].text.as_str())) {
-            i += 1;
-            while is(toks, i, "#") && is(toks, i + 1, "!") {
-                let end = group_end(toks, i + 2);
-                let mut attrs = Attrs::default();
-                attrs.read(&toks[i..end].to_vec(), 0, cfgs);
-                if attrs.off {
-                    return true;
+    while i < toks.len() {
+        let t = &toks[i];
+        if t.kind == T::Punct {
+            match t.text.as_str() {
+                ";" | "}" => return false,
+                "{" if !(i > from && ["<", ",", "="].contains(&toks[i - 1].text.as_str())) => break,
+                "(" | "[" | "{" => {
+                    i = group_end(toks, i);
+                    continue;
                 }
-                i = end;
+                _ => {}
             }
-            return false;
         }
-        i = if toks[i].kind == T::Punct && opens(&toks[i].text) { group_end(toks, i) } else { i + 1 };
+        i += 1;
+    }
+    i += 1;
+    while is(toks, i, "#") && is(toks, i + 1, "!") {
+        let end = group_end(toks, i + 2);
+        let mut attrs = Attrs::default();
+        attrs.read(&toks[i..end].to_vec(), 0, cfgs);
+        if attrs.off {
+            return true;
+        }
+        i = end;
     }
     false
 }

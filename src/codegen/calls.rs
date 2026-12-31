@@ -528,7 +528,7 @@ impl Gen {
         let made = ret.clone();
         if sig.rb.contains(".deep_dup") {
             let own = self.cx.full(&callee.self_ty);
-            let whole = if sig.name == "clone_from" { own } else if made == unit() { strip(&own) } else { made.clone() };
+            let whole = if sig.name == "clone_from" { own } else if is_unit(&made) { strip(&own) } else { made.clone() };
             if let Some(parts) = self.dup_parts(&whole) {
                 let mut sig = sig.clone();
                 for k in ["$0.slice_at($1)", "$0", "$1"] {

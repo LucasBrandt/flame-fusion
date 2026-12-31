@@ -191,6 +191,7 @@ impl Cx {
         self.sigs.push(Rc::new(sig));
         self.rnames.push(String::new());
         self.defs.push(Rc::clone(f));
+        self.asks_caller = self.asks_caller || f.tracked || user && (trait_name == "Index" || trait_name == "IndexMut");
         let id = self.sigs.len() - 1;
         if owner.is_empty() {
             self.fns.insert(f.name.clone(), id);

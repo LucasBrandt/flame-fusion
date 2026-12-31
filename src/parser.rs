@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::expand::{place_of, Place};
-use crate::infer::{is_con, is_fine, raw_to, subst_con, FMT_TRAITS};
+use crate::infer::{is_con, is_fine, is_unit, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{BLANK, BLANKS, lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
@@ -432,7 +432,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
             p.prog.fns[k] = Rc::new(f);
             continue;
         }
-        let ret = if f.ret == unit() || f.ret == Ty::Param("!".to_string()) { "void".to_string() } else { own(ffi_name(&f.ret, &aliases)) };
+        let ret = if is_unit(&f.ret) || f.ret == Ty::Param("!".to_string()) { "void".to_string() } else { own(ffi_name(&f.ret, &aliases)) };
         f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", link, kinds.join(", "), ret, slots.join(", "));
         if link == "__error" || link == "__errno_location" {
             f.rb = "Rust::LastError.place".to_string(); // where errno is
@@ -585,15 +585,16 @@ fn pieces(toks: Vec<Tok>) -> Vec<Vec<Tok>> {
         ends.push(i);
     }
     let mut out = Vec::new();
-    let mut rest = toks.into_iter();
-    let mut from = 0;
-    for end in ends {
-        let mut piece: Vec<Tok> = rest.by_ref().take(end - from).collect();
+    let mut toks = toks;
+    // From the end on: that takes every token along only once.
+    while let Some(end) = ends.pop() {
+        toks.truncate(end);
+        let mut piece = toks.split_off(ends.last().copied().unwrap_or(0));
         let line = piece[piece.len() - 1].line;
         piece.push(Tok { kind: T::Eof, text: String::new(), line, gap: true, ..Tok::default() });
         out.push(piece);
-        from = end;
     }
+    out.reverse();
     out
 }
 
@@ -5036,7 +5037,7 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
                 _ => ret,
             };
             let ret = if **ret == Ty::Param("!".to_string()) { &Box::new(unit()) } else { ret };
-            format!("\"fn {} {}\"", names.join(" "), if **ret == unit() { "void".to_string() } else { ffi_name(ret, aliases) })
+            format!("\"fn {} {}\"", names.join(" "), if is_unit(ret) { "void".to_string() } else { ffi_name(ret, aliases) })
         }
         Ty::Tag(_, t) => ffi_name(t, aliases),
         _ => "ptr".to_string(),

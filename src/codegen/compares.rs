@@ -59,7 +59,7 @@ impl Gen {
         let odd = |x: &Ty| match x {
             Ty::Ref(x) => self.is_placed(x),
             Ty::RefMut(x) => self.kind(x) != Kind::InPlace, // a cell
-            Ty::Con(n, args) if n == "Vec" || n == "Array" => self.cx.full(&args[0]) == unit(),
+            Ty::Con(n, args) if n == "Vec" || n == "Array" => is_unit(&self.cx.full(&args[0])),
             Ty::Con(n, _) if self.cx.is_user(n) => self.odd_eq.contains(n) || self.own_ne.contains(n),
             Ty::Con(n, _) => !is_int(n) && !PLAIN.contains(&n.as_str()),
             _ => true,

@@ -492,7 +492,10 @@ impl Gen {
 
     // `&show` or `Box::new(show)` as a `dyn Fn`: the function is written right there.
     fn note_object(&mut self, e: &Expr) {
-        let Some(want) = self.cx.expect.get(&e.id).filter(|_| self.dyn_fns && self.cx.fine && !self.cx.in_lib) else { return };
+        if !self.cx.asks_caller || !self.dyn_fns || !self.cx.fine || self.cx.in_lib {
+            return;
+        }
+        let Some(want) = self.cx.expect.get(&e.id) else { return };
         let want = self.cx.exact(want);
         let x = held_by(e);
         let want = if x.id == e.id { Some(want) } else { behind(&want) };
@@ -505,7 +508,10 @@ impl Gen {
 
     // `f`, `&f` or a Box with it, where a variable holds the function: what calls that is in between now.
     pub fn called_as_object(&mut self, s: String, e: &Expr) -> String {
-        let (true, false, Some(want)) = (self.dyn_fns && self.cx.fine, self.cx.in_lib, self.cx.expect.get(&e.id)) else { return s };
+        if !self.cx.asks_caller || !self.dyn_fns || !self.cx.fine || self.cx.in_lib {
+            return s;
+        }
+        let Some(want) = self.cx.expect.get(&e.id) else { return s };
         let (have, want) = (&self.cx.exact(&self.cx.types[e.id]), &self.cx.exact(want));
         let line = self.dyn_line(have, want).or_else(|| self.dyn_line(&behind(have)?, &behind(want)?));
         let inner = held_by(e);

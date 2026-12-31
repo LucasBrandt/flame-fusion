@@ -462,7 +462,7 @@ impl Gen {
             let s = self.expr(e);
             // `&(for x in list {})`
             let s = self.unit_value(e, s);
-            return if t == unit() && !matches!(e.kind, ExprKind::Assign(_, _, _)) { self.pure_unit(e, s) } else { s };
+            return if is_unit(&t) && !matches!(e.kind, ExprKind::Assign(_, _, _)) { self.pure_unit(e, s) } else { s };
         }
         if self.quiet && self.is_borrow(e) {
             self.elide = true;
@@ -524,6 +524,7 @@ impl Gen {
 
     pub(super) fn as_expected(&mut self, s: String, e: &Expr) -> String {
         let want = match self.cx.expect.get(&e.id) {
+            Some(t) if self.cx.is_plainly(&self.cx.types[e.id], t) => return s,
             Some(t) => unnamed(&self.cx.exact(t)),
             None => return s,
         };
@@ -1186,18 +1187,16 @@ impl Gen {
     // Calls that return () leave something else behind in Ruby.
     pub(super) fn unit_value(&mut self, e: &Expr, s: String) -> String {
         let junk = match &e.kind {
-            // (A `Box<()>` was made of a nil already, or is a trait object by now.)
-            _ if is_mark(&self.exact_ty(e), "Box") => false,
-            ExprKind::Method(_, _, _, _) if self.own_ty(e) == unit() => {
+            ExprKind::Method(_, _, _, _) if self.gives_unit(e) => {
                 let sig = &self.cx.sigs[self.cx.res[&e.id].callee.sig];
-                sig.user || sig.ret == unit()
+                sig.user || is_unit(&sig.ret)
             }
-            ExprKind::Call(_, _) => self.own_ty(e) == unit(),
+            ExprKind::Call(_, _) => self.gives_unit(e),
             ExprKind::Assign(_, _, _) => self.standing != e.id,
             _ => false,
         };
-
-        if junk { format!("({}; nil)", s) } else { s }
+        // (A `Box<()>` was made of a nil already, or is a trait object by now.)
+        if junk && !is_mark(&self.exact_ty(e), "Box") { format!("({}; nil)", s) } else { s }
     }
 
     pub(super) fn val_or_junk(&mut self, e: &Expr) -> String {

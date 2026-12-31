@@ -601,18 +601,27 @@ impl Gen {
         self.cx.full(&self.cx.types[e.id])
     }
 
+    // Is that `()`?
+    pub fn gives_unit(&self, e: &Expr) -> bool {
+        match self.cx.root(&self.cx.types[e.id]) {
+            Ty::Con(n, args) if args.is_empty() => n == "()",
+            Ty::Ref(_) | Ty::RefMut(_) => false,
+            _ => is_unit(&self.own_ty(e)),
+        }
+    }
+
     // A closure or function known to give nothing back.
     fn is_procedure(&self, f: &Expr) -> bool {
         match (&f.kind, strip(&self.cx.shallow(&self.cx.types[f.id]))) {
-            (ExprKind::Closure(_, body, _), Ty::Fn(_, r)) => self.is_hollow(body) || !matches!(&body.kind, ExprKind::Match(_, _) | ExprKind::If(_, _, _) | ExprKind::Block(_)) && self.cx.shallow(&r) == unit(),
-            (_, Ty::Fn(_, r)) => self.cx.shallow(&r) == unit(),
+            (ExprKind::Closure(_, body, _), Ty::Fn(_, r)) => self.is_hollow(body) || !matches!(&body.kind, ExprKind::Match(_, _) | ExprKind::If(_, _, _) | ExprKind::Block(_)) && is_unit(&self.cx.shallow(&r)),
+            (_, Ty::Fn(_, r)) => is_unit(&self.cx.shallow(&r)),
             _ => false,
         }
     }
 
     // Has no value, by the look of it, though in Ruby it will have one.
     fn is_hollow(&self, e: &Expr) -> bool {
-        if self.cx.expr_diverges(e) || self.own_ty(e) != unit() {
+        if self.cx.expr_diverges(e) || !self.gives_unit(e) {
             return false;
         }
         match &e.kind {
@@ -1190,7 +1199,7 @@ impl Gen {
                 if !modest {
                     n = format!("Rust.fits({}, {})", n, self.bytes_of(&t).0);
                 }
-                if t == unit() && (!is_digits(&n) || n.len() > 7) {
+                if is_unit(&t) && (!is_digits(&n) || n.len() > 7) {
                     return in_turn(&first, format!("Rust.units({})", n));
                 }
                 let object = match &t {

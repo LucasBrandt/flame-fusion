@@ -308,7 +308,7 @@ impl Gen {
             Some(parts) => self.dup_text(s, parts, how),
             None if scalar(t) => s.to_string(),
             None if matches!(peel(t), Ty::Con(n, args) if n == "tuple" && args.iter().all(|a| scalar(&self.cx.full(a)))) => format!("{}.dup", atom(s)),
-            None if matches!(peel(t), Ty::Con(n, args) if n == "Array" && scalar(&self.cx.full(&args[0])) && self.cx.full(&args[0]) != unit()) => format!("{}.flat_dup", atom(s)),
+            None if matches!(peel(t), Ty::Con(n, args) if n == "Array" && scalar(&self.cx.full(&args[0])) && !is_unit(&self.cx.full(&args[0]))) => format!("{}.flat_dup", atom(s)),
             None => format!("{}.{}", atom(s), how),
         }
     }

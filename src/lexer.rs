@@ -293,7 +293,7 @@ impl Lexer<'_> {
             }
             let (n, line) = (self.toks.len(), self.line);
             if b < 128 && WORD[b as usize] && b > b'9' && b != b'r' && b != b'b' && b != b'c' {
-                let text = spelled(self.word());
+                let text = if ascii { self.word().to_string() } else { spelled(self.word()) };
                 let col = if ascii { from - bol + 1 } else { self.src[bol..from].chars().count() + 1 };
                 if n > 0 {
                     self.toks[n - 1].gap = from > end;
