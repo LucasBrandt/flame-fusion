@@ -1508,10 +1508,12 @@ impl Gen {
                     }
                     let kept = |t: &Ty| is_con(&strip_ref(t), "ManuallyDrop") && !is_con(&c.self_ty, "ManuallyDrop");
                     let (recv, have) = if sig.user && kept(&have) { (format!("{}.v", atom(&recv)), peel(&payload(&strip_ref(&have))[0])) } else { (recv, have) };
+                    // (A `Pin<Box<i32>>` is that Box here, too.)
+                    let of_held = is_held(&c.self_ty) || is_mark(&c.self_ty, "Pin") && is_held(&peel_one(&c.self_ty));
                     // `i32::set(&mut p)`, for a P that derefs to an i32: the place is that of the number.
                     let led = match &have {
                         Ty::RefMut(x) if sig.user && self.uses_me(&c) && !is_dyn(&c.self_ty) => {
-                            (is_held(x) && !is_held(&c.self_ty) || self.cx.is_user(&con_name(x))) && !matches!(**x, Ty::Ref(_) | Ty::RefMut(_)) && peel(x) != peel(&c.self_ty) && self.cx.deref_step(x).is_some()
+                            (is_held(x) && !of_held || self.cx.is_user(&con_name(x))) && !matches!(**x, Ty::Ref(_) | Ty::RefMut(_)) && peel(x) != peel(&c.self_ty) && self.cx.deref_step(x).is_some()
                         }
                         _ => false,
                     };
@@ -1540,7 +1542,7 @@ impl Gen {
                     // (Or a `P<P<u8>>`, where that of a `P<u8>` is meant.)
                     let further = holder != own || sig.user && !self.arrived(&strip_ref(&have), &c.self_ty);
                     let leads = self.cx.is_user(&holder) && !is_dyn(&c.self_ty) && self.cx.deref_step(&strip_ref(&have)).is_some();
-                    let held = (leads || is_guard(&holder) || ["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && further || is_held(&strip_ref(&have)) && !is_held(&c.self_ty);
+                    let held = (leads || is_guard(&holder) || ["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && further || is_held(&strip_ref(&have)) && !of_held;
                     let (mut recv, mut from) = (recv, strip_ref(&have));
                     while let (Ty::Ref(x) | Ty::RefMut(x), true) = (&from, sig.user && held && layers(&from) > layers(&c.self_ty)) {
                         // `T::go(&same(&rc))`
