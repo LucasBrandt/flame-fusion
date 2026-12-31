@@ -1893,15 +1893,21 @@ impl Cx {
             }
             return Some(self.found(self.under("Any", "get_mut")[0], to, chain, false));
         }
-        if name == "clone" || name == "to_owned" {
+        // (An `impl Clone for Box<dyn Tr>` is a method like any other.)
+        let place = self.raw(ty);
+        let whole = self.raw(unborrowed(&place));
+        let cloned_by_own = name == "clone" && is_mark(&whole, "Box") && self.impls.contains_key("Clone") && !self.lookup_own(&whole, name).is_empty();
+        if (name == "clone" || name == "to_owned") && !cloned_by_own {
             // `x.clone()` copies one level of reference, no more; the reference itself if what it leads to has
             // no Clone, or if all that is known about x is that it is a T.
             let mut chain = vec![start.clone()];
             let itself = |x: &Ty| {
+                let whole = self.raw(x);
+                let boxed = is_mark(&whole, "Box");
                 let x = self.shallow(x);
                 let n = con_name(&x);
-                ["str", "std::OsStr", "std::Path"].contains(&n.as_str()) || is_slice(&x) || n.starts_with("dyn ")
-                    || self.is_user(&n) && !self.implements(&x, "Clone")
+                // (A `Box<[T]>` has a Clone, a `[T]` has none.)
+                is_mark(&whole, "AssertUnwindSafe") || !boxed && (["str", "std::OsStr", "std::Path"].contains(&n.as_str()) || is_slice(&x)) || (n.starts_with("dyn ") || self.is_user(&n) && !self.implements(&x, "Clone")) && !(boxed && self.fits(&whole, "Clone", &Vec::new()))
                     || self.known_as(ty).is_some_and(|t| !t.starts_with('&') && !t.starts_with('='))
             };
             let mut t = match &start {

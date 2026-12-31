@@ -270,6 +270,7 @@ pub struct StructDef {
     pub shape: Shape,
     pub fields: Vec<FieldDef>,
     pub derives: Vec<String>,
+    pub cloned_at: (usize, usize), // the `Clone` among those, by line and column: a panic in there comes from it
     pub repr: Vec<String>, // `C`, `packed(2)`, `align(16)`, `u8`...
     pub is_union: bool,
 }
@@ -291,6 +292,7 @@ pub struct EnumDef {
     pub generics: Vec<Generic>,
     pub variants: Vec<Variant>,
     pub derives: Vec<String>,
+    pub cloned_at: (usize, usize),
     pub repr: Vec<String>,
     pub open: bool, // #[non_exhaustive]: there may be more variants than anyone sees
 }

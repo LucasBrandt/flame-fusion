@@ -273,7 +273,7 @@ impl Gen {
                     let from = if con_name(&from) == "str" || is_slice(&from) { ref_to(from) } else { from };
                     self.convert(&recv, &from, &ret, e.line)
                 } else if nested {
-                    format!("Rust.on({}) {{ |x, me| {} }}", names[0], self.call_path(&c, &recv, &from, &args, &ret, e.line))
+                    format!("{}({}) {{ |x, me| {} }}", crate::program::on(&c), names[0], self.call_path(&c, &recv, &from, &args, &ret, e.line))
                 } else {
                     self.call_path(&c, &recv, &from, &args, &ret, e.line)
                 }

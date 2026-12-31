@@ -169,7 +169,7 @@ impl Gen {
     pub fn clone_glue(&mut self, t: &Ty) {
         let name = con_name(t);
         let generic = !payload(t).is_empty();
-        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) && !self.is_simple(t) && !(self.clones_panic() && self.needs_drop(t)) {
+        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some() || has_inside(f, &|x| is_con(x, "RefCell"))) && !self.is_simple(t) && !(self.clones_panic() && self.needs_drop(t)) {
             return;
         }
         if self.cx.derives(&name, "Clone") {
@@ -202,6 +202,7 @@ impl Gen {
             (_, Some(e)) => (e.generics.clone(), e.variants.iter().map(|v| (v.name.clone(), v.shape, v.fields.clone())).collect()),
             _ => return String::new(),
         };
+        let derived = self.cx.structs.get(&name).map(|s| s.cloned_at).or(self.cx.enums.get(&name).map(|e| e.cloned_at)).unwrap();
         let mut needed = false;
         let mut arms = Vec::new();
         let mut made: Vec<(String, Ty)> = Vec::new();
@@ -209,9 +210,14 @@ impl Gen {
             let mut parts = Vec::new();
             for (i, f) in fields.iter().enumerate() {
                 let ft = self.cx.field_ty(&generics, &args, &f.ty);
+                let refuses = if how == "deep_dup" { crate::places::clone_place(&self.cx.exact(&ft)) } else { None };
                 let ft = self.cx.full(&ft);
-                needed = needed || self.cx.dup_parts(&ft).is_some();
+                needed = needed || self.cx.dup_parts(&ft).is_some() || refuses.is_some();
                 let mut v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
+                if let Some(place) = refuses {
+                    let site = if place.is_empty() { self.sites.mark(derived.0, derived.1, ',') } else { self.sites.mark_clone(place) };
+                    v = self.sites.at_place(&v, site);
+                }
                 if how == "deep_dup" && i + 1 < fields.len() && self.clones_panic() && self.needs_drop(&ft) {
                     let name = format!("made_{}", made.len());
                     v = format!("({} = {})", name, v);

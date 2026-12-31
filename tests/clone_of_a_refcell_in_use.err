@@ -1,0 +1,58 @@
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:2:17:
+RefCell already mutably borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:2:17:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:2:17:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:6:7:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:alloc/src/slice.rs:432:38:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:8:10:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/option.rs:2280:31:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/option.rs:2280:31:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:2:17:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:2:17:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:2:17:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:12:1:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:14:59:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:14:59:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:17:34:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/ops/function.rs:250:5:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/clone_of_a_refcell_in_use.rs:28:194:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:alloc/src/slice.rs:432:38:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/ops/function.rs:166:5:
+RefCell already mutably borrowed

@@ -8,7 +8,10 @@ LEAF = {
     "i32": ["1", "-7"], "u8": ["2u8", "200u8"], "i64": ["5i64"], "bool": ["true"], "char": ["'c'"], "()": ["()"], "f64": ["1.5"],
     "String": ['String::from("st")', 'String::new()'], "S": ["S(3)", "S(4)"], "E": ["E::A", "E::B(1)"],
 }
-WRAP = ["&", "&mut", "Box", "Rc", "Vec", "arr2", "arr3", "&[]", "Option", "1", "2", "G", "Cell", "&mut[]"]
+WRAP = ["&", "&mut", "Box", "Rc", "Vec", "arr2", "arr3", "&[]", "Option", "1", "2", "G", "Cell", "&mut[]", "Ref", "RefMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard"]
+# How each of the guards is made, out of something that is never dropped.
+GUARDS = {"Ref": "RefCell::new({})).borrow()", "RefMut": "RefCell::new({})).borrow_mut()", "MutexGuard": "Mutex::new({})).lock().unwrap()",
+          "RwLockReadGuard": "RwLock::new({})).read().unwrap()", "RwLockWriteGuard": "RwLock::new({})).write().unwrap()"}
 SIZED_ONLY = {"str", "[]", "dyn"}
 
 
@@ -19,6 +22,7 @@ def show(t):
     if k in LEAF or k == "str": return k
     if k in ("&", "&mut"): return f"{k}{' ' if k == '&mut' else ''}{a[0]}"
     if k in ("Box", "Rc", "Vec", "Option", "Cell", "G"): return f"{k}<{a[0]}>"
+    if k in GUARDS: return f"{k}<'_, {a[0]}>"
     if k in ("arr2", "arr3"): return f"[{a[0]}; {k[3]}]"
     if k == "arrN": return f"[{a[0]}; N]"
     if k == "[]": return f"[{a[0]}]"
@@ -162,6 +166,7 @@ class Impls:
         if k in ("&", "&mut"): return s.ref(k, v)
         if k in ("Box", "Rc", "Cell"): return f"{k}::new({v})"
         if k == "G": return f"G({v})"
+        if k in GUARDS: return f"lk({GUARDS[k].format(v)}"
         if k == "Option": return s.c(f"Some({v})", f"Some({v})", "None")
         if k == "Vec": return s.c(f"vec![{v}]", f"vec![{v}, {s.value(t[1]) or v}]", "vec![]")
         if k in ("arr2", "arr3"): return "[" + ", ".join([v] + [s.value(t[1]) or v for _ in range(int(k[3]) - 1)]) + "]"
@@ -180,7 +185,7 @@ class Impls:
     def parts(s, p, me, m):
         if isinstance(p, str): return f"{me}.{m}()"
         k = p[0]
-        if k in ("&", "&mut", "Box", "Rc") and p[1:] and isinstance(p[1], str): return s.c(f"(**{me}).{m}()", f"(&**{me}).{m}()" if not p[1].endswith("?") or 1 else "")
+        if (k in ("&", "&mut", "Box", "Rc") or k in GUARDS) and p[1:] and isinstance(p[1], str): return s.c(f"(**{me}).{m}()", f"(&**{me}).{m}()" if not p[1].endswith("?") or 1 else "")
         if k in ("arr2", "arr3", "arrN", "Vec", "[]") and isinstance(p[1], str): return s.c(f"{me}.iter().map(|x| x.{m}()).collect::<Vec<_>>().join(\"/\")", f"{me}.first().map_or(String::new(), |x| x.{m}())")
         if k == "Option" and isinstance(p[1], str): return s.c(f"{me}.as_ref().map_or(String::new(), |x| x.{m}())", f"match {me} {{ Some(x) => x.{m}(), None => \"none\".to_string() }}")
         if k in ("1", "G") and isinstance(p[1], str): return f"{me}.0.{m}()"
@@ -232,7 +237,7 @@ class Impls:
             if s.has(s.w, t) or s.has(s.w, ("&", t)) or t[0] in ("arr2", "arr3") and s.has(s.w, ("[]", t[1])): return True
             if t[0] == "Vec": t = ("[]", t[1])
             elif t[0] == "String": t = ("str",)
-            elif t[0] in ("&", "&mut", "Box", "Rc"): t = t[1]
+            elif t[0] in ("&", "&mut", "Box", "Rc") or t[0] in GUARDS: t = t[1]
             else: return False
 
     def prog(s):
@@ -242,12 +247,13 @@ class Impls:
         fns = "".join(f"fn f_{a}_{r.replace('()', 'u')}({'x: ' + a if a else ''}) -> {r} {{ {v} }}\n" for a in ("i32", "u8", "S") for r, v in (("i32", "1"), ("u8", "2"), ("()", ""), ("S", "S(1)")))
         fns += "".join(f"fn f_{r.replace('()', 'u')}() -> {r} {{ {v} }}\n" for r, v in (("i32", "1"), ("u8", "2"), ("()", ""), ("S", "S(1)")))
         out = ["""#![allow(warnings)]
-use std::{rc::Rc, cell::{Cell, RefCell}, fmt::Debug, mem::ManuallyDrop, ops::Deref, panic::AssertUnwindSafe, pin::Pin};
+use std::{rc::Rc, cell::{Cell, RefCell}, fmt::Debug, mem::ManuallyDrop, ops::Deref, panic::AssertUnwindSafe, pin::Pin, cell::{Ref, RefMut}, sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard}};
 #[derive(Debug, Clone, PartialEq, Default)] struct S(i32);
 #[derive(Debug, Clone, Copy, PartialEq)] enum E { A, B(i32) }
 struct G<T>(T);
 trait W { fn w(&self) -> String; fn d(&self) -> String { format!("dflt {}", self.w()) } fn m(&mut self) -> String { format!("dm {}", self.w()) } fn by(self) -> String where Self: Sized { format!("dby {}", self.d()) } fn bx(self: Box<Self>) -> String { format!("dbx {}", self.w()) } fn rx(self: Rc<Self>) -> String { format!("drx {}", self.w()) } }
 trait A { type O: Debug + Default; const K: usize; fn o(&self) -> Self::O; fn name() -> String { "dflt".to_string() } }
+fn lk<'a, T: 'a>(x: T) -> &'a T { Box::leak(Box::new(x)) }
 fn g<T: W + ?Sized>(x: &T) -> String { x.w() }
 fn gv<T: W>(mut x: T) -> String { let a = x.m(); a + &x.by() }
 fn mu<T: W + ?Sized>(x: &mut T) -> String { x.m() }

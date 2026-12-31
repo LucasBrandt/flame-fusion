@@ -1,0 +1,10 @@
+
+thread 'main' panicked at tests/clone_of_a_refcell_of_a_ref.rs:3:143:
+RefCell already mutably borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/clone_of_a_refcell_of_a_ref.rs:2:10:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/clone.rs:236:5:
+RefCell already mutably borrowed

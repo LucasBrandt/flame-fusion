@@ -615,11 +615,14 @@ impl Gen {
     fn as_held(&self, s: String, t: &Ty, by: Option<&Ty>) -> String {
         let is_cell = |by: &Ty| matches!(by, Ty::Ref(_)) && self.is_placed(t);
         match behind_refs(t) {
+            // (A bare one is for `boxed` to put away.)
+            held if is_guard(&con_name(held)) && !matches!(peel(t), Ty::Con(_, _)) => {
+                format!("Rust::Cell.temp({})", if matches!(by, Some(Ty::RefMut(_))) { format!("{}.v", atom(&s)) } else { s })
+            }
             _ if matches!(by, Some(Ty::RefMut(_))) => s,
             _ if self.cx.low && !self.cell_types(t).is_empty() => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ if self.cx.low && matches!(by, Some(Ty::Ref(_))) && self.is_placed(t) => s,
             Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
-            t if is_guard(&con_name(t)) => format!("Rust::Cell.temp({})", s),
             t if is_held(t) => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ => s,
         }
@@ -661,7 +664,7 @@ impl Gen {
             _ => true,
         };
         if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
-            if object == *have || matches!(have, Ty::Ref(_)) {
+            if object == *have || matches!(have, Ty::Ref(_)) || is_guard(&con_name(&object)) {
                 s = self.as_held(s, &object, Some(have).filter(|h| **h != object));
             }
             return self.object(&s, &object, &target);
@@ -1232,13 +1235,13 @@ impl Gen {
                     // This may be a copy, too. Then the variable is used again.
                     let n = self.expr(e);
                     if self.stateless.contains(&n) {
-                        return n;
+                        return self.as_expected(n, e);
                     }
                     self.reused = self.reused || !self.loops.is_empty();
                     self.given.entry(n.clone()).or_insert(e.id);
                     if self.found.is_known("copied closures") && !p.is_self() {
                         self.clones_code = true;
-                        return format!("Rust.handed({}) {{ {} = nil }}", n, n);
+                        return self.as_expected(format!("Rust.handed({}) {{ {} = nil }}", n, n), e);
                     }
                 }
                 let s = self.move_out(e);

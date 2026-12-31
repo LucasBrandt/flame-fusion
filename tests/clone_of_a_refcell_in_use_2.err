@@ -1,0 +1,114 @@
+vec
+
+thread 'main' panicked at std:alloc/src/slice.rs:432:38:
+RefCell already mutably borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+deque
+
+thread 'main' panicked at std:core/src/ops/function.rs:166:5:
+RefCell already mutably borrowed
+list
+
+thread 'main' panicked at std:core/src/ops/function.rs:166:5:
+RefCell already mutably borrowed
+opt
+
+thread 'main' panicked at std:core/src/option.rs:2280:31:
+RefCell already mutably borrowed
+ok
+
+thread 'main' panicked at std:core/src/result.rs:1908:27:
+RefCell already mutably borrowed
+err
+
+thread 'main' panicked at std:core/src/result.rs:1909:29:
+RefCell already mutably borrowed
+bx
+
+thread 'main' panicked at std:core/src/clone/uninit.rs:20:33:
+RefCell already mutably borrowed
+arr1
+
+thread 'main' panicked at std:core/src/array/mod.rs:486:21:
+RefCell already mutably borrowed
+arr3
+
+thread 'main' panicked at std:core/src/array/mod.rs:486:21:
+RefCell already mutably borrowed
+tup1
+
+thread 'main' panicked at std:core/src/clone.rs:236:5:
+RefCell already mutably borrowed
+tup2
+
+thread 'main' panicked at std:core/src/clone.rs:236:5:
+RefCell already mutably borrowed
+tup20
+
+thread 'main' panicked at std:core/src/clone.rs:236:5:
+RefCell already mutably borrowed
+tup3
+
+thread 'main' panicked at std:core/src/clone.rs:236:5:
+RefCell already mutably borrowed
+hash
+
+thread 'main' panicked at std:core/src/clone.rs:236:5:
+RefCell already mutably borrowed
+btree
+
+thread 'main' panicked at std:alloc/src/collections/btree/map.rs:264:56:
+RefCell already mutably borrowed
+heap
+
+thread 'main' panicked at std:alloc/src/slice.rs:432:38:
+RefCell already mutably borrowed
+bslice
+
+thread 'main' panicked at std:alloc/src/slice.rs:432:38:
+RefCell already mutably borrowed
+md
+
+thread 'main' panicked at std:core/src/mem/manually_drop.rs:153:16:
+RefCell already mutably borrowed
+rev
+
+thread 'main' panicked at std:core/src/cmp.rs:740:24:
+RefCell already mutably borrowed
+poll
+
+thread 'main' panicked at std:core/src/task/poll.rs:10:16:
+RefCell already mutably borrowed
+once
+
+thread 'main' panicked at std:core/src/cell/once.rs:406:49:
+RefCell already mutably borrowed
+range
+
+thread 'main' panicked at std:core/src/ops/range.rs:84:16:
+RefCell already mutably borrowed
+vecvec
+
+thread 'main' panicked at std:alloc/src/slice.rs:432:38:
+RefCell already mutably borrowed
+optbox
+
+thread 'main' panicked at std:core/src/clone/uninit.rs:20:33:
+RefCell already mutably borrowed
+cow
+
+thread 'main' panicked at std:alloc/src/borrow.rs:78:14:
+RefCell already mutably borrowed
+oncel
+
+thread 'main' panicked at std:core/src/ops/function.rs:250:5:
+RefCell already mutably borrowed
+unwinds
+bound
+
+thread 'main' panicked at std:core/src/ops/range.rs:709:16:
+RefCell already mutably borrowed
+cf
+
+thread 'main' panicked at std:core/src/ops/control_flow.rs:88:16:
+RefCell already mutably borrowed

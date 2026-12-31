@@ -583,7 +583,10 @@ Each with a program that shows it. Take one out when it is fixed.
 
 - An iterator of the program's with a `fold` of its own that does something else than its `next`: `sum`, `max` and `for_each` go by `next`.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
-- A RefCell that a derived `clone` finds borrowed blames whoever called that, not the `Clone` in the `derive`.
+- A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
+  blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).
+- An `impl Clone for Box<dyn Tr>` is called by `x.clone()`, but not by the clone of what holds such a Box (a derived one, a Vec's), nor by
+  `Clone::clone(&x)`: they copy what is in the Box, as the usual impl does.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

@@ -1366,6 +1366,7 @@ impl Parser {
         }
         let rb = attrs.text("rb").unwrap_or_default();
         let mut derives: Vec<String> = Vec::new();
+        let mut cloned_at = (0, 0);
         for a in attrs.list.iter().filter(|a| a.name == "derive") {
             for (i, t) in a.args.iter().enumerate() {
                 if t.kind == T::Ident && a.args[i + 1].text != "::" {
@@ -1374,6 +1375,9 @@ impl Parser {
                             continue; // whoever needs the impl will not find it
                         }
                         die(t.line, &format!("cannot find derive macro `{}` in this scope; if it is a procedural macro, Verneuil cannot run those yet", t.text));
+                    }
+                    if t.text == "Clone" {
+                        cloned_at = (t.line, t.col);
                     }
                     derives.push(t.text.clone());
                 }
@@ -1461,7 +1465,7 @@ impl Parser {
             self.eat(";");
             let fields = name_self(fields, &name, &generics);
             self.note_consts(&name, &generics);
-            self.prog.structs.push(StructDef { name, generics, shape, fields, derives, repr, is_union });
+            self.prog.structs.push(StructDef { name, generics, shape, fields, derives, cloned_at, repr, is_union });
         } else if self.eat("enum") {
             let name = self.ident();
             let name = self.define(&name);
@@ -1485,7 +1489,7 @@ impl Parser {
                 self.eat(",");
             }
             self.note_consts(&name, &generics);
-            self.prog.enums.push(EnumDef { name, generics, variants, derives, repr, open: attrs.has("non_exhaustive") });
+            self.prog.enums.push(EnumDef { name, generics, variants, derives, cloned_at, repr, open: attrs.has("non_exhaustive") });
         } else if self.eat("impl") {
             self.impl_def(line);
         } else if self.eat("trait") {
@@ -2140,7 +2144,7 @@ impl Parser {
         if self_ty == Ty::Param("!".to_string()) {
             // Only in a program that asks what `!` can do is that a type by itself.
             if !self.prog.enums.iter().any(|e| e.name == NEVER) {
-                self.prog.enums.push(EnumDef { name: NEVER.to_string(), generics: Vec::new(), variants: Vec::new(), derives: Vec::new(), repr: Vec::new(), open: false });
+                self.prog.enums.push(EnumDef { name: NEVER.to_string(), generics: Vec::new(), variants: Vec::new(), derives: Vec::new(), cloned_at: (0, 0), repr: Vec::new(), open: false });
             }
             self_ty = con(NEVER);
         }

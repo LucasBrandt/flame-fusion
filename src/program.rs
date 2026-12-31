@@ -969,6 +969,18 @@ impl Gen {
 
     // For a table of methods: what does it take, and what is the object? See `Rust::Dyn`.
     fn how_called(&self, c: &Callee) -> &'static str {
+        match self.how_reached(c) {
+            how if !is_guard(&con_name(&c.self_ty)) => how,
+            "true" => ":guard",
+            ":value" => ":guard_value",
+            ":rc" => ":guard_rc",
+            ":held" => ":guard_held",
+            ":held_cell" => ":guard_held_cell",
+            how => how,
+        }
+    }
+
+    fn how_reached(&self, c: &Callee) -> &'static str {
         let sig = &self.cx.sigs[c.sig];
         if self.by_box(c) {
             return if self.takes_cell(c) { ":held_cell" } else { ":held" };
@@ -984,11 +996,7 @@ impl Gen {
         if placed && shared && !self.cell_types(&self.cx.exact(&c.self_ty)).is_empty() {
             return ":place";
         }
-        match self.uses_me(c) {
-            true if is_guard(&con_name(&c.self_ty)) => ":guard",
-            true => "true",
-            false => "false",
-        }
+        if self.uses_me(c) { "true" } else { "false" }
     }
 
     // A number, an enum: what Ruby knows no more of than what it is. An Rc or a pointer is an object.

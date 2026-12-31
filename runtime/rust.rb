@@ -1301,19 +1301,19 @@ module Rust
       made.instance_exec { @table, @tag = table, tag }
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
       # :value for an object that is a `&mut i32`, and so a cell already; :place for a `&i32` whose methods ask where it is;
-      # :guard for a guard, which is no way to what it guards here;
       # :rc for one that takes a `self: Rc<Self>`; :held for a `self: Box<Self>` where such a Box is an object, and
-      # :held_cell if it has a `&mut i32` in it.
+      # :held_cell if it has a `&mut i32` in it. The same for the methods of a guard is :guard, :guard_value and so on.
       table.each do |slot, (name, by_cell)|
         next made.class_eval("def #{slot}(...) = @cell.v.#{name}(...)") if !by_cell && "#{slot} #{name}".match?(/\A[a-z_]\w*[?!]? [a-z_]\w*[?!]?\z/)
+        on = "#{by_cell}".start_with?("guard") ? :within : :on
+        by_cell = by_cell == :guard || by_cell.to_s.delete_prefix("guard_").to_sym if on == :within
         made.define_method(slot) do |*args, &f|
           next public_send(name, *args, &f) if by_cell == :self
           next @cell.v.public_send(name, *args, &f) unless by_cell
           next @cell.public_send(name, *args, &f) if by_cell == :place
-          next Rust.within(@cell) { |x, me| x.public_send(name, me, *args, &f) } if by_cell == :guard
-          next Rust.on(by_cell == :held ? @cell : v) { |x, _| x.public_send(name, held, *args, &f) } if by_cell == :held || by_cell == :held_cell
-          next Rust.on(@cell) { |x, _| x.public_send(name, RcView.new(args.shift.box, v), *args, &f) } if by_cell == :rc
-          Rust.on(by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
+          next Rust.public_send(on, by_cell == :held ? @cell : v) { |x, _| x.public_send(name, held, *args, &f) } if by_cell == :held || by_cell == :held_cell
+          next Rust.public_send(on, @cell) { |x, _| x.public_send(name, RcView.new(args.shift.box, v), *args, &f) } if by_cell == :rc
+          Rust.public_send(on, by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
         end
       end
       KINDS[number] = made
@@ -6958,8 +6958,12 @@ module Rust
       yield(x, cell)
     end
 
-    # The same for a `&mut` to a guard, which has the method itself.
-    def within(cell) = yield(cell.v, cell)
+    # The same if it is a guard that has the method, and not what that leads to.
+    def within(cell)
+      x = cell.v
+      x = x.v while x.is_a?(Cellular) && !x.is_a?(Guard) && (!x.is_a?(Cell) || x.is_a?(Temp))
+      yield(x, cell)
+    end
 
     # Runs a value's Drop impl, then its fields', the way rustc's drop glue does.
     # Several, one after the other, even if dropping one of them panics.
@@ -7037,6 +7041,7 @@ module Rust
       when HashTable then x.dup.replace_parts { |list, i| dup_parts(list, [parts[i]], how) }
       when HashTableSet then x.dup.tap { |s| s.instance_variable_set(:@m, dup_parts(x.m, [*parts, true], how)) }
       when Result::Err then x.class[dup_parts(x._0, parts[1], how)]
+      when RefCell then x.class.new(dup_parts(x.borrow.v, parts[0], how))
       when Cell then x.class.new(dup_parts(x.v, parts[0], how))
       when Value
         fields = x.deconstruct

@@ -31,7 +31,7 @@ const INTS: &[(&str, usize)] = &[
 
 // Std's methods that never panic themselves, so that the common ones need no entry.
 const QUIET: &[&str] = &[
-    "all", "any", "as_bytes", "as_deref", "as_mut", "as_ref", "as_slice", "as_str", "borrowed", "bytes", "chain", "char_indices", "chars", "clear", "cloned", "contains", "contains_key",
+    "all", "any", "as_bytes", "as_deref", "as_mut", "as_ref", "as_slice", "as_str", "borrowed", "bytes", "chain", "char_indices", "chars", "clear", "contains", "contains_key",
     "copied", "ends_with", "entry", "enumerate", "extend", "filter", "filter_map", "find", "first", "flat_map", "flatten", "fold", "for_each", "get", "get_mut", "into_iter", "is_empty",
     "is_err", "is_none", "is_ok", "is_some", "iter", "iter_mut", "keys", "len", "lines", "map", "map_err", "max", "min", "next", "ok", "or_insert", "or_insert_with", "parse", "peek",
     "peekable", "pop", "position", "push", "push_str", "rev", "skip", "skip_while", "split_whitespace", "starts_with", "take", "take_while", "trim", "unwrap_or", "unwrap_or_default",
@@ -63,6 +63,7 @@ pub struct Sites {
     pub here: String, // the marker for the expression being generated, or ""
     planted: bool,
     hides: bool, // one of the list has the kind '@'
+    by_type: Vec<usize>, // those of the list that would be another place for another type
 }
 
 impl Sites {
@@ -128,11 +129,56 @@ impl Sites {
         if self.here.is_empty() || self.planted { s } else { mark_calls(&s, &self.here) }
     }
 
+    // The place in std where a clone of that type finds a RefCell in use: see `clone_place`.
+    pub fn mark_clone(&mut self, place: &str) -> String {
+        let mark = self.mark_std(place, ',', 0);
+        let n = site_number(&mark[MARK.len_utf8()..]);
+        if !self.by_type.contains(&n) {
+            self.by_type.push(n);
+        }
+        mark
+    }
+
+    // Marks the calls in `s`, which are for something that rustc or its library does here.
+    pub fn at_place(&mut self, s: &str, site: String) -> String {
+        mark_calls(s, &site)
+    }
+
     // The marker, for whoever writes the call itself.
     pub fn plant(&mut self) -> String {
         self.planted = true;
         self.here.clone()
     }
+}
+
+// Where a RefCell that somebody is changing says no to a clone of this: `Some("")` is whoever called for that, and else it is the line in
+// std that clones what is in there. None if there is no RefCell, or only behind an Rc or in a type of the program's.
+pub fn clone_place(t: &Ty) -> Option<&'static str> {
+    let Ty::Con(n, args) = t else { return None };
+    let place = match n.as_str() {
+        "RefCell" => return Some(""),
+        "Vec" | "BinaryHeap" => "alloc/src/slice.rs:432:38",
+        "Option" => "core/src/option.rs:2280:31",
+        "Box" if args.first().is_some_and(is_slice) => return clone_place(&args[0]),
+        "Box" => "core/src/clone/uninit.rs:20:33",
+        "Array" => "core/src/array/mod.rs:486:21",
+        "tuple" | "HashMap" => "core/src/clone.rs:236:5",
+        "BTreeMap" => "alloc/src/collections/btree/map.rs:264:56",
+        "Result" if clone_place(&args[0]).is_some() => "core/src/result.rs:1908:27",
+        "Result" => "core/src/result.rs:1909:29",
+        "VecDeque" | "LinkedList" => "core/src/ops/function.rs:166:5",
+        "OnceLock" => "core/src/ops/function.rs:250:5",
+        "OnceCell" => "core/src/cell/once.rs:406:49",
+        "ManuallyDrop" => "core/src/mem/manually_drop.rs:153:16",
+        "Reverse" => "core/src/cmp.rs:740:24",
+        "Range" => "core/src/ops/range.rs:84:16",
+        "Bound" => "core/src/ops/range.rs:709:16",
+        "ControlFlow" => "core/src/ops/control_flow.rs:88:16",
+        "Poll" => "core/src/task/poll.rs:10:16",
+        "Cow" => "alloc/src/borrow.rs:78:14",
+        _ => return None,
+    };
+    args.iter().rev().find_map(clone_place).map(|inner| if inner.is_empty() { place } else { inner })
 }
 
 // `#[at($name)]` in the macro that writes the operators of these.
@@ -200,19 +246,27 @@ pub fn plain(s: &str) -> String {
     out
 }
 
+// What a marker, without its MARK, says.
+fn site_number(mark: &str) -> usize {
+    mark.chars().fold(0, |n, c| if c as usize >= 0x100000 { (c as usize - 0x100000) * BASE } else { n + c as usize - 0xF0000 })
+}
+
 impl Sites {
     // The same, for telling versions of a function apart: whether a call goes through a trait object that hides
-    // a #[track_caller] is a difference.
+    // a #[track_caller] is a difference, and so is where in std something is cloned.
     pub fn told_apart(&self, s: &str) -> String {
-        if !self.hides {
+        if !self.hides && self.by_type.is_empty() {
             return plain(s);
         }
         let mut out = String::new();
         for (k, piece) in s.split(MARK).enumerate() {
             let rest = if k == 0 { piece } else { piece.trim_start_matches(|c| c >= FIRST_MARK) };
-            let n = piece[..piece.len() - rest.len()].chars().fold(0, |n, c| if c as usize >= 0x100000 { (c as usize - 0x100000) * BASE } else { n + c as usize - 0xF0000 });
+            let n = site_number(&piece[..piece.len() - rest.len()]);
             if k > 0 && self.list[n].0 > 0 && self.list[n].2 == '@' {
                 out.push('@');
+            }
+            if k > 0 && self.by_type.contains(&n) {
+                out.push_str(&format!("@{}", n));
             }
             out.push_str(rest);
         }
@@ -597,8 +651,25 @@ impl Gen {
         }
         if let Some((sig, of)) = std {
             let def = Rc::clone(&self.cx.defs[sig]);
+            let whole = of.clone();
             let of_ty = self.cx.full(&of);
             let of = con_name(&of_ty);
+            if let ("clone" | "cloned" | "to_vec" | "extend_from_slice", false) = (def.name.as_str(), self.cx.sigs[sig].user) {
+                // (A method of a Box is filed under what is in there.)
+                let recv = if let ExprKind::Method(recv, _, _, _) = &e.kind { unborrowed(&self.exact_ty(recv)).clone() } else { unit() };
+                let of = if clone_place(&recv).is_some() { recv } else { self.cx.exact(&whole) };
+                let first = |place: &'static str| payload(&of).iter().rev().find_map(|t| clone_place(unborrowed(t))).map(|p| if p.is_empty() { place } else { p });
+                let place = match def.name.as_str() {
+                    "clone" => clone_place(&of).filter(|p| !p.is_empty()),
+                    "cloned" if is_con(&of, "Option") || is_con(&of, "Result") => first("core/src/ops/function.rs:250:5"),
+                    "to_vec" => first("alloc/src/slice.rs:432:38"),
+                    "extend_from_slice" => first("core/src/ops/function.rs:166:5"),
+                    _ => None,
+                };
+                if let Some(place) = place {
+                    return self.own_line(e) + &self.sites.mark_clone(place);
+                }
+            }
             if !def.at.is_empty() && !self.cx.sigs[sig].user {
                 let at = if def.at == "align" { aligner(&of_ty) } else { &def.at };
                 let site = self.mark_at(at, &def.name, &of);

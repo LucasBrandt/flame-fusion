@@ -533,7 +533,7 @@ impl Gen {
             let given = vals.join(" ");
             let (x, me2) = (free_name("x", &given), free_name("me", &given));
             vals.insert(0, me2.clone());
-            return format!("Rust.on({}) {{ |{}, {}| {} }}", me, x, me2, self.call_sig(callee, &x, &vals, out));
+            return format!("{}({}) {{ |{}, {}| {} }}", crate::program::on(callee), me, x, me2, self.call_sig(callee, &x, &vals, out));
         }
         if self.uses_me(callee) {
             let cell = self.cell(recv, res);
