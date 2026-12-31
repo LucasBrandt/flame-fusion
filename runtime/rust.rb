@@ -1468,7 +1468,7 @@ module Rust
 
     # Marks one whose items are nobody else's, so that a clone of it needs clones of them. (`parts` as for Rust.dup_parts.)
     def mine(parts = true) = (@mine = parts; self)
-    def anew(x) = Rust.dup_parts(x, @mine.nil? || @mine)
+    def renewed(x) = Rust.dup_parts(x, @mine.nil? || @mine)
 
     # TrustedLen, and TrustedRandomAccess: std takes shortcuts with these that closures can notice.
     # An owning iterator is only `:mostly` the latter.
@@ -2049,7 +2049,7 @@ module Rust
     def fork
       return unless @mine || @owned
       items = rest_array
-      @a, @i, @j = @mine == true || !@mine ? items.deep_dup : items.map { |x| anew(x) }, 0, @j - @i
+      @a, @i, @j = @mine == true || !@mine ? items.deep_dup : items.map { |x| renewed(x) }, 0, @j - @i
     end
 
     def release = toss_rest
@@ -2762,7 +2762,7 @@ module Rust
   class Successors < Iter
     def initialize(first, f) = (@cur, @f = first, f)
     def hint = @cur.some? ? [1, nil] : [0, 0]
-    def fork = (@cur = @cur.map { |x| anew(x) } if @cur.some?; super)
+    def fork = (@cur = @cur.map { |x| renewed(x) } if @cur.some?; super)
     def release
       toss(@cur.unwrap) if @cur.some?
     ensure
@@ -3638,7 +3638,7 @@ module Rust
 
     def fork
       super
-      @peeked &&= [DONE.equal?(@peeked[0]) ? DONE : anew(@peeked[0])]
+      @peeked &&= [DONE.equal?(@peeked[0]) ? DONE : renewed(@peeked[0])]
     end
 
     def release
@@ -3771,7 +3771,7 @@ module Rust
     def ask(x) = @state ? @f.call(@by_cell ? @state : @state.v, x) : @f.call(x)
     def fold_each(&) = try_each(&)
     def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }
-    def fork = (super; @state &&= Cell.new(anew(@state.v)))
+    def fork = (super; @state &&= Cell.new(renewed(@state.v)))
     def holding(parts) = (@holding = parts; self)
     def release
       super
@@ -4006,7 +4006,7 @@ module Rust
 
     def fork
       return unless @mine || @owned
-      pairs = rest_array.map { |x| anew(x) }
+      pairs = rest_array.map { |x| renewed(x) }
       @f, @i, @j = pairs.method(:[]), 0, pairs.size
     end
   end
