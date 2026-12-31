@@ -672,6 +672,14 @@ impl Gen {
             if let Ty::Ref(_) = self.cx.full(&res.recv) {
                 return self.hold(recv);
             }
+            let of = strip(&self.own_ty(recv));
+            if let Some(own) = self.own_to_owned(&of) {
+                let r = self.rv(recv);
+                // What is owned is borrowed for that.
+                let owned = self.cx.project(&strip(&payload(&of)[0]), "Owned", None).map(|t| self.cx.full(&t));
+                let lends = owned.and_then(|t| self.cx.callee(&t, "borrow", &Vec::new())).map(|c| format!("{}.", self.name_ref(&c))).unwrap_or_default();
+                return format!("Rust::Cow.clone({}) {{ |x| x.{}{} }}", strip_parens(&r), lends, own);
+            }
         }
         if sig.owner == "Iter" && ["eq", "ne", "partial_cmp", "lt", "le", "gt", "ge"].contains(&name) && args.len() == 1 {
             let (mine, theirs) = (self.cx.item_of(&recv_ty), self.cx.item_of(&self.own_ty(&args[0])));
@@ -1426,7 +1434,9 @@ impl Gen {
     }
 
     pub(super) fn from_iter(&mut self, t: &Ty, from: &Ty) -> Option<Callee> {
-        if !self.cx.in_rust(&con_name(t)) {
+        // (Std's types can be made from the program's own, too, if it says how.)
+        let given = payload(&strip(from));
+        if !self.cx.in_rust(&con_name(t)) && !given.first().is_some_and(|i| self.is_own_item(i)) {
             return None;
         }
         self.cx.from_iter(t, from)
@@ -1535,7 +1545,7 @@ impl Gen {
     // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
     // The same as something to pass along. `item` is what will be collected.
     pub(super) fn how(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
-        if self.cx.is_user(&con_name(t)) && self.kind(t) == Kind::InPlace {
+        if (self.cx.is_user(&con_name(t)) || self.is_own_item(item) && self.from_iter(t, &con1("Iter", item.clone())).is_some()) && self.kind(t) == Kind::InPlace {
             // The program's own, which has an `extend` for one item after another.
             if let Some(c) = self.cx.callee(t, "extend", &vec![con1("Option", item.clone())]) {
                 return format!("Rust::Filled.new({}) {{ |list, x| list.{}(Some[x]) }}", self.default_of(t), self.name_ref(&c));

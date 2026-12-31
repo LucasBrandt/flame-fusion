@@ -440,6 +440,10 @@ impl Cx {
             from_traits.extend(own);
             return from_traits;
         }
+        // `impl Extend<Mine> for String`: what is given says whose it is, see `pick`.
+        if (name == "extend" || name == "from_iter") && !from_traits.is_empty() && own.iter().all(|i| !self.sigs[*i].user) && !self.is_user(&key) {
+            return from_traits;
+        }
         // std.rsi files slice methods under Vec, but rustc only finds those one deref later,
         // after any trait implemented for Vec itself.
         let sliced = (key == "Vec" || key == "Array") && !own.is_empty() && !self.sigs[own[0]].user && !OWN_TO_VEC.contains(&name) && !is_slice(&t);
@@ -547,6 +551,16 @@ impl Cx {
     }
 
     // Several impls of one trait (From<A>, From<B>, Mul<f64>, Mul<V2>...): pick by argument.
+    // Is something in `t` not known yet, other than which kind of number it is?
+    fn is_vague(&self, t: &Ty) -> bool {
+        match self.resolved(t) {
+            Ty::Var(v) => self.kinds[v] == 'a',
+            Ty::Con(_, args) => args.iter().any(|a| self.is_vague(a)),
+            Ty::Ref(x) | Ty::RefMut(x) => self.is_vague(&x),
+            other => has_var(&other),
+        }
+    }
+
     pub(super) fn pick(&self, on: &Ty, ids: &Vec<usize>, args: &Vec<Ty>, line: usize) -> usize {
         if self.sigs[ids[0]].name == "from" && args.len() == 1 && self.is_itself(on, &args[0]) {
             return self.under("Any", "itself")[0];
@@ -577,6 +591,9 @@ impl Cx {
                 if strict && other_list(&strip(&s.params[0]), &self.resolved(&strip(&arg))) {
                     continue; // a slice, and there are `From<&Vec<A>>` and `From<&[A]>`
                 }
+                if !strict && std.is_some() && matches!(s.params[0], Ty::Param(_)) && !self.is_vague(&arg) {
+                    continue; // `v.extend(&[1])` is std's, with an `impl Extend<Mine> for Vec<u8>` next to it
+                }
                 // `From<A>` and `From<Vec<A::Item>>`: a Vec is only an A if A's bounds say so.
                 let p = self.renormalize(&subst(&s.params[0], &map));
                 if !strict || self.matches(&p, &arg, &mut map) && self.bounds_hold(&s.bounds, &map) {
@@ -585,7 +602,7 @@ impl Cx {
             }
         }
         let arg = self.shallow(&args[0]);
-        if let (Some(id), false) = (std, has_var(&self.resolved(&args[0]))) {
+        if let (Some(id), false) = (std, self.is_vague(&args[0])) {
             return id;
         }
         let want = con_name(&self.full(&arg));
@@ -681,7 +698,8 @@ impl Cx {
             _ => "",
         };
         let from = |cx: &Cx, i: usize| cx.sigs[i].trait_name.rsplit("::").next() == Some(tr) && !cx.own_trait(&cx.sigs[i].trait_name);
-        if !tr.is_empty() && ids.iter().any(|i| !from(self, *i)) {
+        let adds = matches!(tr, "Sum" | "Product") && ids.is_empty(); // a number, which has std's as well
+        if !tr.is_empty() && (adds || ids.iter().any(|i| !from(self, *i))) {
             let right: Vec<usize> = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].user && from(self, *i)).collect();
             if !right.is_empty() {
                 ids = right;

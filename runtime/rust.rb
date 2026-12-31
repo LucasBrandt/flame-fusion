@@ -602,6 +602,9 @@ module Rust
     def to_s = Rust.display(@_0)
     def fmt_debug(f) = f.fmt(@_0, "?")
     def into_owned = is_a?(Owned) ? @_0 : @_0.deep_dup
+    def self.into_owned(cow) = cow.is_a?(Owned) ? cow.v : yield(cow.v)
+    def self.clone(cow) = cow.is_a?(Owned) ? Owned[yield(cow.v)] : cow
+    def deep_dup = is_a?(Owned) ? Owned[@_0.deep_dup] : self # a copy borrows the same
     def order_key = @_0
     def ==(other) = @_0 == (other.is_a?(Cow) ? other.v : other)
     def hash = @_0.hash
@@ -615,7 +618,7 @@ module Rust
     end
 
     def self.to_mut(cell)
-      cell.v = Owned[cell.v.v.deep_dup] unless cell.v.is_a?(Owned)
+      cell.v = Owned[block_given? ? yield(cell.v.v) : cell.v.v.deep_dup] unless cell.v.is_a?(Owned)
       cell.v.v
     end
   end

@@ -778,6 +778,14 @@ impl Cx {
             }
             _ => {}
         }
+        let leaves = match &e.kind {
+            ExprKind::If(_, then, els) => self.diverges(then) || els.as_ref().is_some_and(|b| self.expr_diverges(b)),
+            ExprKind::Match(_, arms) => arms.iter().any(|a| self.expr_diverges(&a.body)),
+            _ => false,
+        };
+        if leaves {
+            self.is_never(&out, false); // if nothing else says what it is
+        }
         out
     }
 }

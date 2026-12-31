@@ -185,11 +185,13 @@ impl Cx {
                 let ret = self.rets.last().cloned().unwrap_or(unit());
                 if !self.known(&t) {
                     // `|x| Ok(x? + 1)`: whoever calls it says what it is.
-                    let out = self.fresh();
+                    let out = self.never(false);
                     self.pending.push(Pending::Try(t, out.clone(), ret, e.line));
                     return out;
                 }
-                self.tried(&t, &ret, e.line)
+                let out = self.tried(&t, &ret, e.line);
+                self.is_never(&out, false); // the `return` in it says so, if nothing else says what it is
+                out
             }
             ExprKind::If(_, _, _) | ExprKind::Match(_, _) => self.branches(e, None),
             ExprKind::Let(p, inner) => {
@@ -240,6 +242,9 @@ impl Cx {
                 self.loops.push((label.clone(), v.clone()));
                 self.block(b, None);
                 self.loops.pop();
+                if self.expr_diverges(e) {
+                    self.is_never(&v, false);
+                }
                 v
             }
             ExprKind::For(label, p, it, b) => {

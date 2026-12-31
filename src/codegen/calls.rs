@@ -427,6 +427,16 @@ impl Gen {
         Sig { rb, ..sig.clone() }
     }
 
+    // For a Cow of something with an `impl ToOwned`, which makes something else of it: the name of that method.
+    pub(super) fn own_to_owned(&mut self, cow: &Ty) -> Option<String> {
+        let lent = strip(payload(cow).first().filter(|_| is_con(cow, "Cow"))?);
+        if !self.cx.is_user(&con_name(&lent)) {
+            return None;
+        }
+        let c = self.cx.callee(&lent, "to_owned", &Vec::new())?;
+        Some(self.name_ref(&c))
+    }
+
     pub(super) fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
         if sig.rb.starts_with("Rust.ffi(\"pthread_") || sig.rb.starts_with("Rust::CHeap.") || sig.rb.starts_with("Rust::ThreadEnd.") {
             self.wants_low = true; // a lock is where it is, and memory has to be somewhere
@@ -486,6 +496,12 @@ impl Gen {
                 let mut sig = sig.clone();
                 sig.name = "repeat_with".to_string();
                 return format!("{}{}", self.fill(&sig, recv, callee, args, ret), how);
+            }
+        }
+        if sig.owner == "Cow" && (sig.name == "into_owned" || sig.name == "to_mut") {
+            let holder = strip(&self.cx.full(&callee.self_ty));
+            if let Some(own) = self.own_to_owned(&holder) {
+                return format!("Rust::Cow.{}({}) {{ |x| x.{} }}", sig.name, strip_parens(recv), own);
             }
         }
         if let (true, Some(from)) = (sig.owner == "Cow" && sig.name == "from", callee.args.last()) {
@@ -814,6 +830,12 @@ impl Gen {
         format!("{}.{}({})", atom(recv), name, args.join(", "))
     }
 
+    // Of these, `impl Sum<Mine> for u64` makes a number: std has nothing for them.
+    pub(super) fn is_own_item(&self, item: &Ty) -> bool {
+        let item = strip(item);
+        self.cx.is_user(&con_name(&unboxed(&item).unwrap_or(item)))
+    }
+
     // `it.sum()`, where `out` says what to make of the items.
     pub(super) fn summed(&mut self, r: &str, name: &str, from: &Ty, out: &Ty) -> String {
         let n = con_name(out);
@@ -822,15 +844,15 @@ impl Gen {
             let inner = payload(out)[0].clone();
             let ok = if n == "Option" { "Some" } else { "Ok" };
             let item = payload(&strip(from)).first().map(|t| payload(t)).and_then(|p| p.first().cloned());
-            let own = if self.cx.is_user(&con_name(&inner)) { item.and_then(|i| self.cx.callee(&inner, name, &vec![con1("Iter", i)])) } else { None };
+            let own = if self.cx.is_user(&con_name(&inner)) || item.as_ref().is_some_and(|i| self.is_own_item(i)) { item.and_then(|i| self.cx.callee(&inner, name, &vec![con1("Iter", i)])) } else { None };
             if let Some(c) = own {
                 let class = self.class_ref(&inner);
                 return format!("{}.try_collect({}, ->(all) {{ {}.{}(all) }})", atom(r), ok, class, self.name_ref(&c));
             }
             return format!("{}.try_collect({}, [:{}, :{}])", atom(r), ok, name, con_name(&inner));
         }
-        if self.cx.is_user(&n) {
-            let item = payload(&strip(from));
+        let item = payload(&strip(from));
+        if self.cx.is_user(&n) || item.first().is_some_and(|i| self.is_own_item(i)) {
             if let Some(c) = self.cx.callee(out, name, &vec![con1("Iter", item[0].clone())]) {
                 let class = self.class_ref(out);
                 return format!("{}.{}({})", class, self.name_ref(&c), r);
@@ -851,7 +873,9 @@ impl Gen {
         if !user {
             match name.as_str() {
                 "into" => return self.convert(recv, from, ret, line),
-                "collect" => return format!("{}.{}", atom(recv), self.collector(ret, &payload(from)[0], line)),
+                "collect" => if let Some(c) = self.from_iter(ret, from) {
+                    return format!("{}.{}({})", self.class_ref(ret), self.name_ref(&c), recv);
+                } else { return format!("{}.{}", atom(recv), self.collector(ret, &payload(from)[0], line)) },
                 "sum" | "product" => return self.summed(recv, &name, from, ret),
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
                 "hash" => {

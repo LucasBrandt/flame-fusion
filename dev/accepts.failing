@@ -1,5 +1,5 @@
 # 982 of 989 pass, 7 rejected, 0 wrong of rust-1.101.0
-# compiled only: 2002 of 2020 pass, 17 rejected, 1 refused while running, 0 wrong
+# compiled only: 2003 of 2020 pass, 16 rejected, 1 refused while running, 0 wrong
 anon-params/anon-params-edition-hygiene.rs reject: error: expected `:`, found `)`
 asm/asm-with-nested-closure.rs reject: error: there is no assembler in Ruby
 asm/binary_asm_labels_allowed.rs reject: error: there is no assembler in Ruby
@@ -19,7 +19,6 @@ lint/use-redundant/use-redundant-issue-78894.rs reject: error: cannot find macro
 macros/expand-full-asm.rs reject: error: there is no assembler in Ruby
 macros/macro-expanded-include/test.rs reject: error: there is no assembler in Ruby
 macros/out-of-scope-calls-false-positives.rs reject: error: there is no assembler in Ruby
-never_type/basic/method-on-never.rs#current reject: error: cannot infer the receiver type of `.method()`; add an annotation
 parser/ty-path-followed-by-single-colon.rs reject: error: expected identifier, found `:`
 proc-macro/modules-in-input.rs reject: error: expected `{`, found `;`
 rfcs/rfc-2457-non-ascii-idents/idents-normalized.rs reject: error: unknown start of token: ́

@@ -1,0 +1,11 @@
+borrowed borrowed
+owning Own("c!?") Bor("c") owned
+Own("c!?")
+owning Own("c")
+owning Own("e")
+owning [Own("v")]
+"a/b" "a" "a"
+"x"
+t12 t t12
+[1, 2, 3] [1, 2]
+zy z

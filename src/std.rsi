@@ -2176,7 +2176,7 @@ impl DefaultHasher {
 }
 
 impl<B> Cow<B> {
-    fn into_owned(self) -> <B as ToOwned>::Owned;
+    #[rb("$0.into_owned")] fn into_owned(self) -> <B as ToOwned>::Owned;
     #[rb("Rust::Cow.to_mut($0)")] fn to_mut(&mut self) -> &mut <B as ToOwned>::Owned;
     #[rb("Rust::Cow::Borrowed[$1]")] fn from<U>(x: U) -> Cow<B>;
 }

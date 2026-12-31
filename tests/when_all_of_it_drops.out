@@ -1,0 +1,30 @@
++x +t gett -x -t 1
++g +u getu -g -u 2
++c else -c after
++d yes2 -d after
++m arm -m |
++n getn +guard getguard -guard arm -n |
++w 2 -w +w 1 -w |
++a +b +c0 +c1 moved -c1 mid end
+-b -a -c0 
++1 +2 +3 -3 +4 +5 +6 1
+-5 -6 -4 -1 -2 
++p +q +r +s body
+-r -s -q -p 
++ea +eb -eb -ea false
++ea +eb +ed -ed -ea -eb false
++ea +eb +ec +ed -ed -ec -eb -ea false
+
++old +new -old set +late +o -o +v0 +v1 -v0 in -v1 end new late
+-late -new 
++i geti -i +j getj -j +k getk -k true
++l -l l 
++s0 +s1 +q getq 1
+-q -s0 -s1 
++ba +bt getbt -ba -bt 1
++rc in -rc true
++lp +br -lp br
+-br 
++cl 1
++pa +pb -pb -pa true
+-cl 

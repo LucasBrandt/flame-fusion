@@ -376,6 +376,12 @@ impl Cx {
                     }
                     if self.is_user(&con_name(&sum)) {
                         self.pending.push(Pending::Bound(sum, con1(tr, item)));
+                    } else if let (Ty::Con(name, _), Ty::Ref(x)) = (&sum, self.shallow(&item)) {
+                        // Only `Sum<&i32>` is there for an i32 made from references.
+                        let own = self.impls.get(*tr).is_some_and(|list| list.iter().any(|i| i.user && (matches!(i.self_ty, Ty::Param(_)) || is_con(&i.self_ty, name))));
+                        if !own && matches!(self.shallow(&x), Ty::Var(_)) {
+                            self.unify(&x, &sum);
+                        }
                     }
                     return;
                 }
