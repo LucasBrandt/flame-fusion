@@ -61,6 +61,9 @@ impl Cx {
 
     // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
+        if matches!(t, Ty::Con(_, args) if args.is_empty()) {
+            return t.clone(); // most of them
+        }
         let t = self.root(t);
         match t {
             Ty::Con(n, args) if !args.is_empty() => match mark_of(n, args) {
@@ -176,6 +179,9 @@ impl Cx {
     // The type with everything inference found out filled in, ready to be matched on.
     pub fn full(&self, t: &Ty) -> Ty {
         // peel(&self.exact(t)), in one go: this is asked for more often than anything else.
+        if matches!(t, Ty::Con(_, args) if args.is_empty()) {
+            return t.clone();
+        }
         let t = self.root(t);
         match t {
             Ty::Con(_, args) if args.is_empty() => t.clone(),
@@ -242,6 +248,9 @@ impl Cx {
     // `inside` a struct, `Iter<&T, borrowed>` is an Iter<&T>: a struct is one type, whether or not its iterator is
     // known to own nothing.
     pub(super) fn exactly(&self, t: &Ty, inside: bool) -> Ty {
+        if matches!(t, Ty::Con(_, args) if args.is_empty()) {
+            return t.clone(); // most of them
+        }
         let t = self.root(t);
         match t {
             Ty::Con(n, args) => {

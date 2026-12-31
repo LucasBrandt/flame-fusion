@@ -61,6 +61,7 @@ impl Cx {
 
     pub fn expr_diverges(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Str(_) | ExprKind::Binary(_, _, _) => false, // most of them
             ExprKind::Return(_) | ExprKind::Break(_, _) | ExprKind::Continue(_) => true,
             ExprKind::Macro(name, _) => ["panic", "unreachable", "todo", "unimplemented"].contains(&name.as_str()),
             ExprKind::Call(f, _) => match self.calls.get(&f.id) {
@@ -616,9 +617,16 @@ impl Cx {
     // `Box::from`, next to an own `impl From<u8> for Box<Mine>`: it can be that one, or any of std's. `into` finds out which.
     pub fn box_from(&self, p: &Path) -> Option<Path> {
         let n = p.canon.len();
+        if n < 2 || p.canon[n - 2] != "Box" || p.canon[n - 1] != "from" {
+            return None;
+        }
+        self.box_from_into()
+    }
+
+    fn box_from_into(&self) -> Option<Path> {
         let std = |t: Option<&Ty>| t.is_some_and(|t| con_name(&strip(t)).starts_with("std::"));
         let own = |i: &ImplInfo| is_own(&i.self_ty) && !(std(Some(&i.self_ty)) && std(i.args.first())); // (`From<CString> for Box<CStr>`)
-        if n < 2 || p.canon[n - 2] != "Box" || p.canon[n - 1] != "from" || !self.impls.get("From").is_some_and(|l| l.iter().any(own)) {
+        if !self.impls.get("From").is_some_and(|l| l.iter().any(own)) {
             return None;
         }
         let names = vec!["Into".to_string(), "into".to_string()];

@@ -66,6 +66,7 @@ impl Loud {
     pub fn hears_in(&self, all: &[&Expr]) -> bool {
         self.is_loud("deref") || all.iter().any(|x| {
             match &x.kind {
+                ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Str(_) | ExprKind::Ref(_, _) => false, // most of them
                 ExprKind::Assign(_, to, _) => !matches!(&to.kind, ExprKind::Path(p) if p.segs.len() == 1 && !p.segs[0].starts_with(|c: char| c.is_uppercase())),
                 ExprKind::Macro(name, _) => !["matches", "format", "vec"].contains(&name.as_str()),
                 ExprKind::Format(_) => self.is_loud("fmt"),

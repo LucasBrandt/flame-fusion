@@ -435,7 +435,12 @@ impl<'a> Scan<'a> {
             // First what is always the same, which is one look into a table: there must not be an `if` in this one.
             match c {
                 b' ' => {
+                    // All at once, if there are more.
                     self.next();
+                    while self.words[self.n].is_empty() && self.bytes[self.at] == b' ' {
+                        self.n += 1;
+                        self.at += 1 + self.words[self.n].len();
+                    }
                     continue;
                 }
                 b'.' => {

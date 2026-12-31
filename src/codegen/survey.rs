@@ -478,6 +478,24 @@ impl Gen {
         for (name, b) in &own {
             let mut seen: HashSet<String> = HashSet::new();
             b.iter().for_each(|e| match &e.kind {
+                ExprKind::Path(path) => {
+                    for s in &path.canon {
+                        if is_lib(s) {
+                            words.insert(s.clone());
+                        }
+                    }
+                    let last = &path.canon[path.canon.len() - 1];
+                    if last == "get_mut" || last == "into_inner" {
+                        words.insert(format!("::{}", last));
+                    }
+                    if path.canon.len() > 1 || !GROWN.contains(&last.as_str()) {
+                        seen.insert(last.clone());
+                    }
+                    zipped = zipped || last == "zip";
+                    if last == "stdout" || last == "stderr" {
+                        noisy.insert(name.to_string());
+                    }
+                }
                 ExprKind::Method(left, m, _, args) => {
                     seen.insert(m.clone());
                     if matches!(&left.kind, ExprKind::Method(_, by_ref, _, _) if by_ref == "by_ref") && !super::methods::ON_LOAN.contains(&m.as_str()) {
@@ -492,20 +510,6 @@ impl Gen {
                 ExprKind::Cast(x, t) => huge = huge || int_bits(&con_name(t)) > 32 && !matches!(&x.kind, ExprKind::Int(_, _) | ExprKind::Method(_, _, _, _)),
                 ExprKind::Binary(op, _, _) => huge = huge || op == "<<",
                 ExprKind::Assign(op, _, x) => huge = huge || op == "*=" || op == "<<=" || op == "=" && matches!(&x.kind, ExprKind::Binary(o, _, _) if o == "*"),
-                ExprKind::Path(path) => {
-                    words.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
-                    let last = &path.canon[path.canon.len() - 1];
-                    if last == "get_mut" || last == "into_inner" {
-                        words.insert(format!("::{}", last));
-                    }
-                    if path.canon.len() > 1 || !GROWN.contains(&last.as_str()) {
-                        seen.insert(last.clone());
-                    }
-                    zipped = zipped || last == "zip";
-                    if last == "stdout" || last == "stderr" {
-                        noisy.insert(name.to_string());
-                    }
-                }
                 ExprKind::Macro(m, _) if ["println", "print", "eprintln", "eprint", "dbg", "panic", "unreachable", "todo", "unimplemented"].contains(&m.as_str()) => {
                     noisy.insert(name.to_string());
                 }
@@ -587,6 +591,7 @@ impl Gen {
             for (name, b) in &own {
                 let mut seen: HashSet<&str> = HashSet::new();
                 b.iter().for_each(|e| match &e.kind {
+                    ExprKind::Path(_) | ExprKind::Method(_, _, _, _) | ExprKind::Field(_, _) | ExprKind::Str(_) | ExprKind::Ref(_, _) => {} // most of them
                     ExprKind::Format(_) => {
                         seen.insert("fmt");
                     }

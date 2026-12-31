@@ -908,6 +908,7 @@ impl Gen {
         let s = self.plain_expr(e);
         let s = self.leave_site(at, s);
         let leaves = match &e.kind {
+            ExprKind::Path(_) | ExprKind::Method(_, _, _, _) | ExprKind::Field(_, _) | ExprKind::Str(_) => false, // most of them
             _ if standing => false,
             ExprKind::Return(_) | ExprKind::Break(_, _) | ExprKind::Continue(_) => true,
             ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) => self.cx.expr_diverges(e) && ["return", "break", "next"].iter().any(|w| s.contains(w)),
@@ -924,26 +925,6 @@ impl Gen {
             self.line = e.line;
         }
         match &e.kind {
-            ExprKind::Int(text, _) => match con_name(&self.ty(e)).as_str() {
-                "f64" => format!("{}.0", text.trim_end_matches('_')),
-                // `0xffff_ffff_i32`, where somebody allowed that, is what its bits say.
-                n if text.len() > 2 && is_int(n) && wrapped(int_value(text), n) != int_value(text).to_string() => wrapped(int_value(text), n),
-                _ => ruby_number(text),
-            },
-            ExprKind::Float(text) => {
-                let text = ruby_number(text.trim_end_matches("f32").trim_end_matches("f64"));
-                let s = if text.contains('.') { text.clone() } else { text.replace("e", ".0e") };
-                if con_name(&self.ty(e)) != "f32" {
-                    return s;
-                }
-                // Straight to 24 bits: by way of a double it could round twice.
-                let digits = text.replace("_", "");
-                let (once, twice) = (digits.parse::<f32>().unwrap(), digits.parse::<f64>().unwrap() as f32);
-                if once == twice { format!("{}.f32", s) } else { format!("{:?}.f32", once as f64) }
-            }
-            ExprKind::Str(s) => format!("\"{}\"", escape(s)),
-            ExprKind::Char(c) => char_lit(*c),
-            ExprKind::Bool(b) => b.to_string(),
             ExprKind::Path(p) => {
                 let s = self.path(e, p);
                 if self.given.get(&s).is_some_and(|by| *by != e.id) {
@@ -952,7 +933,24 @@ impl Gen {
                 }
                 s
             }
-            ExprKind::Unary(op, inner) => self.unary(e, op, inner),
+            ExprKind::Method(recv, name, _, args) => self.method(e, recv, name, args, elide),
+            ExprKind::Str(s) => format!("\"{}\"", escape(s)),
+            ExprKind::Field(base, name) => {
+                let s = self.base(base, e.id);
+                let t = self.chain_end(e.id);
+                if con_name(&t) == "tuple" {
+                    return format!("{}[{}]", atom(&s), &name[1..]);
+                }
+                if self.is_union(&t) {
+                    let t = self.exact_ty(e);
+                    return format!("{}.load({})", atom(&s), self.type_ref(&t));
+                }
+                if self.found.is_known("tails") && is_dyn(&strip(&self.own_ty(e))) && self.cx.is_user(&con_name(&t)) {
+                    return format!("Rust.tail({}, :@{})", strip_parens(&s), ident(name));
+                }
+                self.read_field(&s, name, &t)
+            }
+            ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
             ExprKind::Ref(is_mut, inner) => if let Some(s) = self.linked(inner).or_else(|| self.linked_behind(inner, *is_mut)) {
                 s
             } else if *is_mut && matches!(inner.kind, ExprKind::Closure(_, _, _)) && matches!(self.cx.expect.get(&e.id), Some(Ty::RefMut(f)) if matches!(**f, Ty::Fn(_, _))) {
@@ -970,28 +968,31 @@ impl Gen {
                 self.quiet = quiet;
                 if self.cx.low { self.with_a_place(inner, s) } else { s }
             },
-            ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
+            ExprKind::Call(f, args) => self.call(e, f, args),
+            ExprKind::Int(text, _) => match con_name(&self.ty(e)).as_str() {
+                "f64" => format!("{}.0", text.trim_end_matches('_')),
+                // `0xffff_ffff_i32`, where somebody allowed that, is what its bits say.
+                n if text.len() > 2 && is_int(n) && wrapped(int_value(text), n) != int_value(text).to_string() => wrapped(int_value(text), n),
+                _ => ruby_number(text),
+            },
+            ExprKind::Float(text) => {
+                let text = ruby_number(text.trim_end_matches("f32").trim_end_matches("f64"));
+                let s = if text.contains('.') { text.clone() } else { text.replace("e", ".0e") };
+                if con_name(&self.ty(e)) != "f32" {
+                    return s;
+                }
+                // Straight to 24 bits: by way of a double it could round twice.
+                let digits = text.replace("_", "");
+                let (once, twice) = (digits.parse::<f32>().unwrap(), digits.parse::<f64>().unwrap() as f32);
+                if once == twice { format!("{}.f32", s) } else { format!("{:?}.f32", once as f64) }
+            }
+            ExprKind::Char(c) => char_lit(*c),
+            ExprKind::Bool(b) => b.to_string(),
+            ExprKind::Unary(op, inner) => self.unary(e, op, inner),
             ExprKind::Assign(op, a, b) => {
                 let s = self.assignment(e, op, a, b);
                 self.assigned_to(a);
                 s
-            }
-            ExprKind::Call(f, args) => self.call(e, f, args),
-            ExprKind::Method(recv, name, _, args) => self.method(e, recv, name, args, elide),
-            ExprKind::Field(base, name) => {
-                let s = self.base(base, e.id);
-                let t = self.chain_end(e.id);
-                if con_name(&t) == "tuple" {
-                    return format!("{}[{}]", atom(&s), &name[1..]);
-                }
-                if self.is_union(&t) {
-                    let t = self.exact_ty(e);
-                    return format!("{}.load({})", atom(&s), self.type_ref(&t));
-                }
-                if self.found.is_known("tails") && is_dyn(&strip(&self.own_ty(e))) && self.cx.is_user(&con_name(&t)) {
-                    return format!("Rust.tail({}, :@{})", strip_parens(&s), ident(name));
-                }
-                self.read_field(&s, name, &t)
             }
             ExprKind::Index(base, i) => self.index_expr(e, base, i),
             ExprKind::Range(a, b, incl) => {

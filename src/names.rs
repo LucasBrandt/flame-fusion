@@ -256,13 +256,22 @@ pub const RUNTIME: [(&str, &str); 17] = [
     ("os", include_str!("../runtime/os.rb")),
 ];
 
+fn begins_line(text: &str, at: usize) -> bool {
+    let mut at = at;
+    while at > 0 && text.as_bytes()[at - 1] == b' ' {
+        at -= 1;
+    }
+    at == 0 || text.as_bytes()[at - 1] == b'\n'
+}
+
 // Whether the runtime defines a method of this name anywhere. (Those of `heap` are its own business.)
 fn in_runtime(name: &str) -> bool {
     static NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
         let parts = || RUNTIME.iter().filter(|(name, _)| *name != "heap").map(|(_, part)| *part);
         let defined = parts().flat_map(|part| part.split("def ").skip(1)).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]);
-        let readers = parts().flat_map(|part| part.split("\n")).map(str::trim_start).filter(|line| line.starts_with("attr_"));
+        let readers = parts().flat_map(|part| part.match_indices("attr_").map(move |(at, _)| (part, at))).filter(|(part, at)| begins_line(part, *at));
+        let readers = readers.map(|(part, at)| &part[at..]).map(|rest| &rest[..rest.find('\n').unwrap_or(rest.len())]);
         let read = readers.flat_map(|line| line.split(" #").next().unwrap().split(':').skip(1)).map(|word| word.trim_end_matches([',', ' ']));
         defined.chain(read).collect()
     });

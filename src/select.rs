@@ -82,6 +82,7 @@ impl Cx {
     // The parameter, or projection of one, that `t` was written as.
     pub fn tag_of(&self, t: &Ty) -> Option<String> {
         match t {
+            Ty::Con(_, _) => None, // most of them
             Ty::Tag(n, _) => Some(n.clone()),
             Ty::Var(v) => match self.bound_to(*v) {
                 Some(next) => self.tag_of(&next),

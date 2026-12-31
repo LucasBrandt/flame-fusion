@@ -431,6 +431,7 @@ pub fn keys_of(t: &Ty) -> Vec<String> {
 // The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
 pub fn key_of(t: &Ty) -> String {
     match t {
+        Ty::Con(n, args) if args.is_empty() => n.clone(), // most of them
         Ty::Tag(_, t) => key_of(t),
         Ty::Ref(t) => format!("&{}", key_of(t)),
         Ty::RefMut(t) => format!("&mut {}", key_of(t)),

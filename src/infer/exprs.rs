@@ -63,11 +63,6 @@ impl Cx {
     pub(super) fn infer_kind(&mut self, e: &Expr) -> Ty {
         let want = if self.want.is_some() { self.want.take() } else { None };
         match &e.kind {
-            ExprKind::Int(_, suffix) => if suffix.is_empty() { self.fresh_kind('i') } else { con(suffix) },
-            ExprKind::Float(s) => ["f32", "f64"].iter().find(|n| s.ends_with(**n)).map(|n| con(n)).unwrap_or_else(|| self.fresh_kind('f')),
-            ExprKind::Str(_) => ref_to(con("str")),
-            ExprKind::Char(_) => con("char"),
-            ExprKind::Bool(_) => con("bool"),
             ExprKind::Path(_) if self.is_box_new(e) => {
                 // `.map(Box::new)`
                 let t = self.fresh();
@@ -101,20 +96,26 @@ impl Cx {
                     _ => t,
                 }
             }
-            ExprKind::Unary(op, inner) => {
-                let t = self.unary(e, op, inner);
-                if op == "*" || self.given.is_empty() { t } else { self.promised_output(inner, if op == "-" { "Neg" } else { "Not" }, t) }
+            ExprKind::Method(recv, name, gens, args) => {
+                self.want = want;
+                let t = self.method(e, recv, name, gens, args);
+                self.want = None;
+                t
+            }
+            ExprKind::Str(_) => ref_to(con("str")),
+            ExprKind::Field(base, name) => {
+                let t = self.infer(base);
+                self.field(e, &t, name)
+            }
+            ExprKind::Binary(op, a, b) => {
+                let t = self.binary(e, op, a, b);
+                if self.given.is_empty() { t } else { self.promised_output(a, op_trait(op_method(op)), t) }
             }
             ExprKind::Ref(is_mut, inner) => {
                 let t = self.infer(inner);
                 let t = if *is_mut { mut_to(t) } else { ref_to(t) };
                 if self.pinned.contains(&e.id) { con1("Pin", t) } else { t }
             }
-            ExprKind::Binary(op, a, b) => {
-                let t = self.binary(e, op, a, b);
-                if self.given.is_empty() { t } else { self.promised_output(a, op_trait(op_method(op)), t) }
-            }
-            ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
             ExprKind::Call(f, args) => {
                 self.want = want;
                 let mut t = self.call(e, f, args);
@@ -128,16 +129,15 @@ impl Cx {
                 self.want = None;
                 t
             }
-            ExprKind::Method(recv, name, gens, args) => {
-                self.want = want;
-                let t = self.method(e, recv, name, gens, args);
-                self.want = None;
-                t
+            ExprKind::Int(_, suffix) => if suffix.is_empty() { self.fresh_kind('i') } else { con(suffix) },
+            ExprKind::Float(s) => ["f32", "f64"].iter().find(|n| s.ends_with(**n)).map(|n| con(n)).unwrap_or_else(|| self.fresh_kind('f')),
+            ExprKind::Char(_) => con("char"),
+            ExprKind::Bool(_) => con("bool"),
+            ExprKind::Unary(op, inner) => {
+                let t = self.unary(e, op, inner);
+                if op == "*" || self.given.is_empty() { t } else { self.promised_output(inner, if op == "-" { "Neg" } else { "Not" }, t) }
             }
-            ExprKind::Field(base, name) => {
-                let t = self.infer(base);
-                self.field(e, &t, name)
-            }
+            ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
             ExprKind::Index(base, idx) => self.index(e, base, idx),
             ExprKind::Range(a, b, incl) => {
                 let v = self.fresh();

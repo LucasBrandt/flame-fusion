@@ -1032,9 +1032,10 @@ impl Cx {
 
     // The `max` of a `&Card` or a `Box<Card>` is that of every Ord, whatever Card has: std's impl for those has only a `cmp`.
     pub(super) fn orders_by_lt(&self, t: &Ty, name: &str) -> bool {
-        if !["max", "min", "clamp"].contains(&name) || !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && !is_mark(t, "Box") {
-            return false;
-        }
+        ["max", "min", "clamp"].contains(&name) && (matches!(t, Ty::Ref(_) | Ty::RefMut(_)) || is_mark(t, "Box")) && self.only_ord(t, name)
+    }
+
+    fn only_ord(&self, t: &Ty, name: &str) -> bool {
         let ords = self.impls.get("Ord").into_iter().flatten().filter(|i| i.user);
         let of = con_name(&peel(t));
         self.is_user(&of) && self.under(&of, name).iter().any(|i| self.sigs[*i].trait_name == "Ord") && !ords.map(|i| &i.self_ty).any(|x| matches!(x, Ty::Ref(_) | Ty::RefMut(_)) || is_mark(x, "Box"))
