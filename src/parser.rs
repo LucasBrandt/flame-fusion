@@ -269,7 +269,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
 // Functions of std's traits that are no more than these methods, one after the other. Which type
 // `From::from` makes only shows in what becomes of it, just as with `into`.
 fn by_method(p: &Path) -> &'static [&'static str] {
-    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future", "pin"].contains(&p.canon[0].as_str()));
+    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future", "pin", "borrow"].contains(&p.canon[0].as_str()));
     if p.owner.is_some() || p.canon.len() != 2 + at || !p.owner_gens.is_empty() {
         return &[];
     }
@@ -284,6 +284,7 @@ fn by_method(p: &Path) -> &'static [&'static str] {
         ("Deref", "deref") => &["deref"],
         ("DerefMut", "deref_mut") => &["deref_mut"],
         ("IntoFuture", "into_future") => &["into_future"],
+        ("ToOwned", "to_owned") => &["to_owned"],
         ("Pin", "as_ref") => &["as_ref"],
         ("Pin", "as_mut") => &["as_mut"],
         _ => &[],
@@ -300,6 +301,11 @@ pub fn std_trait_of(name: &str) -> &'static str {
         "deref" => "Deref",
         "deref_mut" => "DerefMut",
         "into_future" => "IntoFuture",
+        "to_owned" => "ToOwned",
+        "as_ref" => "AsRef",
+        "as_mut" => "AsMut",
+        "borrow" => "Borrow",
+        "borrow_mut" => "BorrowMut",
         _ => "",
     }
 }
@@ -3751,7 +3757,23 @@ impl Parser {
                 // `Index::index(&**self, i)` is `&(**self)[i]`.
                 let index = args.len() == 2 && matches!(&e.kind, ExprKind::Path(p) if p.owner.is_none() && !self.own_trait_in(p) && (by_name(p, "Index", "index") || by_name(p, "IndexMut", "index_mut")));
                 let index_mut = index && matches!(&e.kind, ExprKind::Path(p) if by_name(p, "IndexMut", "index_mut"));
-                e = if index {
+                let on = match &e.kind {
+                    ExprKind::Path(p) if args.len() == 1 && by_name(p, "IntoIterator", "into_iter") && !self.own_trait_in(p) => p.owner.clone(),
+                    _ => None,
+                };
+                e = if let Some(to) = on {
+                    // `<&[u8] as IntoIterator>::into_iter(&list)`: the method, of what x becomes by being given for a `&[u8]`.
+                    let refers = matches!(&to, Ty::Ref(_) | Ty::RefMut(_));
+                    let mut x = args.remove(0);
+                    if refers {
+                        x = self.mk(line, ExprKind::Cast(boxed(x), to.clone()));
+                    }
+                    let made = self.methods_on(line, x, &["into_iter"], Vec::new());
+                    if !refers {
+                        self.prog.called_on.insert(made.id, to);
+                    }
+                    made
+                } else if index {
                     let at = args.remove(1);
                     let part = self.mk(line, ExprKind::Index(boxed(args.remove(0)), boxed(at)));
                     self.mk(line, ExprKind::Ref(index_mut, boxed(part)))
@@ -4233,6 +4255,37 @@ impl Parser {
         if params.is_empty() { body } else { self.not_written(line, params, body) }
     }
 
+    // `From::from(x)` is `x.into()`, `Sum::sum(it)` is `it.sum()`.
+    fn turned_round(&self, path: &mut Path) {
+        let n = path.canon.len();
+        for (from, to, short, long) in [("From", "Into", "from", "into"), ("TryFrom", "TryInto", "try_from", "try_into"), ("Sum", "Iterator", "sum", "sum"), ("Product", "Iterator", "product", "product")] {
+            if path.canon[n - 2] == from && path.canon[n - 1] == short && !self.own_trait_in(path) {
+                path.canon = vec![to.to_string(), long.to_string()];
+                path.segs = path.canon.clone();
+            }
+        }
+    }
+
+    // A function of one of std's traits that is not called here, as a closure that calls the methods it stands for.
+    fn as_methods(&mut self, line: usize, path: &mut Path) -> Option<Expr> {
+        let same = if self.own_trait_in(path) { &[] } else { by_method(path) };
+        // (What `ToOwned::to_owned` makes depends on what it is given, which may only show later: see `Pending::Spelled`.)
+        if !same.is_empty() && same != ["to_owned"] && (!self.is("(") || !path.gens.is_empty()) {
+            // `.map(Deref::deref)`, and `Sum::sum::<I>`, which says what it takes
+            let ty = path.gens.pop();
+            let pat = self.mkpat(line, PatKind::Bind("x".to_string(), false, RefKind::Move, None));
+            let p = self.path_of(vec!["x".to_string()], "x".to_string());
+            let x = self.mk(line, ExprKind::Path(p));
+            let body = self.methods_on(line, x, same, Vec::new());
+            self.closures += 1;
+            let typed = ty.is_some();
+            let made = self.not_written(line, vec![ParamDef { pat, ty }], body);
+            self.spelled = if typed { (0, &[]) } else { (made.id, same) };
+            return Some(made);
+        }
+        None
+    }
+
     fn path_expr(&mut self, line: usize) -> Expr {
         if self.eat_lt() {
             let owner = self.ty();
@@ -4303,6 +4356,17 @@ impl Parser {
                 return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: None }));
             }
             let segs = vec![of, name];
+            if owner == con("_") && segs[0] != "<>" {
+                // `<_ as Trait>::f` is `Trait::f`.
+                if owner_gens.iter().all(|t| *t == con("_")) {
+                    owner_gens.clear();
+                }
+                let mut path = Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: None };
+                if path.gens.is_empty() && path.owner_gens.is_empty() {
+                    self.turned_round(&mut path);
+                }
+                return self.as_methods(line, &mut path).unwrap_or_else(|| self.mk(line, ExprKind::Path(path)));
+            }
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));
         }
         if self.dry {
@@ -4374,11 +4438,8 @@ impl Parser {
             if let (Some(op), false) = (operator_of(&path.canon[n - 2], &path.canon[n - 1]), self.own_trait_in(&path)) {
                 return self.operator(line, op);
             }
-            for (from, to, short, long) in [("From", "Into", "from", "into"), ("TryFrom", "TryInto", "try_from", "try_into"), ("Sum", "Iterator", "sum", "sum"), ("Product", "Iterator", "product", "product")] {
-                if path.canon[n - 2] == from && path.canon[n - 1] == short && gens.is_empty() && !self.own_trait_in(&path) {
-                    path.canon = vec![to.to_string(), long.to_string()];
-                    path.segs = path.canon.clone();
-                }
+            if gens.is_empty() {
+                self.turned_round(&mut path);
             }
         }
         path.gens = gens;
@@ -4403,18 +4464,7 @@ impl Parser {
             self.closures += 1;
             return self.not_written(line, vec![ParamDef { pat, ty: None }], body);
         }
-        let same = if self.own_trait_in(&path) { &[] } else { by_method(&path) };
-        if !same.is_empty() && (!self.is("(") || !path.gens.is_empty()) {
-            // `.map(Deref::deref)`, and `Sum::sum::<I>`, which says what it takes
-            let ty = path.gens.pop();
-            let pat = self.mkpat(line, PatKind::Bind("x".to_string(), false, RefKind::Move, None));
-            let p = self.path_of(vec!["x".to_string()], "x".to_string());
-            let x = self.mk(line, ExprKind::Path(p));
-            let body = self.methods_on(line, x, same, Vec::new());
-            self.closures += 1;
-            let typed = ty.is_some();
-            let made = self.not_written(line, vec![ParamDef { pat, ty }], body);
-            self.spelled = if typed { (0, &[]) } else { (made.id, same) };
+        if let Some(made) = self.as_methods(line, &mut path) {
             return made;
         }
         // `string { len: 3 }`: a lowercase name can be a struct too, and nothing else has a `{` behind it.

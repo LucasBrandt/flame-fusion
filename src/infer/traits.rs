@@ -903,7 +903,11 @@ impl Cx {
             },
             "Err" => Some(con(parse_error(&con_name(&t)))),
             "Error" => Some(con("TryFromIntError")),
-            "Owned" => Some(if is_con(&t, "str") { con("String") } else { t.clone() }),
+            "Owned" => Some(match &t {
+                Ty::Con(n, a) if is_slice(&t) => Ty::Con(n.clone(), vec![a[0].clone()]), // a Vec
+                Ty::Con(n, _) if n == "str" => con("String"),
+                _ => t.clone(),
+            }),
             _ => None,
         }
     }

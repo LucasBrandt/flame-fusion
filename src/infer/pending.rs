@@ -202,6 +202,14 @@ impl Cx {
                     return;
                 }
             }
+            Pending::Spelled(x, t, lends) => {
+                let Ty::Fn(params, ret) = t else { return };
+                let known = |t: &Ty| self.known(&strip(&self.shallow(t)));
+                if known(&params[0]) && (!lends || known(ret)) {
+                    self.closure_of_path(x, t);
+                    return;
+                }
+            }
             Pending::Parse(target, err) => {
                 if self.known(target) {
                     let t = self.shallow(target);

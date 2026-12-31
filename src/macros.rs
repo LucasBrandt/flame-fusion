@@ -200,7 +200,7 @@ pub fn may_start(kind: &str, t: &Tok, edition: usize) -> bool {
         T::Ident => match kind {
             "stmt" | "vis" => true,
             _ if edition == 2015 && ["async", "await", "dyn"].contains(&p) => true,
-            _ if !RESERVED.contains(&p) && !(p == "try" && edition >= 2018) && !(p == "gen" && edition >= 2024) => true,
+            _ if !RESERVED.contains(&p) && !(p == "try" && edition >= 2018) && !(p == "gen" && edition >= 2024 && t.raw.is_empty()) => true,
             "ty" => segment || ["_", "for", "impl", "fn", "unsafe", "extern", "typeof", "dyn"].contains(&p),
             "path" | "meta" => segment || p == "unsafe" && kind == "meta",
             "range" => segment || ["true", "false", "const"].contains(&p),

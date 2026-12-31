@@ -119,6 +119,9 @@ impl Cx {
             own.params = own.params.iter().map(|p| arced(p)).collect();
             sig = Rc::new(own);
         }
+        if let (false, "to_owned", Some(Ty::Con(n, a))) = (sig.user, sig.name.as_str(), self_ty.as_ref().map(|t| self.raw(t)).filter(is_slice)) {
+            sig = Rc::new(Sig { ret: Ty::Con(n, vec![a[0].clone()]), ..(*sig).clone() }); // a Vec
+        }
         if self.low && sig.user && !matches!(&sig.ret, Ty::Param(_) | Ty::Var(_)) {
             let ret = unnamed_closures(&sig.ret);
             if ret != sig.ret {
@@ -512,10 +515,20 @@ impl Cx {
             Ty::Fn(ps, _) => ps.clone(),
             _ => Vec::new(),
         };
+        if let (Some(_), true) = (&p.owner, by_name(p, "IntoIterator", "into_iter") && !self.own_trait(&p.canon[0])) {
+            let on = self.owner_ty(p);
+            if let Some(t) = first.first() {
+                self.unify(t, &on);
+            }
+            let x = self.spelled_out(e, 1, true);
+            let ret = self.fresh();
+            let t = self.closure_of_path(&x, &Ty::Fn(vec![on], Box::new(ret)));
+            return if self.low { con1("fnitem", t) } else { t };
+        }
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
         let lends = lends_as(p) && !self.own_trait(&p.canon[0]) && (p.owner.is_none() || !self.sigs[i.callee.sig].user);
-        let as_call = lends || !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "into_iter" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
+        let as_call = lends || !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "into_iter" || last == "to_owned" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -525,7 +538,7 @@ impl Cx {
             SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
         }
         if let (true, Ty::Fn(given, _)) = (as_call, &expected) {
-            if kind != SelfKind::Static && (is_con(&ps[0], &p.canon[p.canon.len() - 2]) || by_name(p, "IntoIterator", "into_iter")) && !given.is_empty() {
+            if kind != SelfKind::Static && (is_con(&ps[0], &p.canon[p.canon.len() - 2]) || by_name(p, "IntoIterator", "into_iter") || p.owner.is_none() && by_name(p, "ToOwned", "to_owned")) && !given.is_empty() {
                 ps[0] = given[0].clone(); // `TryInto::try_into`: of whatever type it is given
             }
             if last == "from_iter" {
@@ -535,10 +548,34 @@ impl Cx {
                 self.unify(a, b);
             }
         }
+        let iterates = by_name(p, "IntoIterator", "into_iter") || p.canon.len() == 2 && p.canon[0] == "Iterator" && !self.own_trait("Iterator");
+        if (as_call || iterates) && p.owner.is_none() && kind != SelfKind::Static {
+            let on = strip(&self.shallow(&ps[0]));
+            let given = matches!(&expected, Ty::Fn(given, _) if !given.is_empty());
+            let nobodys = !given && iterates || p.canon.len() == 2 && is_con(&on, &p.canon[0]) && (lends || !crate::parser::std_trait_of(&last).is_empty());
+            if nobodys {
+                let on = self.fresh();
+                ps[0] = match kind {
+                    SelfKind::Shared => ref_to(on),
+                    SelfKind::Mut => mut_to(on),
+                    _ => on,
+                };
+            }
+            let gives = match &expected {
+                Ty::Fn(_, r) => (**r).clone(),
+                _ => self.fresh(),
+            };
+            let open = lends && p.owner_gens.is_empty() && !self.known(&strip(&self.shallow(&gives)));
+            if nobodys || open || matches!(on, Ty::Var(_)) && !self.known(&on) {
+                let x = self.spelled_out(e, ps.len(), true);
+                let t = Ty::Fn(ps, Box::new(gives));
+                self.pending.push(Pending::Spelled(x, t.clone(), lends));
+                return if self.low { con1("fnitem", t) } else { t };
+            }
+        }
         if as_call && (kind == SelfKind::Static || self.known(&strip(&self.shallow(&ps[0])))) {
             // `.map(str::parse)` is `.map(|s| str::parse(s))`.
             let x = self.spelled_out(e, ps.len(), kind != SelfKind::Static);
-            let ExprKind::Closure(params, body, _) = &x.kind else { return unit() };
             let ret = self.fresh();
             if let (true, Ty::Fn(_, r)) = (lends, &expected) {
                 self.unify(&ret, r);
@@ -546,8 +583,7 @@ impl Cx {
             if let Some(to) = if lends { self.lent_to(p) } else { None } {
                 self.unify(&ret, &to);
             }
-            let t = self.closure(params, body, &Ty::Fn(ps, Box::new(ret)));
-            self.types[x.id] = t.clone();
+            let t = self.closure_of_path(&x, &Ty::Fn(ps, Box::new(ret)));
             return if self.low { con1("fnitem", t) } else { t };
         }
         if ps.len() == 1 && self.sigs[i.callee.sig].name == "into" && !self.sigs[i.callee.sig].user {
@@ -580,6 +616,14 @@ impl Cx {
         Ty::Con("fnitem".to_string(), item)
     }
 
+    pub(super) fn closure_of_path(&mut self, x: &Rc<Expr>, want: &Ty) -> Ty {
+        let ExprKind::Closure(params, body, _) = &x.kind else { return unit() };
+        let want = self.resolved(want);
+        let t = self.closure(params, body, &want);
+        self.types[x.id] = t.clone();
+        t
+    }
+
     // The function `e` as a closure that calls it.
     pub(super) fn spelled_out(&mut self, e: &Expr, count: usize, method: bool) -> Rc<Expr> {
         if let Some(x) = self.spelled.get(&e.id) {
@@ -601,7 +645,15 @@ impl Cx {
             params.push(ParamDef { pat: Pat { id, line: e.line, kind: PatKind::Bind(name, false, RefKind::Move, None) }, ty: None });
         }
         let body = match &e.kind {
-            ExprKind::Path(p) if method => mk(ExprKind::Method(Box::new(args.remove(0)), p.canon[p.canon.len() - 1].clone(), p.gens.clone(), args)),
+            ExprKind::Path(p) if method => {
+                let name = &p.canon[p.canon.len() - 1];
+                let call = mk(ExprKind::Method(Box::new(args.remove(0)), name.clone(), p.gens.clone(), args));
+                let of = crate::parser::std_trait_of(name);
+                if !of.is_empty() && p.canon[p.canon.len() - 2] == of {
+                    self.of_std.insert(call.id, of);
+                }
+                call
+            }
             _ => {
                 let f = mk(e.kind.clone());
                 mk(ExprKind::Call(Box::new(f), args))
@@ -848,8 +900,8 @@ impl Cx {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() > 1 {
             let ty = self.owner_ty(p);
-            if self.is_only_bounds(&ty) {
-                self.hides.replace(con_name(&strip(&self.shallow(&ty)))); // `T::from(1)` is not what the type has itself
+            if self.is_only_bounds(&ty) || p.owner.is_some() && p.canon[p.canon.len() - 2] != "<>" {
+                self.hides.replace(con_name(&strip(&self.shallow(&ty)))); // `T::from(1)` and `<A as Clone>::clone(&a)` are not what the type has itself
             }
             if let (true, Some(w)) = (last == "default" && args.is_empty(), self.wanted.clone()) {
                 // `take(Box::default())`: which Box is asked for tells the impls apart.
@@ -1646,6 +1698,7 @@ impl Cx {
     fn lent_as(&mut self, e: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
         let to = self.lent_to(p);
         self.want = to.clone().or(want);
+        self.of_std.insert(e.id, crate::parser::std_trait_of(&p.canon[1]));
         let t = self.method(e, &args[0], &p.canon[1], &Vec::new(), &Vec::new());
         self.want = None;
         if let Some(to) = to {

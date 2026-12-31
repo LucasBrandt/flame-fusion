@@ -125,6 +125,7 @@ enum Pending {
     Total(Ty, Ty, &'static str), // what a sum or product comes to, of these items
     Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs
     Try(Ty, Ty, Ty, usize), // `x?`: the type of x, what is left of it, what is returned, and the line
+    Spelled(Rc<Expr>, Ty, bool), // `let f = IntoIterator::into_iter;`: the path as a closure, once it is known what is called with it, and what comes out if that matters
     Reveal(Callee, String, Ty), // `-> impl Trait`: which type parameter stands for it, and what the caller has for it
 }
 
@@ -194,6 +195,7 @@ pub struct Cx {
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     pub macro_since: HashMap<usize, usize>,
     of_std: HashMap<usize, &'static str>,
+    called_on: HashMap<usize, Ty>,
     trait_blocks: HashMap<usize, usize>,
     hides: RefCell<String>, // the type whose own methods the receiver at hand does not have: all that is known of it is `T: Clone`
     only_of: Cell<&'static str>, // the trait that the method being looked at has to be of, if the program says so
@@ -1076,6 +1078,15 @@ impl Cx {
         }
         if !self.pending.is_empty() {
             self.solve_pending();
+            for p in std::mem::take(&mut self.pending) {
+                match p {
+                    Pending::Spelled(x, t, true) => self.solve(Pending::Spelled(x, t, false)),
+                    p => self.pending.push(p),
+                }
+            }
+            if let Some(Pending::Spelled(x, _, _)) = self.pending.iter().find(|p| matches!(p, Pending::Spelled(_, _, _))) {
+                die(x.line, "cannot infer what this function is called with; add an annotation");
+            }
         }
         self.assume_iters();
         if !self.objects.is_empty() {

@@ -1,0 +1,49 @@
+A(1) A(1) "own to_owned"
+A(1) A(1) "own clone"
+"shown" "shown" "own to_string"
+true true "own eq"
+false false "own ne"
+Equal Equal "own cmp"
+A(1) A(1) "own max"
+Some(Equal) Some(Equal) "own partial_cmp"
+false false "own lt"
+A(0) "own default"
+A(4) "own from"
+9 9 "own into"
+Ok(A(3)) "own from_str"
+[1, 2, 3] [1, 2, 3] "own as_ref"
+1 1 "own deref"
+2 2 "own into_iter"
+A(1) A(1) "own borrow"
+A(3) "own from_iter"
+A(2) A(2) "own add"
+() () "own extend" A(3)
+Ok(9) "own try_into"
+() "own hash"
+[A(1)]
+[A(1)]
+["own clone"]
+[A(1)]
+[A(1)]
+["own to_owned"]
+["shown"]
+["shown"]
+["own to_string"]
+[2]
+[2]
+["own into_iter"]
+[A(1)]
+["own from"]
+[9]
+["own into"]
+[1]
+[1]
+["own deref"]
+[Ok(A(3))]
+["own from_str"]
+A(1)
+"own default"
+A(0)
+Ok(9)
+Ok(9)
+Ok(9)

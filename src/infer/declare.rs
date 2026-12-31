@@ -40,6 +40,7 @@ impl Cx {
             self.fmt_scopes = p.fmt_scopes.clone();
             self.macro_since = p.macro_since.clone();
             self.of_std = p.of_std.clone();
+            self.called_on = p.called_on.clone();
             self.trait_blocks = p.trait_blocks.clone();
             self.homes = p.homes.clone();
             if self.fine {

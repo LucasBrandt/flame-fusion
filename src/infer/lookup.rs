@@ -2074,6 +2074,12 @@ impl Cx {
                 t = self.shallow(&next);
                 chain.push(t.clone());
             }
+            // The `to_owned` of a `Box<str>` gives a `Box<str>`.
+            let of = chain.len() - 1;
+            let whole = if name == "to_owned" { self.raw(if of == 0 { ty } else { unborrowed(&place) }) } else { unit() };
+            if of < 2 && is_mark(&whole, "Box") {
+                return Some(self.found(self.under("Any", name)[0], whole, chain, false));
+            }
             let ids = self.lookup(&t, name);
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
             return Some(self.found(sig, t, chain, false));

@@ -117,7 +117,17 @@ impl Cx {
         if around.is_some() && matches!(&recv.kind, ExprKind::Method(_, _, _, _)) {
             self.want = around.clone();
         }
-        let rt = if self.done.remove(&recv.id) { self.types[recv.id].clone() } else { self.infer(recv) };
+        let given = if name == "into_iter" { self.called_on.get(&e.id).cloned() } else { None };
+        let rt = match given {
+            Some(t) => {
+                let low = self.lower(&t);
+                let t = self.holes(&low);
+                self.check(recv, &t);
+                t
+            }
+            None if self.done.remove(&recv.id) => self.types[recv.id].clone(),
+            None => self.infer(recv),
+        };
         self.only_of.set(self.of_std.get(&e.id).copied().unwrap_or(""));
         if let Some(of) = &around {
             self.unify(&rt, of);

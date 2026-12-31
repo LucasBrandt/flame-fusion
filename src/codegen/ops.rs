@@ -650,7 +650,7 @@ impl Gen {
         if name == "String" && con_name(from) == "Vec" {
             return format!("Rust.from_utf8({}, owned: true)", s);
         }
-        if is_int(&name) || name == "char" {
+        if (is_int(&name) || name == "char") && !self.cx.is_user(&con_name(from)) {
             return format!("Rust.try_int({}, :{})", s, name);
         }
         let from = &self.cx.full(from);
