@@ -1039,9 +1039,9 @@ impl Gen {
                 if let Some(what) = unclear(&t, true).or(unknown(&t, &self.cx.homes)) {
                     if ["a closure", "a function"].contains(&what.as_str()) {
                         // Generic code has this for every type, and may never ask.
-                        return format!("Rust.unknowable(\"Verneuil does not know what rustc calls {}\")", what);
+                        return format!("Rust.unknowable(\"Flame Fusion does not know what rustc calls {}\")", what);
                     }
-                    die(line, &format!("Verneuil does not know what rustc calls {}", what));
+                    die(line, &format!("Flame Fusion does not know what rustc calls {}", what));
                 }
                 return format!("{:?}", full_name(&t, &self.cx.homes));
             }
@@ -1248,11 +1248,11 @@ impl Gen {
     pub(super) fn layout(&mut self, t: &Ty, line: usize) -> (usize, usize) {
         let layout = self.cx.layout_of(t);
         if let (Some(what), false) = (self.cx.made_up(t), self.in_crate) {
-            die(line, &format!("the size of {} depends on internals of rustc that Verneuil does not model", what));
+            die(line, &format!("the size of {} depends on internals of rustc that Flame Fusion does not model", what));
         }
         match layout {
             Ok(l) => (l.size, l.align),
-            Err(what) => die(line, &format!("the size of `{}` depends on internals of rustc that Verneuil does not model", what)),
+            Err(what) => die(line, &format!("the size of `{}` depends on internals of rustc that Flame Fusion does not model", what)),
         }
     }
 

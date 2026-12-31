@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The Verneuil runtime: enough of Rust's standard library, wearing Ruby's clothes.
+# The Flame Fusion runtime: enough of Rust's standard library, wearing Ruby's clothes.
 require "set"
 require "monitor"
 require "rbconfig"
@@ -93,7 +93,7 @@ module Rust
       ::Array.prepend(Flat)
       (::Array.instance_methods(false) - instance_methods(false)).each do |name|
         next unless ::Array.instance_method(name).source_location.then { |file, _| file.nil? || file.start_with?("<internal:") }
-        define_method(name) { |*| ::Kernel.raise(::NotImplementedError, "Verneuil cannot do this (#{name}) with a list of #{@size} units") }
+        define_method(name) { |*| ::Kernel.raise(::NotImplementedError, "Flame Fusion cannot do this (#{name}) with a list of #{@size} units") }
       end
     end
 
@@ -514,7 +514,7 @@ module Rust
     tuple_fields :_0
     def deep_dup = self
     def ==(other) = other.is_a?(PhantomData)
-    def fmt_debug(f) = f.write_str("PhantomData<#{@_0 || raise(Unsupported, "Verneuil does not know what rustc calls the type in this PhantomData")}>")
+    def fmt_debug(f) = f.write_str("PhantomData<#{@_0 || raise(Unsupported, "Flame Fusion does not know what rustc calls the type in this PhantomData")}>")
   end
 
   class ControlFlow < Enum
@@ -1293,7 +1293,7 @@ module Rust
   # `doubt` says what in it could be one of several types; then only a different name is an answer.
   TypeId = ::Struct.new(:name, :doubt) do
     include Comparable
-    def sure = doubt ? raise(Unsupported, "Verneuil does not know a TypeId for #{doubt}") : self
+    def sure = doubt ? raise(Unsupported, "Flame Fusion does not know a TypeId for #{doubt}") : self
     def ==(other)
       return name == other.name unless doubt || other.doubt
       # What is not known is in braces, if it is about a function: `fn(&u8) {?}` may be the same as `fn(&u8) {~0'0:0}`.
@@ -1953,7 +1953,7 @@ module Rust
 
     # Cloning an iterator clones its position, not what it borrows.
     def deep_dup
-      raise Panic, "Verneuil cannot clone this iterator" if @pull
+      raise Panic, "Flame Fusion cannot clone this iterator" if @pull
       dup.tap { |it| it.fork }
     end
 
@@ -4935,7 +4935,7 @@ module Rust
     def radix(x, base, prefix) = number("", @opts[:alt] ? prefix : "", x.to_s(base))
 
     def hex(x)
-      x &= (1 << (@opts[:bits] || raise("Verneuil cannot tell how wide the negative number in this {:x?} is"))) - 1 if x < 0
+      x &= (1 << (@opts[:bits] || raise("Flame Fusion cannot tell how wide the negative number in this {:x?} is"))) - 1 if x < 0
       number("", @opts[:alt] ? "0x" : "", @opts[:hex] == "X" ? x.to_s(16).upcase : x.to_s(16))
     end
 
@@ -6417,10 +6417,10 @@ module Rust
       exit(101)
     rescue FrozenError => e
       # What was made from the bytes of something else, and has no way to change them.
-      raise NotImplementedError, "this would have to change something through a pointer of another type, which Verneuil cannot do here: #{e.message[/\A[^:]*/]}"
+      raise NotImplementedError, "this would have to change something through a pointer of another type, which Flame Fusion cannot do here: #{e.message[/\A[^:]*/]}"
     end
 
-    # A thread came upon a bug of Verneuil's, or something it cannot do. That must not look like a panic of the
+    # A thread came upon a bug of Flame Fusion's, or something it cannot do. That must not look like a panic of the
     # program's, nor go unnoticed because nobody joins the thread.
     def broken(e)
       $stdout.flush
@@ -6435,7 +6435,7 @@ module Rust
       exit(1)
     end
 
-    # Ruby's own errors are bugs of Verneuil's; a destructor's complaint must not hide them.
+    # Ruby's own errors are bugs of Flame Fusion's; a destructor's complaint must not hide them.
     def panicking? = PANICS.any? { |c| c === $! } || $!.is_a?(NameError) || $!.is_a?(TypeError) || $!.is_a?(ArgumentError)
 
     def panic_message(e)
@@ -7676,7 +7676,7 @@ module Rust
       when Set, BTreeSet, HashTableSet, BinaryHeap then items.each { |x| to.is_a?(BinaryHeap) ? to.push(x) : to.insert(x) }
       when ::String then items.each { |x| to << x.to_s }
       when nil then items.each { nil }
-      else raise Panic, "Verneuil cannot extend this"
+      else raise Panic, "Flame Fusion cannot extend this"
       end
       nil
     end
@@ -7996,7 +7996,7 @@ module Rust
     end
 
     def read_spec(text, args)
-      m = SPEC.match(text) or raise("Verneuil does not know the format spec {:#{text}}")
+      m = SPEC.match(text) or raise("Flame Fusion does not know the format spec {:#{text}}")
       fill, align, plus, minus, alt, zero, width, prec, type = m.captures
       raise Panic, "Formatting argument out of range" if args.first(2).any? { |n| n.is_a?(::Integer) && n > 65535 }
       { fill: fill, align: align, plus: plus, minus: minus, alt: alt, pretty: alt, zero: zero,

@@ -50,7 +50,7 @@ def shake(what, programs)
       base = "#{dir}/#{File.basename(f, ".rs")}"
       File.write("#{base}.rs", text)
       Slots.hold do
-        log, status = Limit.both("target/debug/verneuil", "#{base}.rs", "-o", "#{base}.rb")
+        log, status = Limit.both("target/debug/fuse", "#{base}.rs", "-o", "#{base}.rb")
         next [f, base, "does not compile: #{log.lines.first}"] unless status.success?
         out, err, = Limit.run(RbConfig.ruby, "#{base}.rb")
         [f, base, "differs. #{err.lines.first}"] if out != File.read(f.sub(/rs$/, "out"))

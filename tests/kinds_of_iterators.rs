@@ -1,4 +1,4 @@
-// A trait for several of std's iterators, which are all one type to Verneuil.
+// A trait for several of std's iterators, which are all one type to Flame Fusion.
 trait Nm { fn nm(&self) -> &'static str; }
 impl<I: Iterator> Nm for std::iter::Peekable<I> { fn nm(&self) -> &'static str { "peekable" } }
 impl<'a, T> Nm for std::slice::Iter<'a, T> { fn nm(&self) -> &'static str { "slice" } }

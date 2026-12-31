@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Compiles every tests/*.rs with bin/verneuil and compares stdout, stderr and the exit code with what
+# Compiles every tests/*.rs with bin/fuse and compares stdout, stderr and the exit code with what
 # rustc's binary did (`dev/expect` writes that down: name.out, and name.err if there was any). Also rebuilds the compiler with itself. Needs no Rust.
 #
 #   tests/run               everything
@@ -10,14 +10,14 @@
 # what `cargo test` says about each test, and `fail.out` the first error of every binary, which must not
 # compile. All of them are local; nothing here uses the network.
 #
-# A program in tests/refused is one that rustc takes and Verneuil does not. Its first line has part of what it says to that,
+# A program in tests/refused is one that rustc takes and Flame Fusion does not. Its first line has part of what it says to that,
 # `// refused: there is no assembler`, be it while compiling or, with an exit code, when the program gets there.
 #
 # Nothing here runs for longer than tests/limit.rb allows; what does has failed.
 #
 # The compiler is loaded once and forks for each program (tests/hosted.rb), except for a few that start it as anybody would.
 #
-# VERNEUIL=target/debug/verneuil tests/run uses a native build, which is quicker while developing.
+# FLAME_FUSION=target/debug/fuse tests/run uses a native build, which is quicker while developing.
 require "tmpdir"
 require_relative "limit"
 require_relative "slots"
@@ -28,10 +28,10 @@ require_relative "package"
 
 root = File.expand_path("..", __dir__)
 ruby = RbConfig.ruby
-native = ENV["VERNEUIL"]
+native = ENV["FLAME_FUSION"]
 full_too = !!ARGV.delete("--full-too")
 ENV.delete("RUST_BACKTRACE")
-compiler = native ? [File.expand_path(native)] : [ruby, File.join(root, "bin/verneuil")]
+compiler = native ? [File.expand_path(native)] : [ruby, File.join(root, "bin/fuse")]
 
 ORDINARY = %w[hello json macros panics lowlevel]
 hosted = Hosted.new(compiler.last) unless native
@@ -59,11 +59,11 @@ Dir.mktmpdir do |tmp|
   sources = Dir[File.join(root, "tests/{,refused/}*.rs")].sort
   sources.select! { |f| ARGV.include?(File.basename(f, ".rs")) } unless ARGV.empty?
   jobs = []
-  # The longest first. (With VERNEUIL_FULL_RUNTIME, it gives back more than that.)
-  if ARGV.empty? && !native && !ENV["VERNEUIL_FULL_RUNTIME"]
+  # The longest first. (With FLAME_FUSION_FULL_RUNTIME, it gives back more than that.)
+  if ARGV.empty? && !native && !ENV["FLAME_FUSION_FULL_RUNTIME"]
     jobs << job do
       out, = Limit.both(*compiler, "src/main.rs", chdir: root, seconds: 600)
-      [["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]]
+      [["self-host: compiling the compiler gives back bin/fuse", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]]
     end
   end
   jobs += sources.map do |src|
@@ -81,7 +81,7 @@ Dir.mktmpdir do |tmp|
       programs = { name => File.join(tmp, "#{name}.rb") }
       programs["#{name} with the full runtime"] = File.join(tmp, "#{name}.full.rb") if full_too
       # Panics say which file they are in the way it was named here.
-      piped = File.read(src).match?(%r{^// piped}) # `verneuil x.rs | ruby -`
+      piped = File.read(src).match?(%r{^// piped}) # `fuse x.rs | ruby -`
       args = ["tests/#{name}.rs", *(["-o", programs[name]] unless piped), *(["--also-full", programs.values[1]] if full_too)]
       out, status = native || piped || ORDINARY.include?(name) ? Limit.both(*compiler, *args, chdir: root) : hosted.both(*args, chdir: root)
       next programs.keys.map { |n| [n, false, out] } unless status.success?
@@ -105,7 +105,7 @@ Dir.mktmpdir do |tmp|
   end
   if ARGV.empty? || ARGV.include?("rebuild")
     jobs << job do
-      env = { "CARGO_BUILD_JOBS" => "1", "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
+      env = { "CARGO_BUILD_JOBS" => "1", "FLAME_FUSION" => native && compiler[0], "FLAME_FUSION_HOME" => File.join(tmp, "home") }
       out, status = Limit.both(ruby, File.join(root, "tests/rebuild.rb"), env:, seconds: 600)
       [["rebuild: what has changed is compiled again, and nothing else", status.success?, out]]
     end
@@ -116,8 +116,8 @@ Dir.mktmpdir do |tmp|
   packages.select! { |f| ARGV.include?(File.basename(File.dirname(f))) } unless ARGV.empty?
   packages.product([false, *(true if full_too)]).each do |want, full|
     jobs << job do
-      env = { "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
-      env["VERNEUIL_FULL_RUNTIME"] = "1" if full
+      env = { "FLAME_FUSION" => native && compiler[0], "FLAME_FUSION_HOME" => File.join(tmp, "home") }
+      env["FLAME_FUSION_FULL_RUNTIME"] = "1" if full
       suffix = " with the full runtime" if full
       ok, detail = package(want, File.join(tmp, "#{File.basename(File.dirname(want))}-#{File.basename(want, ".out")}#{"-full" if full}"), env)
       [["#{package_name(want)}#{suffix}", ok, detail]]

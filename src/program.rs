@@ -1326,7 +1326,7 @@ impl Gen {
 
     // Runs one step of the compiler. With --keep-going, a failure comes back as its message.
     fn attempt<F: FnOnce(&mut Gen) -> String>(&mut self, f: F) -> Result<String, String> {
-        // (With `f` in two places, Verneuil thinks that it may be copied, and compiles itself twice.)
+        // (With `f` in two places, Flame Fusion thinks that it may be copied, and compiles itself twice.)
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
         if done.as_ref().is_err_and(|why| !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) || why.is::<Missing>() || why.is::<Finer>() || why.is::<Unsaid>()) {
             std::panic::resume_unwind(done.unwrap_err());
@@ -1795,7 +1795,7 @@ impl Gen {
                 return;
             }
             if round == 29 {
-                die(0, "the names of the functions here do not settle, which is a bug of Verneuil's");
+                die(0, "the names of the functions here do not settle, which is a bug of Flame Fusion's");
             }
             if self.split.len() > apart {
                 // What only differed until those classes were told apart goes back to one name: two versions

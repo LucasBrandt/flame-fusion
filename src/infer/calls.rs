@@ -1290,7 +1290,7 @@ impl Cx {
         } else {
             format!("\n  (if `{}` is a crate, it has to be in the Cargo.toml of a package: a file on its own has nothing but std)", first)
         };
-        die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet{}", p.segs.join("::"), hint))
+        die(line, &format!("cannot find `{}`, or Flame Fusion has not learned it yet{}", p.segs.join("::"), hint))
     }
 
     // The `&X` that `Clone::clone(&x)` or `<&X>::clone(&x)` is about, if it is a reference. Or if it is a Pin, which has Clones of its own.

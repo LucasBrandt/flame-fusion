@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Runs rustc's own test suite, the programs of tests/ui that are meant to run, through Verneuil.
+# Runs rustc's own test suite, the programs of tests/ui that are meant to run, through Flame Fusion.
 #
 #   dev/ui                   everything; prints a summary and what changed against dev/ui.failing
 #   dev/ui drop/ closures    only tests whose path contains one of these; prints each failure
@@ -13,7 +13,7 @@
 # with rustc's, as in dev/docs. A program that stops because Ruby cannot do something, and says so, is `refuse`. Those that rustc itself calls a bug of its own (`known-bug`) are left out. A test with several revisions counts once for each that differs.
 #
 # With --accepts, what counts is whatever stable rustc takes. A `main` that does something and ends by itself is compared like any
-# other program, however it ends. Libraries, an empty `main` and one that never ends (or crashes) say less, and are counted apart: Verneuil
+# other program, however it ends. Libraries, an empty `main` and one that never ends (or crashes) say less, and are counted apart: Flame Fusion
 # compiles all of their functions that have no type parameters, and what comes out has to load and do nothing. With --quick, as in a landing,
 # nobody tries whether it loads: that is half the time.
 require_relative "../tests/sandbox"
@@ -69,7 +69,7 @@ end
 
 list.map! do |id, unit, codes|
   build = lambda do |who, out|
-    who == :rustc ? unit.rustc(File.dirname(out), out) : unit.verneuil(out)
+    who == :rustc ? unit.rustc(File.dirname(out), out) : unit.flame_fusion(out)
   end
   env = unit["exec-env"].to_h { |v| v.split("=", 2) }
   varies = %w[stdout stderr].flat_map do |name|

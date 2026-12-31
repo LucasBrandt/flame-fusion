@@ -1096,7 +1096,7 @@ impl Gen {
             payload(t).iter().for_each(|x| self.refuse_unseen(x, through, line)); // which it may hand on to
         }
         let Some((own, _)) = self.unseen_ways.get(&con_name(t)).and_then(|list| list.iter().find(|(own, by)| method.map_or(true, |m| m == by && own != by))) else { return };
-        die(line, &format!("Verneuil does not know how to go by the `{}` that `{}` has of its own through `{}`", own, show(t), through))
+        die(line, &format!("Flame Fusion does not know how to go by the `{}` that `{}` has of its own through `{}`", own, show(t), through))
     }
 
     // A Box of one of the program's iterators hands on little of what that does its own way.

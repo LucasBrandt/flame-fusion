@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # Runs the programs of Miri's own test suite that are meant to run (src/tools/miri/tests/pass in rustc's repository, and
-# pass-dep, which is those that use crates) through Verneuil. They are about memory: raw pointers, unions, transmutes, layouts, atomics, the order in which things are dropped.
+# pass-dep, which is those that use crates) through Flame Fusion. They are about memory: raw pointers, unions, transmutes, layouts, atomics, the order in which things are dropped.
 #
 #   dev/miri-tests                everything; prints a summary and what changed against dev/miri-tests.failing
 #   dev/miri-tests union zst      only tests whose path contains one of these; prints each failure
@@ -33,12 +33,12 @@ class Crates
            "futures" => '{ version = "0.3.0", default-features = false, features = ["alloc", "async-await"] }',
            "getrandom_01" => '{ package = "getrandom", version = "0.1" }', "getrandom_02" => '{ package = "getrandom", version = "0.2", features = ["js"] }',
            "getrandom_03" => '{ package = "getrandom", version = "0.3" }' }.freeze
-  ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
+  ENV["FLAME_FUSION_HOME"] ||= File.join(MAIN, "target/programs/cache")
 
-  CARGO = [RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo")].freeze
+  CARGO = [RbConfig.ruby, File.join(ROOT, "bin/fuse-cargo")].freeze
 
   # Where compiled macros and what build scripts said are kept.
-  def self.places = %w[macros build].map { |d| File.join(ENV["VERNEUIL_HOME"], d) }.each { |d| FileUtils.mkdir_p(d) }
+  def self.places = %w[macros build].map { |d| File.join(ENV["FLAME_FUSION_HOME"], d) }.each { |d| FileUtils.mkdir_p(d) }
 
   # Only downloads, and is the only thing to happen outside of the sandbox. Neither cargo is started in the package's directory, whose
   # settings it would read.
@@ -46,7 +46,7 @@ class Crates
     Dir.mktmpdir do |dir|
       manifest = File.join(package(File.join(SOURCE, FOLDER, "deps"), dir, USED.keys), "Cargo.toml")
       [["cargo"], CARGO].each do |cargo|
-        said, status = Open3.capture2e({ "VERNEUIL" => NATIVE }, *cargo, "fetch", *("--manifest-path" if cargo == ["cargo"]), manifest, chdir: ROOT)
+        said, status = Open3.capture2e({ "FLAME_FUSION" => NATIVE }, *cargo, "fetch", *("--manifest-path" if cargo == ["cargo"]), manifest, chdir: ROOT)
         abort "cannot fetch the crates of Miri's tests: #{said}" unless status.success?
       end
     end
@@ -86,7 +86,7 @@ class Crates
     @names.flat_map { |n| ["--extern", "#{n.tr("-", "_")}=#{File.join(@home, found[n.tr("-", "_")])}"] } + places.flat_map { |dir| ["-L", "dependency=#{File.join(@home, dir)}"] }
   end
 
-  # The part of the plan that is before the program itself, as bin/verneuil-cargo of this checkout makes it, and what the program calls
+  # The part of the plan that is before the program itself, as bin/fuse-cargo of this checkout makes it, and what the program calls
   # each of these crates.
   def self.plans = @plans ||= {}
 
@@ -94,7 +94,7 @@ class Crates
     return [] if @names.empty?
     Crates.plans[@names] ||= begin
       dir = Crates.package(@home, File.join(ROOT, "target/miri-tests/crates", @names.join("-")), @names)
-      text, err, status = Open3.capture3({ "VERNEUIL" => NATIVE }, *CARGO, "plan", "--build-code", "--offline", dir)
+      text, err, status = Open3.capture3({ "FLAME_FUSION" => NATIVE }, *CARGO, "plan", "--build-code", "--offline", dir)
       abort "no plan for #{@names.join(", ")}: #{err}" unless status.success?
       lines = text.lines(chomp: true)
       first, last = %i[index rindex].map { |m| lines.public_send(m) { |l| l.start_with?("crate ") } }
@@ -185,7 +185,7 @@ end
 
 list.map! do |id, unit|
   unit.crates, unit.names = Crates.new(STABLE, unit.src).plan
-  build = ->(who, out) { who == :rustc ? unit.rustc(File.dirname(out), out) : unit.verneuil(out) }
+  build = ->(who, out) { who == :rustc ? unit.rustc(File.dirname(out), out) : unit.flame_fusion(out) }
   utils = unit.src.include?("utils/mod.rs") ? File.read(File.join(STABLE, "utils/mod.rs")) : ""
   key = Digest::SHA256.hexdigest([FORMAT, VERSION, unit.everything, utils].inspect)[0, 24]
   Example.new(id:, src: unit.src, key:, codes: [0], env: {}, args: [], varies: [], build:)

@@ -4,13 +4,13 @@
 #   dev/reach                   every piece of runtime/*.rb: where it starts and ends, and all it mentions; and
 #                               that the constants it mentions exist
 #   dev/reach tests/json.rs ..  these programs: nothing they still contain asks for something that is gone
-# VERNEUIL is the compiler; target/debug/verneuil unless it says otherwise.
+# FLAME_FUSION is the compiler; target/debug/fuse unless it says otherwise.
 require "prism"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
 
 Dir.chdir(File.expand_path("..", __dir__))
-VERNEUIL = ENV["VERNEUIL"]&.split || ["target/debug/verneuil"]
+FLAME_FUSION = ENV["FLAME_FUSION"]&.split || ["target/debug/fuse"]
 Piece = Struct.new(:path, :name, :kind, :from, :to, :says)
 SENDS = %i[send public_send __send__ method instance_method public_method public_instance_method define_method respond_to? method_defined?].freeze
 TESTS = %i[is_a? kind_of? instance_of?].freeze
@@ -109,8 +109,8 @@ def bad(where, what) = BAD << "#{where}: #{what}"
 
 # Asks the compiler, which takes a while: only for checking the runtime itself.
 def read_audit
-  out, status = Limit.run(*VERNEUIL, "--audit-runtime").values_at(0, 2)
-  abort "no answer from #{VERNEUIL.join(" ")}" unless status.success?
+  out, status = Limit.run(*FLAME_FUSION, "--audit-runtime").values_at(0, 2)
+  abort "no answer from #{FLAME_FUSION.join(" ")}" unless status.success?
   *lines, hooks, core = out.lines(chomp: true)
   $hooks = hooks.split
   $core = core.split
@@ -189,7 +189,7 @@ end
 
 def check_program(file)
   flags = File.read(file, 200)[/edition: (\d+)/, 1]&.then { |e| ["--edition", e] } || []
-  trimmed, full = [[], ["--full-runtime"]].map { |more| Limit.run(*VERNEUIL, *flags, *more, file) }.map { |out, err, _| err.start_with?("stopped after") ? (return bad(file, err.lines.first.chomp)) : out }
+  trimmed, full = [[], ["--full-runtime"]].map { |more| Limit.run(*FLAME_FUSION, *flags, *more, file) }.map { |out, err, _| err.start_with?("stopped after") ? (return bad(file, err.lines.first.chomp)) : out }
   return if full.empty?
   trimmed = trimmed.split(/^__END__\n/, 2).last # a large program starts with a few lines of its own (src/main.rs)
   tree = Prism.parse(trimmed)

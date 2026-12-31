@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Runs the standard library's own documentation examples through Verneuil.
+# Runs the standard library's own documentation examples through Flame Fusion.
 #
 #   dev/docs                 everything; prints a summary and what changed against dev/docs.failing
 #   dev/docs option.rs vec   only examples whose path contains one of these; prints each failure

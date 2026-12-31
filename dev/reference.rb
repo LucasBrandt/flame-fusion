@@ -1,4 +1,4 @@
-# What dev/docs, dev/books, dev/ui and dev/miri-tests share: programs that are compiled by both rustc and Verneuil, and run.
+# What dev/docs, dev/books, dev/ui and dev/miri-tests share: programs that are compiled by both rustc and Flame Fusion, and run.
 # rustc's answers are cached, for every checkout, in the main repository's target/.
 require "digest"
 require "etc"
@@ -12,7 +12,7 @@ require_relative "../tests/slots"
 
 ROOT = File.expand_path("..", __dir__)
 MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
-NATIVE = ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil")
+NATIVE = ENV["FLAME_FUSION"] || File.join(ROOT, "target/debug/fuse")
 ENV.delete("RUST_BACKTRACE")
 
 # An example from documentation as the program that rustdoc makes of it.
@@ -31,7 +31,7 @@ end
 
 # One program. `key` names rustc's answer in the cache, `codes` are the exit codes that count as well
 # behaved. `varies` is what no two compilers agree on, by the test's own word: [["stdout" or "stderr", regex, what to
-# read instead], ..]. `build` compiles: build.call(:rustc or :verneuil, path to write to) => what went wrong, or nil.
+# read instead], ..]. `build` compiles: build.call(:rustc or :flame_fusion, path to write to) => what went wrong, or nil.
 # `check`, if there is one, is the same for rustc without making a program: then an example that rustc takes counts even if the
 # program does not end by itself, or cannot be linked. An `idle` one is known to do nothing, and only checked. Both are counted apart.
 Example = Struct.new(:id, :src, :key, :codes, :env, :args, :varies, :build, :check, :idle, keyword_init: true)
@@ -267,7 +267,7 @@ class Comparison
 
   def verdict(x, want)
     rb = File.join(@work, "#{x.id.tr("/:", "__").sub("_src", "")}.rb")
-    if (err = x.build.call(:verneuil, rb))
+    if (err = x.build.call(:flame_fusion, rb))
       return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip]
     end
     return ["ok", ""] if x.idle && @load && !@load.key?(x.id)

@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # What build scripts find as $RUSTC. They ask it for its version, which is the one whose standard
-# library Verneuil follows, and some try to compile a snippet to see whether a feature is there.
+# library Flame Fusion follows, and some try to compile a snippet to see whether a feature is there.
 # The answer to those is no: mostly the features they look for that way are not on stable. But there is
 # a std, which autocfg asks for with `extern crate std as probe;`, and there are the types that Rust has by itself.
 NAME = "rustc" unless defined?(NAME) # or rustdoc
@@ -37,7 +37,7 @@ def plain?(code)
   code.gsub(/#!\[[^\]]*\]/, "").strip.match?(/\A(?:extern crate (?:std|core|alloc|proc_macro) as probe;|pub type Probe = (?:#{TYPES.join("|")});)?\z/)
 end
 
-load File.join(__dir__, "verneuil-cargo")
+load File.join(__dir__, "fuse-cargo")
 
 if ARGV.include?("-vV") || (ARGV & %w[-V --version]).any? && (ARGV & %w[-v --verbose]).any?
   puts "#{NAME} #{VERSION} (#{DATE})", "binary: #{NAME}", "commit-hash: unknown", "commit-date: #{DATE}", "host: #{Cfg.triple}", "release: #{VERSION}", "LLVM version: 0.0"
@@ -52,6 +52,6 @@ elsif ARGV.each_cons(2).include?(%w[--print target-features]) || ARGV.include?("
 elsif ARGV.last == "-" && plain?($stdin.read)
   nil # there it is
 else
-  warn "error: this is Verneuil's stand-in for #{NAME}, which only knows its own version"
+  warn "error: this is Flame Fusion's stand-in for #{NAME}, which only knows its own version"
   exit 1
 end

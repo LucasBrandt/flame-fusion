@@ -621,7 +621,7 @@ impl Gen {
         let parts = recv.map(|t| payload(t)).unwrap_or_default();
         let given: Vec<Ty> = args.iter().map(|a| self.own_ty(a)).filter(|t| matches!(t, Ty::Con(_, _))).collect();
         if parts.iter().chain(given.iter()).any(|t| self.needs_drop(t)) {
-            die(line, &format!("Verneuil has not been taught what `{}` drops, and these values would notice", sig.name));
+            die(line, &format!("Flame Fusion has not been taught what `{}` drops, and these values would notice", sig.name));
         }
     }
 

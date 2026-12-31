@@ -16,7 +16,7 @@ require "tmpdir"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
 Dir.chdir(File.expand_path("..", __dir__))
-compiler = ARGV[0] || "bin/verneuil"
+compiler = ARGV[0] || "bin/fuse"
 
 # The source at that commit, kept in the main repository's target/ for every checkout. nil if git does not have it.
 FIXED = "68e71f8"
@@ -47,9 +47,10 @@ SLOWER = { cpu: 2.6, seconds: 4 }
 # the one of FIXED, too, which then runs at the same moment for comparison. It is an excuse only for whoever is not
 # much slower per instruction than that, which is less than the limit allows on a quiet machine.
 EXCUSED = 1.3
-CONTROL = File.join(Dir.tmpdir, "verneuil-#{FIXED}-#{Process.pid}")
+CONTROL = File.join(Dir.tmpdir, "flame-fusion-#{FIXED}-#{Process.pid}")
 def control
   return CONTROL if File.exist?(CONTROL)
+  # (What the compiler was called then.)
   text, status = Open3.capture2("git", "show", "#{FIXED}:bin/verneuil", err: File::NULL, binmode: true)
   return unless status.success?
   at_exit { FileUtils.rm_f(CONTROL) }

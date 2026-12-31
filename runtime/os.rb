@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The part of the Verneuil runtime that talks to the operating system. It is only included in
+# The part of the Flame Fusion runtime that talks to the operating system. It is only included in
 # programs that need it. The rest of std::fs, std::io and friends is Rust: see src/std/.
 module Rust
   # Both Path and PathBuf.
@@ -115,7 +115,7 @@ module Rust
     # ---- the environment ----
 
     def native(s) = (+s.dup).force_encoding("UTF-8")
-    ARG0 = ENV.delete("VERNEUIL_ARG0") # see `command`
+    ARG0 = ENV.delete("FLAME_FUSION_ARG0") # see `command`
     def args = [ARG0 || $PROGRAM_NAME, *ARGV].map { |s| native(s) }
     def getenv(key) = key.empty? || key.b.match?(/[=\0]/n) ? None : ((v = ENV[key]) ? Some[native(v)] : None)
     def environ = ENV.reject { |k, v| Rust.singleton_class::STACK[k] == v }.map { |k, v| Tuple[native(k), native(v)] }
@@ -303,7 +303,7 @@ module Rust
       argv = [in_path(argv[0], env.fetch("PATH") { clear ? nil : ENV["PATH"] }, dir.some? ? dir.unwrap.s : "."), *argv[1..]] if (clear || env.key?("PATH")) && !argv[0].include?("/")
       opts = { unsetenv_others: clear, close_others: true }
       opts[:chdir] = dir.unwrap.s if dir.some?
-      env["VERNEUIL_ARG0"] = argv[1] if (again = itself?(argv[0].include?("/") ? File.expand_path(argv[0], opts[:chdir] || ".") : argv[0])) && argv[1] != argv[0]
+      env["FLAME_FUSION_ARG0"] = argv[1] if (again = itself?(argv[0].include?("/") ? File.expand_path(argv[0], opts[:chdir] || ".") : argv[0])) && argv[1] != argv[0]
       return [env, [RbConfig.ruby, RbConfig.ruby], *("--disable-gems" unless defined?(Gem)), argv[0], *argv[2..], opts] if again
       [env, [argv[0], argv[1]], *argv[2..], opts]
     end

@@ -766,7 +766,7 @@ impl Parser {
             }
             if left == stuck {
                 let (name, line) = self.unresolved[0].clone();
-                let excuse = if name.starts_with("derive") { "" } else { ", or Verneuil has not learned it yet" };
+                let excuse = if name.starts_with("derive") { "" } else { ", or Flame Fusion has not learned it yet" };
                 die(line, &format!("cannot find {} in this scope{}", name, excuse));
             }
             stuck = left;

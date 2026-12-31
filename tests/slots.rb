@@ -68,19 +68,19 @@ module Slots
 
   def self.paths
     all = Array.new(COUNT) { |i| path(i) }
-    lent = ENV["VERNEUIL_LANDING"]
+    lent = ENV["FLAME_FUSION_LANDING"]
     # (Once a landing has failed, its directory is gone, and what still runs of it is like anybody else.)
     return all.shuffle unless lent && File.exist?(lent)
     Dir[File.join(lent, "*")].shuffle + all.first(SHARED).shuffle
   end
 
-  def self.path(i) = File.join(Dir.tmpdir, "verneuil-slot-#{i}")
+  def self.path(i) = File.join(Dir.tmpdir, "flame-fusion-slot-#{i}")
   def self.clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
   # Takes slots for the checks of a landing, until the block, or `over`, which it gets, says that it is over.
   # A slot that is taken has its file in the directory; whoever locks that file has it.
   def self.landing
-    dir = ENV["VERNEUIL_LANDING"] = Dir.mktmpdir("verneuil-landing")
+    dir = ENV["FLAME_FUSION_LANDING"] = Dir.mktmpdir("flame-fusion-landing")
     over = Queue.new
     # Waiting in line for the lock, instead of looking now and then, gets it before anybody who only looks.
     (SHARED...COUNT).each do |i|

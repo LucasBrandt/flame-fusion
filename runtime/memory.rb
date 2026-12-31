@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Memory, for programs that look at it: raw pointers, layouts, unions, allocation. Values stay
-# ordinary Ruby objects. What Verneuil adds is, for each type a pointer can point at, a
+# ordinary Ruby objects. What Flame Fusion adds is, for each type a pointer can point at, a
 # description of its layout (Rust::T), and for each thing pointed at, a Mem: something with an
 # address, holding typed values at byte offsets. Reading through the type that was written gives
 # the very same object; reading through another one goes by way of the bytes.
@@ -38,7 +38,7 @@ module Rust
     def fix(v) = in_place? ? v.freeze : v # (not what it only points at)
     def nested? = false # Is it numbers only, and some of them in arrays or structs of their own?
     def handle? = false
-    def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
+    def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Flame Fusion does not model")
     def parts(_value) = []
     def tag_of(_value) = [] # the bytes that say which variant this is, and are no part: where, and what
     # What was in a place without a size: a closure that holds nothing may be asked for there again.
@@ -1751,7 +1751,7 @@ module Rust
     def self.zeroed(layout) = uninit(layout).tap { |u| layout.size.times { |i| u.memory.slots[i] = [T::U8, Cell.new(0)] } }
     def write(type, x) = at(type).tap { |p| p.v = x }
     def fill_in(type, x) = write(type, x).v
-    def fmt_debug(f) = f.write_str(@layout.name == "MaybeUninit<?>" ? raise(Unsupported, "Verneuil does not know what rustc calls the type in this MaybeUninit") : @layout.name)
+    def fmt_debug(f) = f.write_str(@layout.name == "MaybeUninit<?>" ? raise(Unsupported, "Flame Fusion does not know what rustc calls the type in this MaybeUninit") : @layout.name)
   end
 
   # In a variable that something was moved out of: where that was, if anybody can tell.
@@ -2238,7 +2238,7 @@ module Rust
 
     def is_null = @mem.nil? && @at == 0
     def lost? = @mem && @mem.home == :lost
-    def place = lost? ? raise(Unsupported, "Verneuil lost track of where this reference points") : @mem.outermost(@at)
+    def place = lost? ? raise(Unsupported, "Flame Fusion lost track of where this reference points") : @mem.outermost(@at)
 
     # Lets the objects on the way learn what they are part of.
     def settle

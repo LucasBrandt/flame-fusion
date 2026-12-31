@@ -1,7 +1,11 @@
 [package]
-name = "verneuil"
+name = "flame-fusion"
 version = "0.1.0"
 edition = "2021"
 description = "Compiles Rust to Ruby. Someone had to."
+
+[[bin]]
+name = "fuse"
+path = "src/main.rs"
 
 [dependencies]

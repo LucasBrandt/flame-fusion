@@ -85,7 +85,7 @@ pub fn is_lib_line(line: usize) -> bool {
 }
 
 pub fn file_names() -> Vec<String> {
-    FILES.iter().map(|f| format!("Verneuil's own std/{}.rs", f.0)).collect()
+    FILES.iter().map(|f| format!("Flame Fusion's own std/{}.rs", f.0)).collect()
 }
 
 // Does this file make something of that name, or have an impl about it? That others there mention it is no reason to read it.

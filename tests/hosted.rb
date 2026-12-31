@@ -1,7 +1,7 @@
 # The compiler as Ruby takes longer to load than to compile a small program. Here it is loaded once, and
-# then forks for each program: what runs is the same as in `ruby bin/verneuil args..`, in a process of its own.
+# then forks for each program: what runs is the same as in `ruby bin/fuse args..`, in a process of its own.
 #
-#   compiler = Hosted.new("bin/verneuil")
+#   compiler = Hosted.new("bin/fuse")
 #   compiler.both("tests/hello.rs", "-o", "hello.rb", chdir: root)   => [output, status], like Limit.both
 require_relative "limit"
 

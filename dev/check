@@ -6,6 +6,6 @@ cargo build --message-format short > target/build.log 2>&1
 built=$?
 grep -E "^error|: (error|warning)" target/build.log # dev/land takes no warnings
 [ $built = 0 ] || exit 1
-echo "fn main() {}" > target/empty.rs && target/debug/verneuil --low --audit target/empty.rs -o target/empty.rb || exit 1
-{ VERNEUIL=target/debug/verneuil tests/run "$@" || echo "not all pass"; } | grep -v "^ok"
+echo "fn main() {}" > target/empty.rs && target/debug/fuse --low --audit target/empty.rs -o target/empty.rb || exit 1
+{ FLAME_FUSION=target/debug/fuse tests/run "$@" || echo "not all pass"; } | grep -v "^ok"
 [ $? = 1 ] && echo "all pass"

@@ -273,7 +273,7 @@ impl Bridge {
         if let Some(i) = self.servers.iter().position(|s| s.krate == c.krate) {
             return i;
         }
-        let ruby = std::env::var("VERNEUIL_RUBY").unwrap_or("ruby".to_string());
+        let ruby = std::env::var("FLAME_FUSION_RUBY").unwrap_or("ruby".to_string());
         let child = Command::new(&ruby).arg(c.program).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
         let mut child = match child {
             Ok(x) => x,

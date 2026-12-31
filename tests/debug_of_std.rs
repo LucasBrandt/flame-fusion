@@ -1,7 +1,7 @@
 // What std's own types look like in {:?}.
 use std::io::{self, *}; use std::process::*; use std::sync::*; use std::fs;
 fn main() {
-  let home = std::env::temp_dir().join(format!("verneuil-debug-{}", std::process::id())); fs::create_dir(&home).unwrap(); std::env::set_current_dir(&home).unwrap();
+  let home = std::env::temp_dir().join(format!("flame-fusion-debug-{}", std::process::id())); fs::create_dir(&home).unwrap(); std::env::set_current_dir(&home).unwrap();
   println!("{:?} {:?} {:?} {:?} {:?} {:?}", io::stdin(), io::stdout(), io::stderr(), io::stdin().lock(), io::stdout().lock(), io::stderr().lock());
   println!("{:?} {:?} {:?}", io::stdin().lines(), Cursor::new(vec![1u8]).take(3), Cursor::new("a").chain(&b"b"[..])); println!("{:?} {:?}", Cursor::new("a\nb").lines(), Cursor::new("a\nb").split(b'b')); println!("{:?} {:?}", BufReader::new(io::empty()), BufWriter::new(Vec::<u8>::new())); println!("{:?}", LineWriter::new(Vec::<u8>::new())); println!("{:?} {:?}", SeekFrom::End(-3), io::empty().bytes()); println!("{:?}", IoSlice::new(b"ab")); println!("{:?}", io::repeat(1).take(3));
   let mut c = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap(); println!("{c:?} {:?} {:?}", c.stdin, c.stdout); drop(c.stdin.take()); println!("{:?}", c.wait()); println!("{:?}", ExitStatus::default()); println!("{:?}", c.wait_with_output());

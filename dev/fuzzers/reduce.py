@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes what dev/fuzz found small: leaves out statements, branches and whole lines for as long as rustc and Verneuil still differ
+"""Makes what dev/fuzz found small: leaves out statements, branches and whole lines for as long as rustc and Flame Fusion still differ
 in the same way.
 
   python3 dev/fuzzers/reduce.py target/fuzz/closures/17.rs         the first function in there that differs
@@ -7,7 +7,7 @@ in the same way.
 
 For programs made of functions `fn f3() { .. }` of one line each, which `main` calls on a line of its own; of any other, or after
 `--lines`, it takes out lines, and then parts of those that are left. Prints what is left, and writes it to target/fuzz/reduced/.
-Needs rustc, and target/debug/verneuil or what $VERNEUIL says; $VERNEUIL_FLAGS as for dev/fuzz.
+Needs rustc, and target/debug/fuse or what $FLAME_FUSION says; $FLAME_FUSION_FLAGS as for dev/fuzz.
 """
 import fcntl, itertools, os, re, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +17,7 @@ from limits import CutShort, run, twice
 if len(sys.argv) < 2: sys.exit(__doc__)
 FILE = os.path.abspath(sys.argv[1])
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-VERNEUIL = os.environ.get("VERNEUIL", "target/debug/verneuil")
+FLAME_FUSION = os.environ.get("FLAME_FUSION", "target/debug/fuse")
 OUT = "target/fuzz/reduced"
 os.makedirs(OUT, exist_ok=True)
 SOURCE = open(FILE).read()
@@ -33,7 +33,7 @@ pool = ThreadPoolExecutor(6)
 # One of the places that all scripts share: see tests/slots.rb.
 @contextmanager
 def slot():
-    paths = [os.path.join(tempfile.gettempdir(), f"verneuil-slot-{i}") for i in range(max(os.cpu_count() - 4, 2))]
+    paths = [os.path.join(tempfile.gettempdir(), f"flame-fusion-slot-{i}") for i in range(max(os.cpu_count() - 4, 2))]
     while True:
         for path in paths:
             f = open(path, "a")
@@ -64,7 +64,7 @@ def both(source):
         with slot():
             if run(["rustc", "--edition", EDITION, "-Copt-level=0", "-Cdebuginfo=0", "-Awarnings", *lints, base + ".rs", "-o", base + ".bin"], "rustc")[0]: return None
             want = text(twice([base + ".bin"], "rustc's program"))
-            code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", EDITION, base + ".rs", "-o", base + ".rb"], "verneuil")
+            code, _, err = run([FLAME_FUSION, *os.environ.get("FLAME_FUSION_FLAGS", "").split(), "--edition", EDITION, base + ".rs", "-o", base + ".rb"], "fuse")
             return want, (code, "REJECTED " + err.split("\n")[0], err) if code else text(run(["ruby", base + ".rb"], "our program"))
     except CutShort as e:
         return want and (want, (None, f"CUT SHORT: {e}", ""))

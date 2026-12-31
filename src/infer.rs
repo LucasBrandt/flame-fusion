@@ -220,7 +220,7 @@ pub struct Cx {
     pub asked: bool, // see src/heap.rs
     pub holds_boxes: bool, // see `is_kept`
     pub fine: bool, // `is_fine`, for those who ask often
-    pub tells: bool, // VERNEUIL_UNSETTLED=1
+    pub tells: bool, // FLAME_FUSION_UNSETTLED=1
     named: HashMap<String, usize>, // how many methods of the program have this name
     for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
     for_pins: HashSet<String>, // those that an `impl Tr for Pin<P>` has, unless it leaves them to what is pinned

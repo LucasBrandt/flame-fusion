@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The program that `verneuil --test` writes: runs #[test] functions the way cargo test does.
+# The program that `fuse --test` writes: runs #[test] functions the way cargo test does.
 # Takes the arguments that cargo test's own runner takes in a stable rustc, and refuses those it refuses.
 module Rust
   Test = ::Struct.new(:path, :ignore, :panics, :at, :fallible, :body) do
@@ -99,7 +99,7 @@ module Rust
       # Not a panic of the program: `should_panic` must not be satisfied by it.
       return "#{seen.string}error: #{failure.message}\n" if failure.is_a?(::NotImplementedError)
       return "#{seen.string}error: the stack overflowed at #{failure.backtrace&.first}" if failure.is_a?(::SystemStackError)
-      # Ruby's own complaints are about what Verneuil made, not about the program.
+      # Ruby's own complaints are about what Flame Fusion made, not about the program.
       odd = failure.is_a?(::Exception) && PANICS.none? { |c| c === failure }
       return "#{seen.string}error: #{failure.message.lines.first&.chomp} (#{failure.class}) at #{failure.backtrace&.first}\n" if odd
       if t.panics
@@ -136,12 +136,12 @@ module Rust
     end
 
     # dev/crates gives up on a test after a while, so that the others get their turn. What counts is the time it
-    # was computing, however busy the machine; only a test that does nothing at all is given up by the clock (VERNEUIL_TEST_WAIT).
+    # was computing, however busy the machine; only a test that does nothing at all is given up by the clock (FLAME_FUSION_TEST_WAIT).
     def limited(name)
-      limit = ::ENV["VERNEUIL_TEST_LIMIT"]&.to_f or return yield
+      limit = ::ENV["FLAME_FUSION_TEST_LIMIT"]&.to_f or return yield
       test = ::Thread.current
       cpu, wall = %i[CLOCK_PROCESS_CPUTIME_ID CLOCK_MONOTONIC].map { |c| ::Process.const_get(c) }
-      busy, till = ::Process.clock_gettime(cpu) + limit, ::Process.clock_gettime(wall) + (::ENV["VERNEUIL_TEST_WAIT"]&.to_f || 40 * limit)
+      busy, till = ::Process.clock_gettime(cpu) + limit, ::Process.clock_gettime(wall) + (::ENV["FLAME_FUSION_TEST_WAIT"]&.to_f || 40 * limit)
       guard = ::Thread.new do
         sleep(0.05) while ::Process.clock_gettime(cpu) < busy && ::Process.clock_gettime(wall) < till
         ::STDERR.puts "too slow: #{name}" # for dev/crates, which may never get to see the list of failures

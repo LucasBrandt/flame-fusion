@@ -1,4 +1,4 @@
-// refused: the size of a future depends on internals of rustc that Verneuil does not model
+// refused: the size of a future depends on internals of rustc that Flame Fusion does not model
 use std::mem::size_of;
 
 struct Buf {

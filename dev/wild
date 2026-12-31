@@ -1,12 +1,12 @@
 #!/usr/bin/env ruby
-# Real programs by other people, from GitHub, at the commits in dev/wild.list: compiled by cargo and by Verneuil, and
+# Real programs by other people, from GitHub, at the commits in dev/wild.list: compiled by cargo and by Flame Fusion, and
 # their stdout, stderr and exit code compared, and the files they leave in their package.
 #
 #   dev/wild             all of them
 #   dev/wild -v NAMES    just these, with more of what went wrong
 #
 # After the downloads, which run nothing, each step has a sandbox of its own, without any network (tests/sandbox.rb): cargo's build,
-# Verneuil's, which runs macros and build scripts, and every run of a program, which may write in its package and in a directory for
+# Flame Fusion's, which runs macros and build scripts, and every run of a program, which may write in its package and in a directory for
 # temporary files. Still, the list is of programs that somebody has read, so a repository that is not exactly at that commit, or was
 # changed since, is refused. Not part of dev/land; dev/wild.scores has the last score of each.
 require_relative "../tests/sandbox"
@@ -22,9 +22,9 @@ MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`
 SOURCES = File.join(MAIN, "target/wild")
 HOME = File.join(ROOT, "target/wild")
 LOCKS = File.join(__dir__, "wild.locks")
-ENV["VERNEUIL"] ||= File.join(ROOT, "target/debug/verneuil")
-ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
-CACHE = %w[macros build].map { |d| File.join(ENV["VERNEUIL_HOME"], d) }
+ENV["FLAME_FUSION"] ||= File.join(ROOT, "target/debug/fuse")
+ENV["FLAME_FUSION_HOME"] ||= File.join(MAIN, "target/programs/cache")
+CACHE = %w[macros build].map { |d| File.join(ENV["FLAME_FUSION_HOME"], d) }
 NATIVE_SECONDS = 10
 SECONDS = 300 # of a processor, so that a busy machine changes little
 HANG = 1800 # by the clock
@@ -82,7 +82,7 @@ def target(it) = { nil => it["bin"] ? ["--bin", it["bin"]] : [], "lib" => ["--li
 
 # Runs a command that may write only to these places, and in a new directory for its temporary files.
 def locked(*writes, env: {}, **opts)
-  Dir.mktmpdir("verneuil-wild") do |tmp|
+  Dir.mktmpdir("flame-fusion-wild") do |tmp|
     Limit.run(*Sandbox.command(tmp, *writes), *yield, env: { **env, "TMPDIR" => File.realpath(tmp) }, **opts)
   end
 end
@@ -93,7 +93,7 @@ def fetch(dir, it)
   manifest = ["--manifest-path", File.join(dir, "Cargo.toml")]
   said, ok = Limit.both("cargo", "fetch", *fixed, "--target", TRIPLE, *manifest, chdir: ROOT, seconds: 600)
   raise "cargo fetch: #{said.lines.grep(/^error/).first}" unless ok.success?
-  Limit.both(RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "fetch", dir, chdir: ROOT, seconds: 600)
+  Limit.both(RbConfig.ruby, File.join(ROOT, "bin/fuse-cargo"), "fetch", dir, chdir: ROOT, seconds: 600)
 end
 
 def native(dir, it)
@@ -112,7 +112,7 @@ def ours(dir, it)
   what = it["tests"] == "main" ? ["--bin", it["bin"] || File.basename(dir)] : target(it)
   # (`test` runs what it made, too: only the names, here.)
   out, err, = locked(dir, rb, *CACHE, seconds: 300) do
-    [RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), it["tests"] ? "test" : "build", "--build-code", "--offline", *what, "-o", rb, dir, *(%w[-- --list] if it["tests"])]
+    [RbConfig.ruby, File.join(ROOT, "bin/fuse-cargo"), it["tests"] ? "test" : "build", "--build-code", "--offline", *what, "-o", rb, dir, *(%w[-- --list] if it["tests"])]
   end
   [(rb if File.exist?(rb)), out + err]
 end

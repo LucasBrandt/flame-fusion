@@ -1,4 +1,4 @@
-Verneuil is under the MIT license in LICENSE. It contains parts that come from
+Flame Fusion is under the MIT license in LICENSE. It contains parts that come from
 elsewhere, and those stay under the licenses of their authors.
 
 ------------------------------------------------------------------------------
@@ -6,7 +6,7 @@ The Rust standard library
 https://github.com/rust-lang/rust
 
 Parts of src/std/, src/std.rsi and runtime/ are copied from it or follow it
-closely, and so are the same parts of bin/verneuil and of the Ruby that it
+closely, and so are the same parts of bin/fuse and of the Ruby that it
 writes. It is licensed under MIT or Apache 2.0; it is used here under MIT.
 
 Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)
@@ -60,7 +60,7 @@ SOFTWARE.
 Unicode Character Database
 https://www.unicode.org/ucd/
 
-src/unicode.txt, which is also in bin/verneuil, is made from its data.
+src/unicode.txt, which is also in bin/fuse, is made from its data.
 
 UNICODE LICENSE V3
 

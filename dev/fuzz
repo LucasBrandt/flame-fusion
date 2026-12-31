@@ -28,9 +28,9 @@
   dev/fuzz raw 0 300       raw pointers, bytes, unions, transmute, MaybeUninit, lists and arenas by hand: dev/fuzzers/raw.py
   dev/fuzz leaks 0 300     what gets into a variable through a pointer while rustc takes it for empty: dev/fuzzers/leaks.py
 
-VERNEUIL_FLAGS="--boxes" dev/fuzz places 0 300 passes that on to verneuil: `--low` and `--boxes` make programs ones that look at memory.
+FLAME_FUSION_FLAGS="--boxes" dev/fuzz places 0 300 passes that on to fuse: `--low` and `--boxes` make programs ones that look at memory.
 
-Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
+Needs rustc and python3, and runs a copy of target/debug/fuse: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count. What runs into a limit is "cut short", and whose it was.
 """
 import fcntl, os, random, re, shutil, sys, tempfile, time
@@ -441,7 +441,7 @@ fn bump(x: &mut u8) { *x = x.wrapping_add(200); }
 # One of the slots that all scripts that run tests share: tests/slots.rb.
 @contextmanager
 def slot():
-    paths = [os.path.join(tempfile.gettempdir(), f"verneuil-slot-{i}") for i in range(max(os.cpu_count() - 4, 2))]
+    paths = [os.path.join(tempfile.gettempdir(), f"flame-fusion-slot-{i}") for i in range(max(os.cpu_count() - 4, 2))]
     while True:
         random.shuffle(paths)
         for path in paths:
@@ -503,7 +503,7 @@ def mended(source, errors):
 
 
 RUSTCS = ["rustc", "rustc's program"]
-OURS = ["verneuil", "our program"]
+OURS = ["fuse", "our program"]
 
 
 def compare(kind, seed):
@@ -534,7 +534,7 @@ def compared(kind, seed):
             return "invalid", None
         want = twice([base + ".bin"], RUSTCS[1])
         os.remove(base + ".bin")
-        code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", edition, base + ".rs", "-o", base + ".rb"], OURS[0])
+        code, _, err = run([FLAME_FUSION, *os.environ.get("FLAME_FUSION_FLAGS", "").split(), "--edition", edition, base + ".rs", "-o", base + ".rb"], OURS[0])
         if code and "is ambiguous" in err:
             return "ambiguous", None  # rustc lets some of them pass, by a rule of its own
         if code:
@@ -555,8 +555,8 @@ if len(sys.argv) != 4 or sys.argv[1] not in KINDS:
 kind, first, end = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 os.makedirs(f"target/fuzz/{kind}", exist_ok=True)
-VERNEUIL = f"target/fuzz/verneuil-{os.getpid()}"
-shutil.copy(os.environ.get("VN", "target/debug/verneuil"), VERNEUIL)
+FLAME_FUSION = f"target/fuzz/fuse-{os.getpid()}"
+shutil.copy(os.environ.get("VN", "target/debug/fuse"), FLAME_FUSION)
 seen = {}
 try:
     with ThreadPoolExecutor(8) as pool:
@@ -565,7 +565,7 @@ try:
             if detail:
                 print(f"{seed} {what}: {detail}", flush=True)
 finally:
-    os.remove(VERNEUIL)
+    os.remove(FLAME_FUSION)
 print(kind, ", ".join(f"{n} {what}" for what, n in sorted(seen.items())))
 # If ours never ends and rustc's does, that is a fault. (Where rustc's is cut short, ours is not even tried.)
 sys.exit(1 if {"different", "rejected", *(f"cut short: {who}" for who in OURS)} & seen.keys() else 0)

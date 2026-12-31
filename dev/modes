@@ -4,7 +4,7 @@
 #   dev/modes --low              as programs that look at memory. Also --boxes, --named, --apart: see HACKING.md
 #   dev/modes --low drops json   just these; a package in tests/packages by its name as well
 #
-# Runs target/debug/verneuil: `cargo build` first.
+# Runs target/debug/fuse: `cargo build` first.
 require "fileutils"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
@@ -18,10 +18,10 @@ unknown = ARGV - programs - packages.keys
 abort "no test is called #{unknown.join(" or ")}" if unknown.any?
 names = ARGV.empty? ? packages.values.flatten + programs : ARGV.flat_map { |n| [*packages[n], *([n] if programs.include?(n))] }
 FileUtils.mkdir_p("target/modes")
-compiler = "target/modes/verneuil-#{Process.pid}"
-FileUtils.cp("target/debug/verneuil", compiler)
+compiler = "target/modes/fuse-#{Process.pid}"
+FileUtils.cp("target/debug/fuse", compiler)
 
-# verneuil-cargo starts this one, for the macros too.
+# fuse-cargo starts this one, for the macros too.
 flagged = File.expand_path("#{compiler}-flagged")
 File.write(flagged, "#!/bin/sh\nexec '#{File.expand_path(compiler)}' #{flag} \"$@\"\n")
 File.chmod(0o755, flagged)
@@ -31,7 +31,7 @@ FileUtils.mkdir_p(copies)
 # The same for a package.
 def package_fault(want, compiler, copies)
   copy = File.join(copies, package_name(want).delete("()").tr(" ", "-"))
-  ok, said = package(want, copy, { "VERNEUIL" => compiler, "VERNEUIL_HOME" => File.join(copies, "home") })
+  ok, said = package(want, copy, { "FLAME_FUSION" => compiler, "FLAME_FUSION_HOME" => File.join(copies, "home") })
   said.scrub.gsub("#{copies}/", "").lines.first(12).join("  ") unless ok
 end
 

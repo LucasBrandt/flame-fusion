@@ -1,4 +1,4 @@
-# Working on Verneuil
+# Working on Flame Fusion
 
 `README.md` says what it does. This says how it is put together, and how to change it safely.
 
@@ -20,7 +20,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 
 | File | Job |
 |---|---|
-| `bin/verneuil-cargo` | Packages: Cargo.toml, features, versions, downloads, build scripts. Hand-written Ruby. Writes a plan. |
+| `bin/fuse-cargo` | Packages: Cargo.toml, features, versions, downloads, build scripts. Hand-written Ruby. Writes a plan. |
 | `src/main.rs` | Options, the order of the steps, and which parts of the runtime a program gets. |
 | `src/crates.rs` | The crates of one program: reads the plan, answers `cfg`, reads attributes. |
 | `src/lexer.rs`, `src/tokens.rs` | Tokens. Each carries a hygiene `mark`, and the crate it was written in. And back to text, for `stringify!`. |
@@ -65,7 +65,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `iters` | Printing iterators with `{:?}`: `is_printable` lets only those through whose make-up is known down to the source. |
 | `heap` | What a panic has a global allocator give, if there is one that wants to be asked (`src/heap.rs`). |
 
-The compiler compiles itself, so `src/` may only use Rust that Verneuil supports, and it is mostly run as Ruby: `dev/budget`. A
+The compiler compiles itself, so `src/` may only use Rust that Flame Fusion supports, and it is mostly run as Ruby: `dev/budget`. A
 program must always come out the same, so nothing that shows may go by the order of a HashMap. Errors are `die(line, message)`:
 one, then exit. A `line` says which file it is in too: print it with `file_of` and `line_in_file`.
 
@@ -85,7 +85,7 @@ A length or const argument like `[u8; size_of_result(make)]` needs types while n
 program starts over as well (`Cx::ask`), and `Cx::infer_wanted` has the checker look at the bodies of such constants before anything else, what they need first.
 In the evaluator, only what `says_type` and the arguments of a path say of a type parameter is certain; whatever else a value looks like is a guess, and to
 use it as a type is `Stop::Unsaid`.
-`VERNEUIL_MISSED=1` prints why a program was compiled again, and names of std that were looked up late; `src/` itself should never
+`FLAME_FUSION_MISSED=1` prints why a program was compiled again, and names of std that were looked up late; `src/` itself should never
 be, and names that the compiler looks for itself belong in `ASKED`.
 
 ## Types
@@ -311,9 +311,9 @@ Low mode (`cx.low`) is for raw pointers used as such, unions, transmute, size_of
 parser decides from the tokens, and code generation can still ask for it. Then a raw pointer is a `Rust::Ptr` (a `Mem` and an
 offset), and `Rust::T` has a descriptor for every type involved. References have no address until something needs one: that type is
 then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#[cfg(low)]` hides an item from all others.
-`verneuil --low x.rs` forces it, and every test should survive that.
+`fuse --low x.rs` forces it, and every test should survive that.
 
-- `dev/modes --low` runs all of `tests/` that way, the packages with their macros and build scripts too (`tests/package.rb`, as `tests/run` does), and `VERNEUIL_FLAGS=--low dev/fuzz KIND` random programs.
+- `dev/modes --low` runs all of `tests/` that way, the packages with their macros and build scripts too (`tests/package.rb`, as `tests/run` does), and `FLAME_FUSION_FLAGS=--low dev/fuzz KIND` random programs.
 - A method for `&T` where a `&i32` is a place lives in `Rust::Cellular`, with `_at` to its name, because a number can be asked for its own as well
   (`Gen::cell_types`). A `&self` that is a number or an enum comes without its place, until the method hands `self` on to somebody who might ask
   where that is (`hand_on_self`): then it takes a cell, as `&mut self` does.
@@ -331,9 +331,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - A Box of a number or an enum is that number, wherever the Box would be. If a program asks where it is and moves the Box, it is compiled
   again (`keep_boxes`, `Cx::holds_boxes`): then `full` and `exact` say `kept box<T>` (`HELD`) for a Box of anything that is not an object
   to Ruby, and in the text that is a `Rust::Held`, a cell which the code treats like a `&mut T` (`step` opens it). The checker knows only Boxes, and its
-  chains leave them out: `Gen::stops` puts them back in. `verneuil --boxes x.rs` forces it, and every test should survive that, too.
+  chains leave them out: `Gen::stops` puts them back in. `fuse --boxes x.rs` forces it, and every test should survive that, too.
   An `impl Clone for Box<Mine>` becomes a method of `Rust::Held`, where all other Boxes would find it, too: `only Mine, :deep_dup, ..` sees to that.
-  So should random programs: `VERNEUIL_FLAGS=--boxes dev/fuzz impls 0 300`, and the same with `--low`, `--named` and `--apart`.
+  So should random programs: `FLAME_FUSION_FLAGS=--boxes dev/fuzz impls 0 300`, and the same with `--low`, `--named` and `--apart`.
 - An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
   `&mut` has its fields where the bytes are (`StructType#through`). If it is numbers all through (`plain?`), a method of its own gets a copy, and what that
   changes is written back (`Through#on_copy`); what it lends of the copy becomes what is there instead (`lent`). The methods of any other are refused.
@@ -366,7 +366,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   itself. So in programs that zip, an iterator that is only borrowed has to be `lend`ed (`lends_iters`), and one that becomes a
   `dyn Iterator` is `boxed`: std knows nothing of either. The type of the latter is an `Iter<T, boxed>`, so that `coerce` can tell.
 - An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`
-  is therefore Verneuil's own limit and no panic: `run_main` says so.
+  is therefore Flame Fusion's own limit and no panic: `run_main` says so.
 - What a union does with arrays of numbers (`Raw#turned`) goes by pack and unpack (`ArrayType#way_to`), without any memory. Where all of it only turns numbers around,
   on the way through closures and generic vector types (ppv-lite86, and so rand_chacha), `src/melt.rs` works it out bit by bit while compiling, on the finished Ruby.
 - Capacities (runtime/growth.rb) cost next to nothing for lists that are filled one by one: `@caps` is one number then. Leaving them out of programs whose
@@ -416,7 +416,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   `tests/own_names_by_*.rs` are tables of whose method it is, for 60 types; the names come from comparing all of std.rsi with rustc.
   What std has and std.rsi does not say for that type is in `Cx::elsewhere` if some other place knows it (`deref`, `index`, a
   `Box<str>`'s `into_string`), and in `UNLEARNED` if none does: there the call is an error that says so, and never the program's
-  method. Who teaches Verneuil such a method takes it out; only `Waker::as_ref` is left, whose LocalWaker nobody can name on stable. The table comes from rustc itself, which was asked about every `fn` with
+  method. Who teaches Flame Fusion such a method takes it out; only `Waker::as_ref` is left, whose LocalWaker nobody can name on stable. The table comes from rustc itself, which was asked about every `fn` with
   a `self` in rust-src (3000 names) for each of 338 types: `trait Own { fn NAME(&mut self) -> Mine; }`, an impl for the type, and
   `let r: Mine = x.NAME();` is an error where std's comes first. What takes `self` in std must do so in std.rsi, too: it decides.
 - Which of std's iterators one is (`Cx::iter_kinds`: the third part of `Iter<T, _, slice::Iter>`) is only followed in programs that
@@ -473,21 +473,21 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - A backtrace (`Rust.trace`) comes from Ruby's frames and that same table: the entry after a `def` has the function's name, the one
   after the `{` of a closure says which it is (`Gen::closure_braces`). A lambda without one was made by the compiler, and a block
   without one is a loop or so and part of the function around it. Closures get rustc's numbers (`number_closures`): those out of a
-  macro call come after all the others. Only with `-g`, which verneuil-cargo passes on for a debug profile, does every call have an
+  macro call come after all the others. Only with `-g`, which fuse-cargo passes on for a debug profile, does every call have an
   entry; else a frame has no line, as in rustc.
 
 ## Packages and macros
 
-- A macro crate is compiled first, by `bin/verneuil-cargo`, to a program that serves its macros
+- A macro crate is compiled first, by `bin/fuse-cargo`, to a program that serves its macros
   (`src/std/proc_macro.rs`, which is also the `proc_macro` crate), and kept in the cache by a hash of
   everything that went into it. The plan names that program instead of the source. Tokens are numbered
   as they are sent, and come back by number, so lines, files and hygiene stay in the compiler.
-- What `bin/verneuil-cargo` keeps: macros by a hash, and what the build scripts of crates from crates.io said, in the cache, for
+- What `bin/fuse-cargo` keeps: macros by a hash, and what the build scripts of crates from crates.io said, in the cache, for
   every package (so nothing in there may depend on where a package is: their plans have no `root`); a program and the scripts of
-  the package itself in `target/verneuil`, with a `.stamp` of what they came from. The compiler tells it with `--notes FILE` which
+  the package itself in `target/flame-fusion`, with a `.stamp` of what they came from. The compiler tells it with `--notes FILE` which
   files and variables it read with `read_text`, `read_bytes` and `read_env` (nothing else may read any). `tests/rebuild.rb` checks
   that everything that changed is noticed. Build scripts and macro crates are compiled side by side, each in a thread (`Plan#task`).
-- `$RUSTC` for build scripts is `bin/verneuil-rustc` (and `$RUSTDOC` is `bin/verneuil-rustdoc`), which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
+- `$RUSTC` for build scripts is `bin/fuse-rustc` (and `$RUSTDOC` is `bin/fuse-rustdoc`), which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
   whether there is a std, and crates leave half of themselves out if not. What a build script links (C or assembly, by the crate cc)
   is not there at run time: `Rust.ffi` finds what the process itself has, and fails loudly on anything else. C gets a copy of the memory that a
   pointer leads to, and of what the pointers in there lead to (`Foreigner`), so nothing that C keeps for later may be in it: locks, threads and
@@ -569,7 +569,7 @@ names alone: `src/trim.rs` says how. A method stays if its name comes up in anyt
 
 `dev/reach` checks this with Ruby's own parser: that every piece is where `src/trim.rs` thinks it is and
 mentions what it thinks. `dev/reach tests/json.rs` checks a whole program: that nothing in it asks for
-something that was left out. `--full-runtime`, or `VERNEUIL_FULL_RUNTIME=1`, leaves nothing out; the
+something that was left out. `--full-runtime`, or `FLAME_FUSION_FULL_RUNTIME=1`, leaves nothing out; the
 program must do the same.
 
 ### Rubies with a JIT
@@ -606,12 +606,12 @@ its top how it is called.
 | `dev/expect names` | Writes down what rustc's binaries print, for `tests/run` to compare with. For a test that main has already only with `--again`: a new one may have been given an old one's name. |
 | `dev/self` | Does the compiler still compile itself? |
 | `dev/same [commit]` | Is the Ruby still the same as at that commit, for all of `tests/` in every mode, the compiler and `dev/programs`? For changes that are not meant to change any, and to see what others do change. |
-| `dev/land` | The way to main. Rebases, works in a copy (`target/clean`, so you can go on editing), regenerates `bin/verneuil`, runs all of the next group on both Rubies, checks that the compiler reproduces itself, and fast-forwards main. |
+| `dev/land` | The way to main. Rebases, works in a copy (`target/clean`, so you can go on editing), regenerates `bin/fuse`, runs all of the next group on both Rubies, checks that the compiler reproduces itself, and fast-forwards main. |
 | | *What a landing runs* |
 | `tests/run` | Every program in `tests/`, each a fork of a compiler loaded once (`tests/hosted.rb`). `--full-too`: with the whole runtime as well. |
 | `dev/docs`, `dev/ui`, `dev/libtests` | The examples in std's documentation, rustc's own test suite, and the tests of core, alloc and std. Little finds wrong answers in the library as fast as the last one. |
 | `dev/ui --accepts --quick` | The other half of rustc's test suite: what rustc only has to take. A `main` that does something is compared like any program, 989 of them; 2020 are libraries or have an empty `main`, and are only compiled, functions that nobody calls included. |
-| `dev/books` | The examples in Rust's official books (the book, the reference, Rust by Example, the Rustonomicon, the edition guide, the error codes), read from an installed toolchain that has them. NOT RUN where none has. `VERNEUIL_FLAGS=--low dev/books` (or `--boxes`, `--named`, `--apart`) has to say the same. |
+| `dev/books` | The examples in Rust's official books (the book, the reference, Rust by Example, the Rustonomicon, the edition guide, the error codes), read from an installed toolchain that has them. NOT RUN where none has. `FLAME_FUSION_FLAGS=--low dev/books` (or `--boxes`, `--named`, `--apart`) has to say the same. |
 | `dev/miri-tests` | The programs of Miri's own test suite that are meant to run: raw pointers, unions, layouts, threads, C. Those that stable rustc builds, in a sandbox (`tests/sandbox.rb`), against rustc's binaries. The crates that some need are built with cargo once, at the first run; NOT RUN where that has not been, and where there is no `sandbox-exec`. |
 | `dev/programs/check` | Programs that use well-known crates, against what cargo's do. A landing downloads nothing, and says NOT RUN of what lacks crates. |
 | `dev/crates --landing` | The test suites of real crates, all of `dev/crates.list` without the tests in `dev/crates.slow`: 9 of 10. No test may fail that `dev/crates.scores` of main does not list; what the time limit stops counts as nothing. |
@@ -620,7 +620,7 @@ its top how it is called.
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. The same commit gives the same within 1 %, whatever else runs; only in the background (`taskpolicy -b`) or in a sandbox it is 1 to 3 % more. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
-| `dev/fuzz` | Random programs, compared with rustc, of 26 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. Whoever runs for more than 60 s of CPU time (rustc's side twice) is counted apart, as `cut short: rustc's program`, `verneuil` or `our program`; the latter two count as a failure. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 26 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. Whoever runs for more than 60 s of CPU time (rustc's side twice) is counted apart, as `cut short: rustc's program`, `fuse` or `our program`; the latter two count as a failure. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
@@ -634,7 +634,7 @@ its top how it is called.
 **What others wrote runs only in a sandbox**, natively or as Ruby, its macros and build scripts included: the owner's rule. `tests/sandbox.rb` does it, with
 macOS's `sandbox-exec`; where there is none, the scripts say NOT RUN. Inside, a program writes only where the script says, reaches no network but this machine (in
 `dev/wild` not even that), and cannot read `~/.ssh` and its like. `Sandbox.command` gives the words to put before one command; with `Sandbox.again` a script starts itself once
-more, locked up as a whole. Whatever has to be downloaded comes before, outside, and runs nothing of it (`cargo fetch`, `verneuil-cargo fetch`, cargo never in
+more, locked up as a whole. Whatever has to be downloaded comes before, outside, and runs nothing of it (`cargo fetch`, `fuse-cargo fetch`, cargo never in
 the package's own directory, whose settings it would read). A sandbox cannot start another. Never run such a program by hand: `dev/wild -v NAME` and the others do it.
 
 Lists of failures (`dev/*.failing`) only shrink: what counts is the one on main where the branch left it. A landing does not write the scores of `dev/crates`,
@@ -659,14 +659,14 @@ documentation examples are easy ones, so also try the feature the way an awkward
 closures, `&mut`, and with values that have a `Drop`. Every chapter of the Rust reference has been gone through like that
 (`tests/reference_*`), and with a panic at each point in turn (`tests/panics_everywhere_*`).
 
-`bin/verneuil`, `dev/{docs,books,ui,accepts,libtests,miri-tests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
+`bin/fuse`, `dev/{docs,books,ui,accepts,libtests,miri-tests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
 no warnings from rustc: what is not used any more goes.
 
 ### When something is wrong
 
-- An error in a generic function says for which types it was compiled, and who asked: `VERNEUIL_TRAIL=1`
+- An error in a generic function says for which types it was compiled, and who asked: `FLAME_FUSION_TRAIL=1`
   shows all of the way there.
-- `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
+- `FLAME_FUSION_UNSETTLED=1 fuse x.rs` names type parameters of the program's functions that inference left open. rustc
   knows them all, and here they become `()`: that can be a wrong answer. A few that are none are
   named too; else it is a bug, whether or not the output is right.
 - A compiler that never ends is mostly making instances without end, not slow: print what `Gen::instance` is asked for.
@@ -681,8 +681,8 @@ no warnings from rustc: what is not used any more goes.
   `RUBYOPT=-r$PWD/tests/where.rb ruby x.rb`, then `kill -USR2`.
 - `src/` itself must not change a `Ty`, an `ExprKind` or a `PatKind` from the inside (`if let Ty::Con(_, args) = &mut t`), nor move a part out of
   one through a tuple or another enum: one such pattern, and all of their clones are copies again (`Gen::shares_clones`), which is 7 % of the
-  compiler's time. `grep -B1 clones_are_shared bin/verneuil` shows which enums share. Build a new value instead.
-- A crate's test that is slow: `dev/profile -r -l target/crates/NAME/target/verneuil/X-test.rb --exact test -- -o`; with quickcheck, `QUICKCHECK_TESTS=10`
+  compiler's time. `grep -B1 clones_are_shared bin/fuse` shows which enums share. Build a new value instead.
+- A crate's test that is slow: `dev/profile -r -l target/crates/NAME/target/flame-fusion/X-test.rb --exact test -- -o`; with quickcheck, `QUICKCHECK_TESTS=10`
   makes it a tenth.
 - Too slow: `dev/profile tests/hello.rs` shows where the compiler's time goes, `-r -l` by line, `-a` which lines make the most objects.
   A method of the runtime that runs all the time must not make a Range, a block or a list to do its work: `(@a, @b = a, b)` as the last thing in an
@@ -728,7 +728,7 @@ Each with a program that shows it. Take one out when it is fixed.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`), except for `next` and `nth` of a
   `RangeFromIter` (a method called `.._otherwise` in src/std is taken by crates that differ from the program). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
-- Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
+- Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/fuse-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`. But a constant that is only `true` or `false`, in a module that is there
   only for Miri, says what this machine can do: whoever asks (`portable_atomic::AtomicU128::is_lock_free()`) is stopped (`Module::for_miri`).
 - A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder if `dyn Shape` has a Debug, PartialEq, PartialOrd, Ord or

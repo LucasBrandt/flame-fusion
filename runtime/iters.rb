@@ -23,7 +23,7 @@ module Rust
     class << self
       attr_accessor :untraced
     end
-    def self.unknown! = raise(Unsupported, "an iterator std would print in a way Verneuil does not know")
+    def self.unknown! = raise(Unsupported, "an iterator std would print in a way Flame Fusion does not know")
 
     def fmt_debug(f)
       list = rest_array

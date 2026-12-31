@@ -1444,7 +1444,7 @@ impl Parser {
                         if self.in_dependency() {
                             continue; // whoever needs the impl will not find it
                         }
-                        die(t.line, &format!("cannot find derive macro `{}` in this scope; if it is a procedural macro, Verneuil cannot run those yet", t.text));
+                        die(t.line, &format!("cannot find derive macro `{}` in this scope; if it is a procedural macro, Flame Fusion cannot run those yet", t.text));
                     }
                     if t.text == "Clone" {
                         cloned_at = (t.line, t.col);
@@ -4489,7 +4489,7 @@ impl Parser {
                 gens = self.generic_args();
                 let last = segs[segs.len() - 1].as_str();
                 if !self.vague.is_empty() && (last == "type_name" || (last == "of" && segs.contains(&"TypeId".to_string()))) {
-                    die(line, &format!("Verneuil forgets the `{}` in this type, so it cannot say what rustc calls it", self.vague));
+                    die(line, &format!("Flame Fusion forgets the `{}` in this type, so it cannot say what rustc calls it", self.vague));
                 }
             } else {
                 let s = self.ident();

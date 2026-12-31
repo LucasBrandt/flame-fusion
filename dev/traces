@@ -36,7 +36,7 @@ end
 def one(name)
   src, bin = "tests/#{name}.rs", "#{OUT}/#{name}"
   env = { "RUST_BACKTRACE" => "1" }
-  [["rustc", "-A", "warnings", "-g", "--edition", "2021", src, "-o", bin], ["target/debug/verneuil", "-g", src, "-o", "#{bin}.rb"]].each do |cmd|
+  [["rustc", "-A", "warnings", "-g", "--edition", "2021", src, "-o", bin], ["target/debug/fuse", "-g", src, "-o", "#{bin}.rb"]].each do |cmd|
     _, err, status = Limit.run(*cmd, seconds: 60)
     return "#{cmd[0]} says no: #{err.lines.first}" unless status.success?
   end

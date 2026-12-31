@@ -3,7 +3,7 @@
 #   dev/profile [-n LINES] [-l] [-r] [-a] [compiler.rb] args..   e.g. dev/profile tests/hello.rs
 # Samples the thread that does the work. Prints the share of samples each method was running (self) and was
 # somewhere on the stack (total); -l goes by line instead of by method, and -r
-# charges what the runtime does to whoever called it. -a counts objects made instead of time. bin/verneuil unless told otherwise.
+# charges what the runtime does to whoever called it. -a counts objects made instead of time. bin/fuse unless told otherwise.
 unless ENV["RUBY_THREAD_TIMESLICE"]
   exec({ "RUBY_THREAD_TIMESLICE" => "2", "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }, "ruby", __FILE__, *ARGV)
 end
@@ -21,7 +21,7 @@ while ARGV[0]&.start_with?("-")
   when "-a" then by_objects = true
   end
 end
-program = ARGV[0]&.end_with?(".rs") || !ARGV[0] ? File.join(__dir__, "../bin/verneuil") : ARGV.shift
+program = ARGV[0]&.end_with?(".rs") || !ARGV[0] ? File.join(__dir__, "../bin/fuse") : ARGV.shift
 ARGV.push("-o", "/dev/null") if ARGV.any? { |a| a.end_with?(".rs") } && !ARGV.include?("-o") # else it is no compiler
 
 # The runtime comes first, the program after it.

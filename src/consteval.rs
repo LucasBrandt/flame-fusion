@@ -160,7 +160,7 @@ impl Cx {
             Ok(_) => self.clever(e.line),
             Err(Stop::Unknown) => None,
             Err(Stop::Missing(line, name)) if !self.waits() => die(line, &format!("`{}` is not a constant", name)),
-            Err(Stop::Sizeless(line, what)) if !self.waits() => die(line, &format!("the size of {} depends on internals of rustc that Verneuil does not model", what)),
+            Err(Stop::Sizeless(line, what)) if !self.waits() => die(line, &format!("the size of {} depends on internals of rustc that Flame Fusion does not model", what)),
             Err(Stop::Clever(line)) => self.clever(line),
             Err(Stop::Deep(line)) => die(line, "this constant needs itself, or goes too deep"),
             Err(_) => self.clever(e.line),

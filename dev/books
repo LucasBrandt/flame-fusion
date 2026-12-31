@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
-# Runs the examples in Rust's official books through Verneuil: The Rust Programming Language, the reference, Rust by Example,
+# Runs the examples in Rust's official books through Flame Fusion: The Rust Programming Language, the reference, Rust by Example,
 # the Rustonomicon, the edition guide and the explanations of error codes.
 #
 #   dev/books                    everything; prints a summary for each book, and what changed against dev/books.failing
 #   dev/books nomicon ch15       only examples whose name contains one of these; prints each failure
 #   dev/books -u                 everything, and rewrites dev/books.failing
-#   VERNEUIL_FLAGS=--low dev/books ..    compiled that way
+#   FLAME_FUSION_FLAGS=--low dev/books ..    compiled that way
 #   dev/books -s book/ch15-04-rc:2    shows an example (the second of that page), and with which edition it is compiled
 #
 # The books are read as they come with a toolchain (`rustup component add rust-docs`); exits with 3 if no installed one of
@@ -75,7 +75,7 @@ list.map! do |id, tags, edition, code|
   file = File.join(books.work, "#{id.tr("/:", "__")}.rs")
   build = lambda do |who, out|
     File.write(file, src)
-    command = who == :rustc ? [RUSTC, "-A", "warnings", "--crate-name", "example", "--crate-type", "bin"] : [NATIVE, *ENV["VERNEUIL_FLAGS"].to_s.split]
+    command = who == :rustc ? [RUSTC, "-A", "warnings", "--crate-name", "example", "--crate-type", "bin"] : [NATIVE, *ENV["FLAME_FUSION_FLAGS"].to_s.split]
     _, err, status = Comparison.run(*[(Comparison::PLAIN_ENV if src.include?("PATH"))].compact, *command, "--edition", edition, *("--test" if tested), file, "-o", out)
     err if status != 0
   end

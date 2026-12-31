@@ -77,7 +77,7 @@ fn ask<A: ToSocketAddrs>(a: A, method: &str, path: &str, body: &str) -> io::Resu
 }
 fn chain(e: &dyn Error) -> String { let mut s = e.to_string(); let mut c = e.source(); while let Some(x) = c { s += " <- "; s += &x.to_string(); c = x.source(); } s }
 fn main() -> Result<(), Box<dyn Error>> {
-    let dir = std::env::temp_dir().join(format!("verneuil-big1-{}", std::process::id())); fs::create_dir_all(&dir)?;
+    let dir = std::env::temp_dir().join(format!("flame-fusion-big1-{}", std::process::id())); fs::create_dir_all(&dir)?;
     let file = dir.join("store.log");
     { let store = Arc::new(Store::open(&file)?);
       let l = TcpListener::bind(("127.0.0.1", 0))?; let addr = l.local_addr()?; let stop = Arc::new(AtomicBool::new(false)); let served = Arc::new(AtomicU32::new(0));

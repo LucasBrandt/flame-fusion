@@ -229,7 +229,7 @@ fn find_home(name: &str) -> Option<(&'static str, usize)> {
 // HOMES, turned around.
 static BY_NAME: OnceLock<HashMap<&'static str, (&'static str, usize)>> = OnceLock::new();
 
-// A type in here that rustc has a name for and Verneuil does not know it.
+// A type in here that rustc has a name for and Flame Fusion does not know it.
 pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {
     match t {
         Ty::Con(n, args) if ["fnptr", "of~", "once", "dynfn", HELD].contains(&n.as_str()) => unknown(&args[0], homes),

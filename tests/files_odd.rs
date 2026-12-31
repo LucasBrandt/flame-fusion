@@ -4,7 +4,7 @@ use std::os::unix::fs::*;
 use std::path::Path;
 use std::time::*;
 fn main() {
-    let dir = std::env::temp_dir().join(format!("verneuil-odd-files-{}", std::process::id())); fs::create_dir_all(&dir).unwrap(); std::env::set_current_dir(&dir).unwrap();
+    let dir = std::env::temp_dir().join(format!("flame-fusion-odd-files-{}", std::process::id())); fs::create_dir_all(&dir).unwrap(); std::env::set_current_dir(&dir).unwrap();
     println!("{:?}", fs::read("nope")); println!("{:?}", fs::read(".")); println!("{:?}", fs::read_to_string(".")); println!("{:?}", fs::write(".", "x")); println!("{:?}", fs::write("a/b", "x"));
     println!("{:?}", fs::read("a\0b")); println!("{:?}", File::open("a\0b").map(|_| ())); println!("{:?}", fs::metadata("")); println!("{:?}", fs::read("")); println!("{:?}", fs::create_dir("")); println!("{:?}", fs::create_dir_all("")); 
     fs::write("f", "hello world").unwrap();

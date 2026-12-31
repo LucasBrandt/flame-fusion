@@ -1,12 +1,12 @@
 #!/usr/bin/env ruby
-# Is a package compiled again when something it is made of has changed, and only then? What verneuil-cargo keeps: the
-# program, what build scripts said, and macros. tests/run runs this, with VERNEUIL and VERNEUIL_HOME as for a package.
+# Is a package compiled again when something it is made of has changed, and only then? What fuse-cargo keeps: the
+# program, what build scripts said, and macros. tests/run runs this, with FLAME_FUSION and FLAME_FUSION_HOME as for a package.
 require "fileutils"
 require "rbconfig"
 require "tmpdir"
 require_relative "limit"
 
-CARGO = [RbConfig.ruby, File.expand_path("../bin/verneuil-cargo", __dir__)]
+CARGO = [RbConfig.ruby, File.expand_path("../bin/fuse-cargo", __dir__)]
 FILES = {
   "Cargo.toml" => <<~TOML,
     [package]
@@ -71,8 +71,8 @@ Dir.mktmpdir do |dir|
     FileUtils.mkdir_p(File.dirname(File.join(dir, name)))
     File.write(File.join(dir, name), text)
   end
-  program = File.join(dir, "target/verneuil/again.rb")
-  said = File.join(dir, "target/verneuil/build/again-0.1.0/said")
+  program = File.join(dir, "target/flame-fusion/again.rb")
+  said = File.join(dir, "target/flame-fusion/build/again-0.1.0/said")
   # The time of a file that was written again is another, however quick that went.
   old = Time.at(1_000_000_000)
   # `compiled` and `ran`: whether the program should be compiled now, and the script run.

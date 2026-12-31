@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Makes up types, asks rustc and Verneuil for their size, alignment and field offsets, and compares.
+# Makes up types, asks rustc and Flame Fusion for their size, alignment and field offsets, and compares.
 #
 #   dev/layouts [count [seed]]
 require "fileutils"
@@ -74,12 +74,12 @@ File.write("#{path}.rs", source)
 out, ok = Limit.both("rustc", "--edition", "2021", "-A", "warnings", "-o", path, "#{path}.rs")
 abort out.lines.grep(/^error/).first(5).join unless ok.success?
 want = `#{path}`.lines
-out, ok = Limit.both(File.join(ROOT, "target/debug/verneuil"), "#{path}.rs", "-o", "#{path}.rb")
+out, ok = Limit.both(File.join(ROOT, "target/debug/fuse"), "#{path}.rs", "-o", "#{path}.rb")
 abort out.lines.first(5).join unless ok.success?
 got = Limit.both("ruby", "#{path}.rb")[0].lines
 bad = want.zip(got).reject { |a, b| a == b }
 bad.first(12).each do |a, b|
-  puts "rustc #{a.chomp}   verneuil #{b.to_s[/\S+ \S+$/]}"
+  puts "rustc #{a.chomp}   fuse #{b.to_s[/\S+ \S+$/]}"
   name = a[/T\d+/]
   puts "    #{source[/^(#\[.*\n)?.*\b#{name} \{.*/].tr("\n", " ")}" if name
 end

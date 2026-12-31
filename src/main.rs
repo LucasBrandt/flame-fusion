@@ -1,4 +1,4 @@
-// Verneuil: feed it rust, get a ruby.
+// Flame Fusion: feed it rust, get a ruby.
 mod ast;
 mod bounds;
 mod bridge;
@@ -77,8 +77,8 @@ RubyVM::InstructionSequence.compile($below[0], __FILE__, File.expand_path(__FILE
 __END__
 "#;
 
-const USAGE: &str = "usage: verneuil [options] file.rs      prints it as Ruby, to run with `ruby`
-       verneuil [options] Cargo.toml   a package, or its directory: see verneuil-cargo --help
+const USAGE: &str = "usage: fuse [options] file.rs      prints it as Ruby, to run with `ruby`
+       fuse [options] Cargo.toml   a package, or its directory: see fuse-cargo --help
 
   -o FILE       write the Ruby there instead of stdout
   --test        write a program that runs the #[test] functions
@@ -92,7 +92,7 @@ const USAGE: &str = "usage: verneuil [options] file.rs      prints it as Ruby, t
   --unchecked   integers that overflow wrap around, as after `cargo build --release`";
 
 fn refuse(why: &str) -> ! {
-    eprintln!("error: {}; verneuil --help says what there is", why);
+    eprintln!("error: {}; fuse --help says what there is", why);
     std::process::exit(2)
 }
 
@@ -137,7 +137,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, un
     gen.cx.low = user.low;
     gen.says_names = says_names;
     gen.cx.fine = types::is_fine();
-    gen.cx.tells = std::env::var("VERNEUIL_UNSETTLED").is_ok();
+    gen.cx.tells = std::env::var("FLAME_FUSION_UNSETTLED").is_ok();
     gen.test = user.testing();
     gen.cx.in_scope = user.names.imported();
     gen.cx.names = Rc::clone(&user.names);
@@ -169,13 +169,13 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, un
             }
             if why.is::<infer::Unsaid>() {
                 *wanted = gen.cx.unsaid_in.take();
-                if std::env::var("VERNEUIL_MISSED").is_ok() {
+                if std::env::var("FLAME_FUSION_MISSED").is_ok() {
                     eprintln!("compiled again for the types in {}", wanted.iter().map(|w| if w.failed { "?" } else { w.key.as_str() }).collect::<Vec<_>>().join(", "));
                 }
                 return compile(std, user, says_names, unchecked, lines, keep_going, known, wanted);
             }
             if let Some(Missing(name)) = why.downcast_ref::<Missing>() {
-                if std::env::var("VERNEUIL_MISSED").is_ok() {
+                if std::env::var("FLAME_FUSION_MISSED").is_ok() {
                     eprintln!("looked up late: {}", name);
                 }
                 std.read_late(&[name.clone()].into_iter().collect());
@@ -214,13 +214,13 @@ fn host_cfgs() -> Vec<String> {
     out
 }
 
-// `verneuil path/to/Cargo.toml` is the business of verneuil-cargo, which calls this program back.
+// `fuse path/to/Cargo.toml` is the business of fuse-cargo, which calls this program back.
 fn build_package(args: &Vec<String>) -> ! {
     let me = std::env::current_exe().unwrap_or_default();
     let dir = me.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-    let tools = [dir.join("verneuil-cargo"), dir.join("../../bin/verneuil-cargo")];
+    let tools = [dir.join("fuse-cargo"), dir.join("../../bin/fuse-cargo")];
     let Some(tool) = tools.iter().find(|t| t.is_file()) else {
-        eprintln!("error: verneuil-cargo is not next to {}", me.display());
+        eprintln!("error: fuse-cargo is not next to {}", me.display());
         std::process::exit(1)
     };
     let mut command = std::process::Command::new("ruby");
@@ -228,7 +228,7 @@ fn build_package(args: &Vec<String>) -> ! {
     if !args.iter().any(|a| a == "-o") {
         command.args(["-o", "-"]);
     }
-    match command.env("VERNEUIL", &me).status() {
+    match command.env("FLAME_FUSION", &me).status() {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(e) => {
             eprintln!("error: cannot run ruby: {}", e);
@@ -260,7 +260,7 @@ fn work() {
     let mut notes = String::new();
     let mut output = String::new();
     let mut bare = false;
-    let mut full = std::env::var("VERNEUIL_FULL_RUNTIME").is_ok();
+    let mut full = std::env::var("FLAME_FUSION_FULL_RUNTIME").is_ok();
     let mut also = String::new();
     let mut unchecked = false;
     let mut lines = false;
@@ -305,7 +305,7 @@ fn work() {
             }
             "--test" => test = true,
             "--plan" => plan = true,
-            "--notes" => notes = args.next().unwrap_or_default(), // for verneuil-cargo: where to write which files and variables this depends on
+            "--notes" => notes = args.next().unwrap_or_default(), // for fuse-cargo: where to write which files and variables this depends on
             "--keep-going" => keep_going = true,
             "--edition" => edition = args.next().unwrap_or_default().parse().unwrap_or(0),
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
@@ -380,7 +380,7 @@ fn work() {
         let mut gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known, &mut wanted);
         while !gen.complete {
             let more = gen.found.into_wanted();
-            if std::env::var("VERNEUIL_MISSED").is_ok() {
+            if std::env::var("FLAME_FUSION_MISSED").is_ok() {
                 eprintln!("compiled again for {:?}", more.difference(&known).collect::<Vec<_>>());
             }
             known.extend(more);

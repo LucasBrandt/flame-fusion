@@ -527,7 +527,7 @@ pub fn now_compiling(id: usize) {
 fn print_trail() {
     let trail = TRAIL.lock().unwrap();
     let mut id = COMPILING.load(Ordering::Relaxed);
-    let steps = if std::env::var("VERNEUIL_TRAIL").is_ok() { 40 } else { 3 };
+    let steps = if std::env::var("FLAME_FUSION_TRAIL").is_ok() { 40 } else { 3 };
     for _ in 0..steps {
         let Some((from, name)) = trail.get(id) else { return };
         eprintln!("  while compiling {}", name);

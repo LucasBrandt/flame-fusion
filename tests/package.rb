@@ -15,7 +15,7 @@ def difference(ours, theirs, where = "stderr")
 end
 
 # The first error in what a compiler said, on one line: `cargo run` of a package with a fail.out and
-# Verneuil have to agree on this. rustc keeps what a macro panicked with for a note further down.
+# Flame Fusion have to agree on this. rustc keeps what a macro panicked with for a note further down.
 def first_error(text)
   message, place = text.match(/^error(?:\[E\d+\])?: (.*)\n *--> (.*?:\d+)/)&.captures || text.match(/^error: (.*)\n(?:.*\n)*? *--> (.*?:\d+)/)&.captures
   help = text[/help: message: (.*)/, 1]
@@ -26,7 +26,7 @@ end
 def package(want, copy, env)
   FileUtils.cp_r(File.dirname(want), copy)
   command = File.basename(want, ".out")
-  cargo = [RbConfig.ruby, File.expand_path("../bin/verneuil-cargo", __dir__)]
+  cargo = [RbConfig.ruby, File.expand_path("../bin/fuse-cargo", __dir__)]
   env = { "CARGO_BUILD_JOBS" => "1" }.merge(env)
   if command == "fail"
     got = Dir[File.join(copy, "src/bin/*.rs")].sort.map do |f|

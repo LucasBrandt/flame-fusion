@@ -9,7 +9,7 @@ RubyVM::InstructionSequence.compile($below[0], __FILE__, File.expand_path(__FILE
 __END__
 # frozen_string_literal: true
 
-# The Verneuil runtime: enough of Rust's standard library, wearing Ruby's clothes.
+# The Flame Fusion runtime: enough of Rust's standard library, wearing Ruby's clothes.
 require "set"
 require "monitor"
 require "rbconfig"
@@ -1224,7 +1224,7 @@ module Rust
 
     # Cloning an iterator clones its position, not what it borrows.
     def deep_dup
-      raise Panic, "Verneuil cannot clone this iterator" if @pull
+      raise Panic, "Flame Fusion cannot clone this iterator" if @pull
       dup.tap { |it| it.fork }
     end
 
@@ -2972,7 +2972,7 @@ module Rust
     def radix(x, base, prefix) = number("", @opts[:alt] ? prefix : "", x.to_s(base))
 
     def hex(x)
-      x &= (1 << (@opts[:bits] || raise("Verneuil cannot tell how wide the negative number in this {:x?} is"))) - 1 if x < 0
+      x &= (1 << (@opts[:bits] || raise("Flame Fusion cannot tell how wide the negative number in this {:x?} is"))) - 1 if x < 0
       number("", @opts[:alt] ? "0x" : "", @opts[:hex] == "X" ? x.to_s(16).upcase : x.to_s(16))
     end
 
@@ -3782,10 +3782,10 @@ module Rust
       exit(101)
     rescue FrozenError => e
       # What was made from the bytes of something else, and has no way to change them.
-      raise NotImplementedError, "this would have to change something through a pointer of another type, which Verneuil cannot do here: #{e.message[/\A[^:]*/]}"
+      raise NotImplementedError, "this would have to change something through a pointer of another type, which Flame Fusion cannot do here: #{e.message[/\A[^:]*/]}"
     end
 
-    # Ruby's own errors are bugs of Verneuil's; a destructor's complaint must not hide them.
+    # Ruby's own errors are bugs of Flame Fusion's; a destructor's complaint must not hide them.
     def panicking? = PANICS.any? { |c| c === $! } || $!.is_a?(NameError) || $!.is_a?(TypeError) || $!.is_a?(ArgumentError)
 
     def panic_message(e)
@@ -4751,7 +4751,7 @@ module Rust
     end
 
     def read_spec(text, args)
-      m = SPEC.match(text) or raise("Verneuil does not know the format spec {:#{text}}")
+      m = SPEC.match(text) or raise("Flame Fusion does not know the format spec {:#{text}}")
       fill, align, plus, minus, alt, zero, width, prec, type = m.captures
       raise Panic, "Formatting argument out of range" if args.first(2).any? { |n| n.is_a?(::Integer) && n > 65535 }
       { fill: fill, align: align, plus: plus, minus: minus, alt: alt, pretty: alt, zero: zero,
@@ -5250,7 +5250,7 @@ class String
 end
 
 # Memory, for programs that look at it: raw pointers, layouts, unions, allocation. Values stay
-# ordinary Ruby objects. What Verneuil adds is, for each type a pointer can point at, a
+# ordinary Ruby objects. What Flame Fusion adds is, for each type a pointer can point at, a
 # description of its layout (Rust::T), and for each thing pointed at, a Mem: something with an
 # address, holding typed values at byte offsets. Reading through the type that was written gives
 # the very same object; reading through another one goes by way of the bytes.
@@ -5287,7 +5287,7 @@ module Rust
     def fix(v) = in_place? ? v.freeze : v # (not what it only points at)
     def nested? = false # Is it numbers only, and some of them in arrays or structs of their own?
     def handle? = false
-    def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
+    def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Flame Fusion does not model")
     def parts(_value) = []
     def tag_of(_value) = [] # the bytes that say which variant this is, and are no part: where, and what
     # What was in a place without a size: a closure that holds nothing may be asked for there again.
@@ -7191,7 +7191,7 @@ module Rust
     # A field of what this points at.
     def field(off, type) = Ptr.new(@mem, @at + off, type)
     def lost? = @mem && @mem.home == :lost
-    def place = lost? ? raise(Unsupported, "Verneuil lost track of where this reference points") : @mem.outermost(@at)
+    def place = lost? ? raise(Unsupported, "Flame Fusion lost track of where this reference points") : @mem.outermost(@at)
 
     # Lets the objects on the way learn what they are part of.
     def settle

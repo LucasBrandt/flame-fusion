@@ -91,7 +91,7 @@ impl Gen {
         let t = strip(t);
         let n = con_name(&t);
         if !self.own_ne.is_empty() && self.leads_to(&t, &|x| self.insides(x), &|x| show(x) != show(&t) && self.asks_eq(x)) {
-            die(self.line, &format!("a LinkedList inside of a `{}` compares its items with `==`, other lists with `!=`: Verneuil cannot tell them apart there, and `ne` is written by hand", show(&t)));
+            die(self.line, &format!("a LinkedList inside of a `{}` compares its items with `==`, other lists with `!=`: Flame Fusion cannot tell them apart there, and `ne` is written by hand", show(&t)));
         }
         if !is_int(&n) && !is_float(&n) && !["bool", "char", "str", "String"].contains(&n.as_str()) {
             let shown = show(&t);
@@ -322,7 +322,7 @@ impl Gen {
         if self.loud_order && sig.name == "split_off" {
             let key = payload(&strip(t)).first().cloned().unwrap_or(unit());
             if self.has_loud_order(&key) {
-                die(line, "the order of these keys does more than compare, and Verneuil does not know how often `split_off` asks for it");
+                die(line, "the order of these keys does more than compare, and Flame Fusion does not know how often `split_off` asks for it");
             }
         }
     }

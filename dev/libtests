@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Runs the standard library's own tests, coretests, alloctests and std/tests, through Verneuil.
+# Runs the standard library's own tests, coretests, alloctests and std/tests, through Flame Fusion.
 #
 #   dev/libtests              everything; prints a summary and what changed against dev/libtests.failing
 #   dev/libtests alloc::vec   only tests whose name contains one of these; prints each failure
@@ -189,7 +189,7 @@ class Suite
     text.scan(/^test (\S+)(?: - should panic)? \.\.\. (?:.*?)(ok|FAILED|ignored)(?:, .*)?$/).to_h { |n, said| [n, [said, printed[n].to_s.strip]] }
   end
 
-  # A copy for Verneuil, without the items that stop it before it gets to any test. => what those are, and what nothing helped against.
+  # A copy for Flame Fusion, without the items that stop it before it gets to any test. => what those are, and what nothing helped against.
   def ready
     FileUtils.rm_rf(@work)
     FileUtils.mkdir_p(@work)
@@ -243,7 +243,7 @@ class Suite
     end
     done, rest = {}, names
     until rest.empty?
-      out, err, status = run(ALONE.merge("VERNEUIL_TEST_LIMIT" => "15", "VERNEUIL_TEST_WAIT" => "60"), RbConfig.ruby, "--disable-gems", ruby(part), "--show-output", *(rest.size == names.size ? [] : ["--exact", *rest]), limit: 240)
+      out, err, status = run(ALONE.merge("FLAME_FUSION_TEST_LIMIT" => "15", "FLAME_FUSION_TEST_WAIT" => "60"), RbConfig.ruby, "--disable-gems", ruby(part), "--show-output", *(rest.size == names.size ? [] : ["--exact", *rest]), limit: 240)
       return divide(part, names) if names.size > 1 && !out.match?(/^running \d+ test/)
       said = results(out).slice(*rest)
       done.merge!(said.to_h { |n, (word, why)| [n, verdict(n, word, why)] })

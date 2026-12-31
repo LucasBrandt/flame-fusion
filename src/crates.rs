@@ -1,5 +1,5 @@
 // The crates of one program, and what each was compiled with. A lone file makes a graph of one;
-// for a package, bin/verneuil-cargo works the graph out and writes it down as a plan:
+// for a package, bin/fuse-cargo works the graph out and writes it down as a plan:
 //
 //   cfg unix                       before the first crate: true everywhere
 //   root DIR                       where cargo would run rustc: paths are shown from here

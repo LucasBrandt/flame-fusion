@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Cargo packages for Verneuil. Reads Cargo.toml and Cargo.lock, works out which crates at which
+# Cargo packages for Flame Fusion. Reads Cargo.toml and Cargo.lock, works out which crates at which
 # versions with which features make up a program, downloads what is missing from crates.io, and
 # hands the compiler a plan. Needs only Ruby.
 #
@@ -60,9 +60,9 @@ module Say
 end
 
 USAGE = <<~TEXT
-  usage: verneuil-cargo COMMAND [options] [path to a package or its Cargo.toml] [-- arguments]
+  usage: fuse-cargo COMMAND [options] [path to a package or its Cargo.toml] [-- arguments]
 
-    build     compile to Ruby: into target/verneuil/, or wherever -o says
+    build     compile to Ruby: into target/flame-fusion/, or wherever -o says
     run       build, then run
     test      build every test target with --test, then run them; arguments go to the runner
     plan      print what the compiler would be told
@@ -342,7 +342,7 @@ module Registry
     attr_accessor :offline
   end
 
-  def self.cache = @cache ||= ENV["VERNEUIL_HOME"] || File.join(ENV["XDG_CACHE_HOME"] || File.expand_path("~/.cache"), "verneuil")
+  def self.cache = @cache ||= ENV["FLAME_FUSION_HOME"] || File.join(ENV["XDG_CACHE_HOME"] || File.expand_path("~/.cache"), "flame-fusion")
   def self.cargo_home = ENV["CARGO_HOME"] || File.expand_path("~/.cargo")
 
   # The whole request: a path made of a crate's public name, and these headers.
@@ -750,7 +750,7 @@ class Plan
     @opts = opts
     dir = File.expand_path(opts[:path])
     dir = File.dirname(dir) if File.basename(dir) == "Cargo.toml"
-    File.exist?(File.join(dir, "Cargo.toml")) or stop("there is no Cargo.toml in #{dir}. For a single file there is `verneuil`; for help, verneuil-cargo --help")
+    File.exist?(File.join(dir, "Cargo.toml")) or stop("there is no Cargo.toml in #{dir}. For a single file there is `fuse`; for help, fuse-cargo --help")
     @root = choose_member(dir)
     @graphs = {}
     @tasks = {}
@@ -758,7 +758,7 @@ class Plan
   end
 
   def home = root.workspace ? root.workspace["dir"] : root.dir
-  def out_dir = File.join(home, "target", "verneuil")
+  def out_dir = File.join(home, "target", "flame-fusion")
 
   # Versions and features feed on each other: a feature can bring in a dependency, whose own
   # features count too. Repeat until nothing is missing.
@@ -1010,7 +1010,7 @@ class Plan
       deps.each { |extern, i| out << "dep #{extern} #{i}" }
       package_env(p).each { |k, v| out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
     end.join("\n") + "\n"
-    key = Digest::SHA256.hexdigest([Compiler.digest, Compiler.sum(File.join(__dir__, "verneuil-rustc")), text, script_env(p, "")].inspect)
+    key = Digest::SHA256.hexdigest([Compiler.digest, Compiler.sum(File.join(__dir__, "fuse-rustc")), text, script_env(p, "")].inspect)
     dir = p.from_registry ? File.join(Registry.cache, "build", "#{p.name}-#{p.version}-#{key[0, 32]}") : File.join(out_dir, "build", "#{p.name}-#{p.version}")
     FileUtils.mkdir_p(File.join(dir, "out"))
     said = File.open(File.join(dir, ".lock"), File::RDWR | File::CREAT) do |lock|
@@ -1064,7 +1064,7 @@ class Plan
 
   def script_env(p, dir)
     env = package_env(p).transform_values(&:to_s)
-    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => @opts[:unchecked] ? "release" : "debug", "OPT_LEVEL" => @opts[:unchecked] ? "3" : "0", "DEBUG" => (!@opts[:unchecked]).to_s, "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"), "RUSTDOC" => File.join(__dir__, "verneuil-rustdoc"),
+    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => @opts[:unchecked] ? "release" : "debug", "OPT_LEVEL" => @opts[:unchecked] ? "3" : "0", "DEBUG" => (!@opts[:unchecked]).to_s, "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "fuse-rustc"), "RUSTDOC" => File.join(__dir__, "fuse-rustdoc"),
       "CARGO_CFG_FEATURE" => @features.on[p.id].keys.sort.join(","), "CARGO_ENCODED_RUSTFLAGS" => "")
     env["CARGO_CFG_DEBUG_ASSERTIONS"] = "" if profile(false)["debug-assertions"]
     @features.on[p.id].each_key { |f| env["CARGO_FEATURE_#{f.upcase.tr("-", "_")}"] = "1" }
@@ -1078,8 +1078,8 @@ class Plan
 end
 
 module Compiler
-  HOSTED = !ENV["VERNEUIL"]
-  COMMAND = HOSTED ? [RbConfig.ruby, File.join(__dir__, "verneuil")] : [File.expand_path(ENV["VERNEUIL"])]
+  HOSTED = !ENV["FLAME_FUSION"]
+  COMMAND = HOSTED ? [RbConfig.ruby, File.join(__dir__, "fuse")] : [File.expand_path(ENV["FLAME_FUSION"])]
   # It would start itself again to get this much stack.
   SETUP = HOSTED ? { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" } : {}
   TURNS = SizedQueue.new((ENV["CARGO_BUILD_JOBS"] || Etc.nprocessors).to_i.clamp(1, 64))
@@ -1116,7 +1116,7 @@ module Compiler
   # Compiles BASE.plan, unless the outcome is there already.
   def self.make(name, base, out, flags)
     notes, stamp = "#{base}.notes", "#{base}.stamp"
-    now = -> { [digest, sum("#{base}.plan"), flags.inspect, ENV.select { |k, _| k.start_with?("VERNEUIL_") }.inspect, used(notes), sum(out)].join("\n") }
+    now = -> { [digest, sum("#{base}.plan"), flags.inspect, ENV.select { |k, _| k.start_with?("FLAME_FUSION_") }.inspect, used(notes), sum(out)].join("\n") }
     keeps = !flags.include?("--keep-going") # what that has to say is said every time
     return ["", true] if keeps && File.exist?(stamp) && File.exist?(out) && File.binread(stamp) == now.().b
     FileUtils.rm_f(stamp)
@@ -1150,7 +1150,7 @@ def options(args)
     when "-h", "--help"
       puts USAGE
       exit
-    when /\A-/ then stop "there is no option #{a}; verneuil-cargo --help says what there is"
+    when /\A-/ then stop "there is no option #{a}; fuse-cargo --help says what there is"
     else o[:path] ? o[:rest] << a : o[:path] = a
     end
   end
@@ -1246,7 +1246,7 @@ end
 
 # (dev/crates gives each program only so many seconds of a processor, however busy the machine is.)
 def run_tests(env, program, args, dir)
-  seconds = ENV["VERNEUIL_TESTS_CPU"]&.to_i
+  seconds = ENV["FLAME_FUSION_TESTS_CPU"]&.to_i
   return 0 if system(env, RbConfig.ruby, program, *args, chdir: dir, **(seconds ? { rlimit_cpu: [seconds, seconds + 5] } : {}))
   puts "stopped after #{seconds} s of CPU" if seconds && $?.termsig == Signal.list["XCPU"]
   $stdout.flush
@@ -1254,7 +1254,7 @@ def run_tests(env, program, args, dir)
 end
 
 def main(args)
-  ENV["VERNEUIL_RUBY"] ||= RbConfig.ruby # for running macros
+  ENV["FLAME_FUSION_RUBY"] ||= RbConfig.ruby # for running macros
   o = options(args)
   plan = Plan.new(o)
   if o[:command] == "fetch"

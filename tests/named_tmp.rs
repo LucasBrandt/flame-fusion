@@ -1,4 +1,4 @@
-// A variable called `tmp`, as often as one likes, is none of those that Verneuil makes up.
+// A variable called `tmp`, as often as one likes, is none of those that Flame Fusion makes up.
 #[derive(Debug, Clone, PartialEq)]
 enum Part { Name(String), Pair(Box<Part>, Box<Part>), Many(Vec<Part>), None }
 use Part::*;

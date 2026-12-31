@@ -48,7 +48,7 @@ fn ty<T: Any + ?Sized>(x: &T) -> bool { x.type_id() == TypeId::of::<Box<dyn Any>
 '''
 
 BUF = "let mut b = [0; {k}]; show("
-# (No `dyn IndexMut`, `dyn DerefMut` or `dyn AddAssign`: Verneuil refuses those.) For each trait: values, and what can be done with `r: &mut Box<dyn Tr>`; {k} is a small number, {v} another value.
+# (No `dyn IndexMut`, `dyn DerefMut` or `dyn AddAssign`: Flame Fusion refuses those.) For each trait: values, and what can be done with `r: &mut Box<dyn Tr>`; {k} is a small number, {v} another value.
 KINDS = {
     "Read": (['rr("abcdef", 2)', 'rr("héllo", 3)', 'rr("abcdefghijk", 9)', 'rr("abc", 0)', 'Q(rr("xyz", 1))', 'Cursor::new(vec![97u8, 98, 99, 10, 100])', '&b"slice of it"[..]', 'io::empty()', 'io::repeat(b\'z\').take(4)', 'rr("ab", 1).chain(&b"cd"[..])', 'BufReader::with_capacity(3, rr("abcdef", 4))', 'VecDeque::from(vec![65u8, 66, 67])', '(Box::new(rr("boxed", 2)) as Box<dyn Read>)', 'Cursor::new([255u8, 254])', 'rr("abcdef", 2).take(3)'], [
         BUF + "r.read(&mut b)); show(b);", BUF + "r.read_exact(&mut b)); show(b);", "let mut v = vec![1]; show(r.read_to_end(&mut v)); show(v);", 'let mut s = String::from("s"); show(r.read_to_string(&mut s)); show(s);', "let mut v = vec![]; show(r.by_ref().take({k}).read_to_end(&mut v)); show(v);", "let mut v = vec![]; show(r.take({k}).read_to_end(&mut v)); show(v);",

@@ -1,4 +1,4 @@
-# Programs from public repositories, written without a thought of Verneuil, for dev/wild. No source of theirs is kept
+# Programs from public repositories, written without a thought of Flame Fusion, for dev/wild. No source of theirs is kept
 # in this repository, only where it is. YAML: a name, then
 #   repo, commit, licence   github.com/repo; dev/wild takes exactly this commit
 #   dir                     a package; or, for a file on its own, `lib` or `main` (put in place of that of `dir`, if both)
@@ -10,12 +10,12 @@
 #   kind: crates            uses crates.io; the rest is std only. dev/wild.locks has versions that were on this machine already,
 #                           read by many, instead of the old ones some of the repositories name
 #
-# The rule they were chosen by, written down before Verneuil saw any of them: so many from each repository, in this order:
+# The rule they were chosen by, written down before Flame Fusion saw any of them: so many from each repository, in this order:
 # rust-rosetta 3, TheAlgorithms 3 (one of a directory), exercism 2, benchmarksgame 2, Programming Rust 2, BurntSushi 2,
 # command-line-rust 2, the book 1, rustlings 1, timvisee 1, EbTech 1. In a repository the first in order of paths that
 # have 50 to 1500 lines, are harmless as far as reading them shows, build with our rustc, come with their input or need
 # none, print the same twice, and take less than 10 seconds natively. What has no main is run as its tests. None is
-# ever replaced because Verneuil fails on it. READ a program, all of it and its Cargo.toml, before adding it: this runs it.
+# ever replaced because Flame Fusion fails on it. READ a program, all of it and its Cargo.toml, before adding it: this runs it.
 #
 # One of the twenty, rosetta-24-game-solve, turned out not to end natively either (it starts its permutations over each time),
 # so there are nineteen that count. Nothing took its place: twenty is what the owner of this machine agreed to.
@@ -41,7 +41,7 @@
 #   - no build.rs, no procedural macro of its own, nothing that reading it leaves doubtful: files outside of its directory, other
 #     programs, the environment, `unsafe` that does more than to be fast.
 # If none of the 15 does, one from the spare lines, in order, of the same kind (std or crates).
-# All of that is decided by reading. cargo and Verneuil run only on the twenty, so one that then does not build, or is
+# All of that is decided by reading. cargo and Flame Fusion run only on the twenty, so one that then does not build, or is
 # too slow, or says something else each time, counts as one of them, and nothing takes its place.
 #   std: lisp interpreter; brainfuck; json parser; game of life; huffman; sudoku solver; ray tracer; markdown parser;
 #        virtual machine; data structures
@@ -50,7 +50,7 @@
 #   spare std: forth; tokenizer; matrix; lz77; minesweeper; base64; sorting algorithms; elevator simulation
 #   spare crates: roman numerals; toml; graph algorithms; diff; monkey interpreter; cellular automata; poker; text wrap
 #
-# What came of it on 2026-12-29, all by reading and before cargo or Verneuil ran on any. The std lines and the spare std lines
+# What came of it on 2026-12-29, all by reading and before cargo or Flame Fusion ran on any. The std lines and the spare std lines
 # together gave nine programs and not ten, so a third one came from the spare crates lines: nine std, eleven crates.
 # Passed over, line by line, up to the one taken (nothing is said of those without a licence that GitHub knows):
 #   brainfuck: huonw/brainfuck_macros (procedural macro)
@@ -82,7 +82,7 @@
 # csv2html gets the first command of its README that prints something and whose input is there; embed-forth what its README says to type, and `bye`;
 # lambda-rlci the only input that its README gives.
 #
-# The first score, with Verneuil as it was at 126ac9d and nothing fixed: std 5 of 9 right, 2 rejected, 2 wrong; crates 5 of 11 right,
+# The first score, with Flame Fusion as it was at 126ac9d and nothing fixed: std 5 of 9 right, 2 rejected, 2 wrong; crates 5 of 11 right,
 # 3 rejected, 2 wrong, 1 that does not count. Too slow: none, once compiled. Seconds are with starting up, natively too.
 #   lisp-in-macros       wrong     test list: FAILED for ok
 #   brainfuck-in-types   rejected  cannot find `Self::LENGTH`
@@ -95,7 +95,7 @@
 #   tree-mem-sort        right     0.1 s, natively 0.19 s
 #   asciimath            wrong     test func_args: FAILED for ok
 #   mr-regex             right     0.1 s, natively 0.18 s
-#   mazegen              no score  natively Wilson's algorithm fails its own test one time in five. (Verneuil rejects it: `libc::open` in getrandom 0.1)
+#   mazegen              no score  natively Wilson's algorithm fails its own test one time in five. (Flame Fusion rejects it: `libc::open` in getrandom 0.1)
 #   lambda-rlci          rejected  the build script of stacker: no method `to_os_string` on `&Path`
 #   microsat             right     0.2 s, natively 0.20 s
 #   csv2html             right     0.3 s, natively 0.35 s
@@ -121,14 +121,14 @@
 #     the environment, `unsafe` that does more than to be fast;
 #   - a program or a library with a purpose: no collection of exercises, no course work in many small binaries, no wrapper of something else.
 # If none of the 30 does, one from the spare lines, in order, of the same kind; if the spare lines of a kind are used up, of the other kind.
-# All of that is decided by reading. cargo and Verneuil run only on the twenty; one that then does not build, or is too slow, or says something
-# else each time, counts as one of them, and nothing takes its place. That Verneuil may fail on something is no reason for anything.
+# All of that is decided by reading. cargo and Flame Fusion run only on the twenty; one that then does not build, or is too slow, or says something
+# else each time, counts as one of them, and nothing takes its place. That Flame Fusion may fail on something is no reason for anything.
 #   std: cpu emulator; assembler; text adventure; ini parser; bigint; hexdump; turing machine; spell checker; scheduling simulator; bank
 #   crates: static site generator; log analyzer; template engine; sql parser; compiler; subtitle; calendar; unit converter; k-means; json query
 #   spare std: trie; morse; tokenizer language; priority queue; connect four; checksum; cipher; state machine; inventory; matrix determinant; wc
 #   spare crates: bibtex; assembler; interpreter; invoice; color palette; changelog; knapsack; music theory; word frequency; todo; dice notation; geometry
 #
-# What came of it on 2026-12-30, all by reading and before cargo or Verneuil ran on any: ten std, ten crates. Passed over, line by line, up to the
+# What came of it on 2026-12-30, all by reading and before cargo or Flame Fusion ran on any: ten std, ten crates. Passed over, line by line, up to the
 # one taken (nothing is said of those without a licence that GitHub knows, nor of workspaces and build scripts):
 #   cpu emulator: mediatek-pcm-emu (needs a firmware), rust-r8, sv-cpu (too short), emu6502 (endless, sleeps), ik8bvm (too long), others crates: none
 #   assembler: jvm-assembler, crustal (too long). text adventure: CursedInting (no input shown, no tests): none
@@ -152,7 +152,7 @@
 #     fox32asm, ggbasm (too long)
 # kmeansn gets the first command of its README, with the file of that name in examples/.
 #
-# The first score, on 2026-12-30 with Verneuil as it was at 22a358dc and nothing fixed: std 10 of 10 right; crates 7 of 10 right, 3 rejected; none
+# The first score, on 2026-12-30 with Flame Fusion as it was at 22a358dc and nothing fixed: std 10 of 10 right; crates 7 of 10 right, 3 rejected; none
 # wrong, none refused while running. Every step of it ran in the sandbox. The three:
 #   gempost              rejected  the macro crate pest_derive 2.7.6: unsupported item starting with `*`, in pest_generator
 #   sunrise              rejected  macro `relative_eq!` is not supported (of the crate approx)
@@ -167,7 +167,7 @@
 # Left out, as they do not build natively, by cargo test on the stable compiler: stelar-labs/opis-rs (nine errors in its own tests);
 # quickwit-oss/levenshtein-automata and the first spare one of std, advancedresearch/debug_sat (both want nightly's `feature(test)`).
 # Come in for them: sorting-rs and incr-stats.
-# The first score, on 2026-12-31 with Verneuil as it was at a0d8b2aa and nothing fixed: std 14 of 20 right, 6 rejected; crates 17 of 20 right,
+# The first score, on 2026-12-31 with Flame Fusion as it was at a0d8b2aa and nothing fixed: std 14 of 20 right, 6 rejected; crates 17 of 20 right,
 # 1 rejected, 2 wrong. Every step of it ran in the sandbox. The nine:
 #   asm6502              wrong     its test parse_absolute_dec fails
 #   risp                 wrong     its test test_flatten_into fails

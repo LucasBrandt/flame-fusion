@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# How fast are the programs that Verneuil makes? Runs the ones in this directory, which do what programs do that take
+# How fast are the programs that Flame Fusion makes? Runs the ones in this directory, which do what programs do that take
 # long, and counts instructions as dev/budget does, in units of the same yardstick, without what an empty program takes.
 # What they print must be what rustc's program printed (NAME.out).
 #
@@ -14,7 +14,7 @@ Dir.chdir(File.expand_path("../..", __dir__))
 LAST = "dev/speed/last"
 YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
 keep = ARGV.delete("--keep")
-compiler = ENV["VERNEUIL"] || "target/debug/verneuil"
+compiler = ENV["FLAME_FUSION"] || "target/debug/fuse"
 names = ARGV.empty? ? Dir["dev/speed/*.rs"].map { |f| File.basename(f, ".rs") }.sort : ARGV
 last = File.exist?(LAST) ? File.readlines(LAST).to_h { |l| l.split.then { |n, x| [n, x.to_f] } } : {}
 

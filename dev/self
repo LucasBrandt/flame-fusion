@@ -2,6 +2,6 @@
 # Does the compiler still compile itself, and does the result do the same again? Needs cargo.
 cd "$(dirname "$0")/.."
 cargo build --message-format short 2>&1 | grep -E "^error|: error" && exit 1
-ruby tests/limit.rb 120 target/debug/verneuil src/main.rs -o target/stage1.rb || exit 1
+ruby tests/limit.rb 120 target/debug/fuse src/main.rs -o target/stage1.rb || exit 1
 ruby tests/limit.rb 600 ruby target/stage1.rb src/main.rs -o target/stage2.rb || exit 1
 cmp target/stage1.rb target/stage2.rb && echo "reproduces itself"

@@ -1,28 +1,30 @@
-# Verneuil
+# Flame Fusion
 
 **A Rust-to-Ruby compiler.**
 
 [Several](https://github.com/roundhouse-rb/roundhouse) [fine](https://github.com/c0ze/Rutile) [projects](https://intertwingly.net/blog/2026/04/16/Railcar-Rust.html) will take your Ruby code and turn it into Rust, for some reason.
-Verneuil gives you the opposite: finally, you can experience all the ergonomic benefits of developing in Rust,
+Flame Fusion gives you the opposite: finally, you can experience all the ergonomic benefits of developing in Rust,
 then execute with the blistering performance of your preferred Ruby runtime.
 
-Verneuil takes a Rust program and turns it into functionally identical Ruby:
+Flame Fusion takes a Rust program and turns it into functionally identical Ruby:
 the same output, the same panics, the same exit code, values dropped in the same order.
 
-Verneuil is written in Rust. It can compile itself and produce `bin/verneuil`:
+Flame Fusion is written in Rust. It can compile itself and produce `bin/fuse`:
 4 MB of the most beautiful Ruby you'll never read, byte-for-byte reproducible (of course).
 
-You can use `bin/verneuil` to run (almost) any Rust program without installing Rust. All you need is Ruby 3.4+.
+You can use `bin/fuse` to run (almost) any Rust program without installing Rust. All you need is Ruby 3.4+.
 
-Verneuil is an independent implementation of Rust.
+Flame Fusion is an independent implementation of Rust.
 It implements its own lexing, parsing, hygienic macro expansion (including procedural macros),
 cross-crate name resolution, type inference, trait resolution, and monomorphisation.
-Ruby is emitted directly from the typed syntax tree, with moves and drops handled by Verneuil itself.
+Ruby is emitted directly from the typed syntax tree, with moves and drops handled by Flame Fusion itself.
 There is no MIR or equivalent intermediate representation. I don't know what any of this means, but hell yeah.
+
+
 
 ## Conformance
 
-Each program is built with rustc 1.101.0 and with Verneuil. A program passes if output and exit code are the same.
+Each program is built with rustc 1.101.0 and with Flame Fusion. A program passes if output and exit code are the same.
 
 | Programs | Total | Pass | Fail | Too slow to tell |
 |---|--:|--:|--:|--:|
@@ -36,47 +38,50 @@ Each program is built with rustc 1.101.0 and with Verneuil. A program passes if 
 | Projects from GitHub | 40 | 39 | 1 | 0 |
 
 Tests that require nightly Rust are not counted.
-The GitHub projects were chosen without trying them first. Verneuil was then fixed until 39 of them passed.
+The GitHub projects were chosen without trying them first. Flame Fusion was then fixed until 39 of them passed.
 Measured on 31 December 2026, on macOS on ARM.
 
 ## Performance
 
-| | rustc, optimized | Verneuil |
+| | rustc, optimized | Flame Fusion |
 |---|--:|--:|
 | Finding the primes below 2,000,000 | 1.5 ms | 160 ms |
-| Verneuil compiling Verneuil | 1.3 s | 19 s |
+| Flame Fusion compiling Flame Fusion | 1.3 s | 19 s |
 
 ## Usage
 
 A file:
 
 ```
-bin/verneuil hello.rs -o hello.rb
+bin/fuse hello.rs -o hello.rb
 ruby hello.rb
 ```
 
 A Cargo package (Cargo is not required):
 
 ```
-bin/verneuil-cargo run path/to/package
-bin/verneuil-cargo test path/to/package
+bin/fuse-cargo run path/to/package
+bin/fuse-cargo test path/to/package
 ```
 
 Dependencies are downloaded from crates.io. Build scripts and procedural macros execute code on your computer during
-compilation. Verneuil does not run build scripts or downloaded macros unless given `--build-code`.
+compilation. Flame Fusion does not run build scripts or downloaded macros unless given `--build-code`.
 
 ## Limitations
 
-Verneuil does not concern itself with a borrow checker or type checks. Such menial work is left for lesser Rust compilers.
+Flame Fusion does not concern itself with a borrow checker or type checks. Such menial work is left for lesser Rust compilers.
 
-Verneuil does not support inline assembly, most of `std::arch`, most custom allocators, the size of a future, or Windows.
+Flame Fusion does not support inline assembly, most of `std::arch`, most custom allocators, the size of a future, or Windows.
 Linux is untested.
 
 Threads are supported, they just don't make computation faster because they don't execute in parallel.
 
 Unsupported code is rejected with an error. In rare cases, the output is wrong and there is no error.
-Most known cases are listed in [HACKING.md](HACKING.md), along with how to work on Verneuil.
+Most known cases are listed in [HACKING.md](HACKING.md), along with how to work on Flame Fusion.
 
 ## Why
 
+Flame fusion is a method for making artificial rubies by melting powdered oxide.
+
+## But Really, Why
 This seemed like an appropriate way to end 2026.

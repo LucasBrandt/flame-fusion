@@ -59,7 +59,7 @@ module Rust
 
       # Whatever ran from here on could find out. (In a test, only that one fails.)
       def stop(e, what)
-        no = ::NotImplementedError.new("the program's global allocator would have to see #{what}, and Verneuil does not know that")
+        no = ::NotImplementedError.new("the program's global allocator would have to see #{what}, and Flame Fusion does not know that")
         raise no if defined?(Tests)
         $stderr.puts "panicked at #{Rust.place_of(e)}: #{Rust.panic_message(e)}"
         Rust.broken(no)

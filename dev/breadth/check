@@ -10,7 +10,7 @@
 #   dev/breadth/check --expect NAMES  ask cargo what they print, and write expected/. Look at the diff
 #
 # `scores` has the last result of each: right, wrong or rejected, with the first reason. dev/land writes and commits it.
-# What the time limit stops counts as nothing at all. Never change a program because of what Verneuil makes of it.
+# What the time limit stops counts as nothing at all. Never change a program because of what Flame Fusion makes of it.
 #
 # The lines `//# name = version` on top of a program are its dependencies; Cargo.lock has the exact versions of all.
 # This runs build scripts and macros from crates.io, in a sandbox and after the downloads, as dev/programs does.
@@ -29,8 +29,8 @@ APART = File.join(HOME, "apart")
 SCORES = File.join(__dir__, "scores")
 MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
 ENV.delete("RUST_BACKTRACE")
-ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
-CARGO = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
+ENV["FLAME_FUSION_HOME"] ||= File.join(MAIN, "target/programs/cache")
+CARGO = ["ruby", File.join(ROOT, "bin/fuse-cargo")]
 
 expect, landing = %w[--expect --landing].map { |f| ARGV.delete(f) }
 every = Dir[File.join(__dir__, "src/*.rs")].map { |f| File.basename(f, ".rs") }.sort
@@ -50,7 +50,7 @@ every.each do |n|
   package = "[package]\nname = \"try-#{n}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\n#{needs}\n"
   write(File.join(WORK, n, "Cargo.toml"), package)
   write(File.join(WORK, n, "src/main.rs"), source)
-  # verneuil-cargo builds one package of a workspace at a time, so there each has a place to itself.
+  # fuse-cargo builds one package of a workspace at a time, so there each has a place to itself.
   write(File.join(APART, n, "Cargo.toml"), "#{package}\n[workspace]\n")
   write(File.join(APART, n, "src/main.rs"), source)
 end
@@ -61,18 +61,18 @@ def outcome(out, err, status)
   "exit #{status.exitstatus || 128 + status.termsig}\n--- stdout\n#{out}--- stderr\n#{settle(err)}"
 end
 
-ENV["VERNEUIL"] &&= File.expand_path(ENV["VERNEUIL"])
+ENV["FLAME_FUSION"] &&= File.expand_path(ENV["FLAME_FUSION"])
 NOWHERE = { "CARGO_HOME" => File.join(HOME, "no-registry") }.freeze
-cache = %w[macros build].map { |d| File.join(ENV["VERNEUIL_HOME"], d) }
+cache = %w[macros build].map { |d| File.join(ENV["FLAME_FUSION_HOME"], d) }
 FileUtils.mkdir_p([*cache, HOME])
 Sandbox.again(HOME, *cache, *(expect ? [File.join(__dir__, "expected"), lock] : [SCORES])) do
   if expect
     said, ok = Limit.both("cargo", "fetch", "--manifest-path", File.join(WORK, "Cargo.toml"), chdir: ROOT, seconds: 900)
     abort said unless ok.success?
   else
-    ENV["VERNEUIL"] ||= begin
+    ENV["FLAME_FUSION"] ||= begin
       system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
-      File.join(ROOT, "target/release/verneuil")
+      File.join(ROOT, "target/release/fuse")
     end
     names.each do |n|
       said, ok = Limit.both(*CARGO, "fetch", File.join(APART, n), env: NOWHERE, chdir: ROOT, seconds: 600)
@@ -105,7 +105,7 @@ def try(name, offline)
   return ["missing", "", ""] if offline && err.include?("is needed, but --offline was given")
   unless status.success?
     first = said.find { |l| l =~ /error|cannot compile/ } || said.first || "ended without a word (#{status.termsig || status.exitstatus})"
-    return ["rejected", first.strip.sub(/, or Verneuil has not learned it yet/, "")[0, 200], said.first(6).join]
+    return ["rejected", first.strip.sub(/, or Flame Fusion has not learned it yet/, "")[0, 200], said.first(6).join]
   end
   ran = Limit.run("ruby", rb, seconds: 60)
   return ["cut", "", ""] if ran[2].is_a?(Limit::Late)

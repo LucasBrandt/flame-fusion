@@ -1480,7 +1480,7 @@ impl Cx {
                     None => break,
                 },
                 Step::Found(id, _, _, _) if self.sigs[id].owner == "Unlearned" => {
-                    die(line, &format!("`{}` of `{}` is std's method here, not that of the program's trait, and Verneuil has not learned it yet", name, show(&self.full(&cur))));
+                    die(line, &format!("`{}` of `{}` is std's method here, not that of the program's trait, and Flame Fusion has not learned it yet", name, show(&self.full(&cur))));
                 }
                 Step::Found(id, _, _, _) if !self.sigs[id].user || is_lib(&self.sigs[id].trait_name) => {
                     self.std_first.set(true);
@@ -1714,7 +1714,7 @@ impl Cx {
                 return found;
             }
         }
-        die(line, &format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty))))
+        die(line, &format!("no method `{}` on `{}`, or Flame Fusion has not learned it yet", name, show(&self.full(ty))))
     }
 
     // What `t` leads to by `T: Deref<Target = U>`, or an `impl Deref<Target: Shape>`: all that is known of that is what was promised.

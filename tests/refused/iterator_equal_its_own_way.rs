@@ -1,4 +1,4 @@
-// refused: Verneuil does not know how to go by the `eq` that `Loud` has of its own through `ne`
+// refused: Flame Fusion does not know how to go by the `eq` that `Loud` has of its own through `ne`
 struct Loud(u32);
 impl Iterator for Loud {
     type Item = u32;

@@ -38,15 +38,17 @@ writes = [SAME, *%w[macros build].map { |d| File.join(CACHE, d) }]
 FileUtils.mkdir_p(writes)
 # (The macros and build scripts of crates run in there, as in dev/programs.)
 Sandbox.again(*writes) do
-  unless File.exist?("#{OLD}/verneuil")
+  unless File.exist?("#{OLD}/fuse")
     # (-m: cargo goes by the dates of files, and those of a commit may be older than the last build.)
     must("sh", "-c", "git archive #{COMMIT} src runtime Cargo.toml Cargo.lock | tar -xm -C #{OLD}")
     must("cargo", "build", "--manifest-path", "#{OLD}/Cargo.toml", "--target-dir", "#{SAME}/build", env: QUICK)
-    FileUtils.cp("#{SAME}/build/debug/verneuil", "#{OLD}/verneuil")
+    # (It was called verneuil until 31 December 2026, and is called what the last name in there says.)
+    name = File.read("#{OLD}/Cargo.toml").scan(/^name = "(.+)"/).last[0]
+    FileUtils.cp("#{SAME}/build/debug/#{name}", "#{OLD}/fuse")
   end
   must("cargo", "build", "--target-dir", "#{SAME}/new", env: QUICK)
 end
-BEFORE, NOW = "#{OLD}/verneuil", "#{SAME}/new/debug/verneuil"
+BEFORE, NOW = "#{OLD}/fuse", "#{SAME}/new/debug/fuse"
 
 # What a compiler makes of something: one hash for each file, or what it said instead.
 def made(compiler, args, keep = nil)
@@ -60,7 +62,7 @@ ensure
   FileUtils.rm_f(files) unless keep
 end
 
-# Plans for the programs with crates and for the macros they use. bin/verneuil-cargo makes them, once: it does not matter with
+# Plans for the programs with crates and for the macros they use. bin/fuse-cargo makes them, once: it does not matter with
 # which compiler. The macros themselves are Ruby programs in the cache, which forgets them after a while.
 def plans
   list = File.join(SAME, "plans")
@@ -68,7 +70,7 @@ def plans
   known, *found = File.readlines(list, chomp: true) if File.exist?(list)
   macros = ->(plan) { File.read(plan).scan(%r{\S*/macros/\S*\.rb}) }
   return found if known == packages.join(" ") && found.all? { |f| File.exist?(f) && macros.(f).all? { |m| File.exist?(m) } }
-  env = { "VERNEUIL" => BEFORE, "VERNEUIL_HOME" => CACHE, "CARGO_BUILD_JOBS" => "2" }
+  env = { "FLAME_FUSION" => BEFORE, "FLAME_FUSION_HOME" => CACHE, "CARGO_BUILD_JOBS" => "2" }
   packages.map do |dir|
     Thread.new do
       work = File.join(SAME, "programs", File.basename(dir))
@@ -76,11 +78,11 @@ def plans
       FileUtils.cp_r(dir, work) unless File.exist?(work)
       bins = Dir["#{dir}/src/bin/*.rs"].map { |f| ["--bin", File.basename(f, ".rs")] }
       (bins.empty? ? [[]] : bins).each do |bin|
-        Slots.hold { Limit.both("ruby", "bin/verneuil-cargo", "build", "--build-code", "--offline", *bin, "-o", File::NULL, work, env:, seconds: 600) }
+        Slots.hold { Limit.both("ruby", "bin/fuse-cargo", "build", "--build-code", "--offline", *bin, "-o", File::NULL, work, env:, seconds: 600) }
       end
     end
   end.each(&:join)
-  found = Dir["#{SAME}/programs/*/target/verneuil/**/*.plan"].sort
+  found = Dir["#{SAME}/programs/*/target/flame-fusion/**/*.plan"].sort
   found += found.flat_map(&macros).uniq.sort.map { |f| f.sub(/rb\z/, "plan") }.select { |f| File.exist?(f) }
   File.write(list, [packages.join(" "), *found].map { |f| "#{f}\n" }.join)
   found

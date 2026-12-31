@@ -52,7 +52,7 @@ module Sandbox
   # where tests/slots.rb has its own, and talk to this machine. The block is for what has to happen before, outside: it must not run
   # anything that was downloaded. `without` is how the script ends if this machine has no sandbox.
   def self.again(*write, without: 0)
-    if ENV.delete("VERNEUIL_SANDBOX") == Process.pid.to_s
+    if ENV.delete("FLAME_FUSION_SANDBOX") == Process.pid.to_s
       return if locked?
       abort "the sandbox does not hold"
     end
@@ -63,7 +63,7 @@ module Sandbox
     yield if block_given?
     one_toolchain
     $stdout.flush
-    exec({ "VERNEUIL_SANDBOX" => Process.pid.to_s }, *command(*write, Dir.tmpdir, local: true), RbConfig.ruby, File.expand_path($PROGRAM_NAME), *GIVEN)
+    exec({ "FLAME_FUSION_SANDBOX" => Process.pid.to_s }, *command(*write, Dir.tmpdir, local: true), RbConfig.ruby, File.expand_path($PROGRAM_NAME), *GIVEN)
   end
 
   def self.locked?

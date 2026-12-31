@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# What build scripts find as $RUSTDOC, to be asked for its version. There is nothing else that it does.
+NAME = "rustdoc"
+abort "error: this is Flame Fusion's stand-in for rustdoc, which only knows its own version" unless (ARGV & %w[-V --version -vV]).any?
+load File.join(__dir__, "fuse-rustc")

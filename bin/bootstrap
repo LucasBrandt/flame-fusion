@@ -1,10 +1,10 @@
 #!/bin/sh
-# Rebuilds bin/verneuil from src/ using the bin/verneuil you already have. No Rust required.
+# Rebuilds bin/fuse from src/ using the bin/fuse you already have. No Rust required.
 set -e
 cd "$(dirname "$0")/.."
 new=$(mktemp)
 echo '#!/usr/bin/env ruby' > "$new"
-ruby bin/verneuil src/main.rs >> "$new"
+ruby bin/fuse src/main.rs >> "$new"
 ruby -c "$new" > /dev/null
-cat "$new" > bin/verneuil
+cat "$new" > bin/fuse
 rm "$new"

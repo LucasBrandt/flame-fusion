@@ -1,4 +1,4 @@
-// Functions called what Verneuil calls a method, where two traits have one of the same name.
+// Functions called what Flame Fusion calls a method, where two traits have one of the same name.
 trait Token {
     fn peek(c: u8) -> bool;
     fn size(&self) -> usize;

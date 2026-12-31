@@ -542,7 +542,7 @@ impl Cx {
             Ty::Con(n, args) if n == "fnptr" => return self.layout_in(&args[0], busy),
             _ if is_slice(t) => return Err(show(t)),
             Ty::Param(n) | Ty::Con(n, _) if n == "!" || n == NEVER => return Ok(Layout { align: 1, never: true, ..Layout::default() }),
-            // std's own fields are not the ones Verneuil's version has.
+            // std's own fields are not the ones Flame Fusion's version has.
             Ty::Con(n, args) if n.starts_with("std::arch::") => (n.clone(), args.clone()),
             Ty::Con(n, args) => (n.trim_start_matches("std::").to_string(), args.clone()),
             _ => return Err(show(t)),

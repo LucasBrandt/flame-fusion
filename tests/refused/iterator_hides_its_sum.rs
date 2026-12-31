@@ -1,4 +1,4 @@
-// refused: Verneuil does not know how to go by the `sum` that `Loud` has of its own through `impl Iterator`
+// refused: Flame Fusion does not know how to go by the `sum` that `Loud` has of its own through `impl Iterator`
 struct Loud(u32);
 impl Iterator for Loud {
     type Item = u32;

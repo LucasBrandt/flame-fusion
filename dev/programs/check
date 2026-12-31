@@ -16,7 +16,7 @@
 # cache, and without them dev/land, which downloads nothing, says NOT RUN and lands all the same.
 #
 # This runs build scripts and macros from crates.io, at the versions in each Cargo.lock, in a sandbox (tests/sandbox.rb), after the
-# downloads. What the compiler needs lands in target/programs/cache of the main repository, for every checkout, or in $VERNEUIL_HOME.
+# downloads. What the compiler needs lands in target/programs/cache of the main repository, for every checkout, or in $FLAME_FUSION_HOME.
 require "etc"
 require "fileutils"
 require_relative "../../tests/sandbox"
@@ -30,13 +30,13 @@ HOME = File.join(ROOT, "target/programs")
 ENV.delete("RUST_BACKTRACE")
 hosted, cached, known, expect = %w[-r --cached --known --expect].map { |f| ARGV.delete(f) }
 from = (i = ARGV.index("--in")) ? File.expand_path(ARGV.slice!(i, 2)[1]) : __dir__
-unless hosted || ENV["VERNEUIL"]
+unless hosted || ENV["FLAME_FUSION"]
   system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
 end
-ENV["VERNEUIL"] = hosted ? nil : File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/release/verneuil"))
+ENV["FLAME_FUSION"] = hosted ? nil : File.expand_path(ENV["FLAME_FUSION"] || File.join(ROOT, "target/release/fuse"))
 MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
-ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache#{"-r" if hosted}")
-CARGO = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
+ENV["FLAME_FUSION_HOME"] ||= File.join(MAIN, "target/programs/cache#{"-r" if hosted}")
+CARGO = ["ruby", File.join(ROOT, "bin/fuse-cargo")]
 
 Program = Struct.new(:dir, :bin) do
   def package = File.basename(dir)
@@ -62,7 +62,7 @@ programs = Dir[File.join(from, "*/Cargo.toml")].sort.flat_map do |toml|
 end
 programs.select! { |p| ARGV.include?(p.name) || ARGV.include?(p.package) } unless ARGV.empty?
 
-writes = [*%w[work out native].map { |d| File.join(HOME, d) }, *%w[macros build].map { |d| File.join(ENV["VERNEUIL_HOME"], d) }]
+writes = [*%w[work out native].map { |d| File.join(HOME, d) }, *%w[macros build].map { |d| File.join(ENV["FLAME_FUSION_HOME"], d) }]
 FileUtils.mkdir_p(writes)
 writes += programs.map { |p| File.dirname(p.expected) }.uniq if expect
 Sandbox.again(*writes) do
@@ -112,7 +112,7 @@ check = lambda do |p|
 end
 
 # Every version of the compiler leaves its own macros behind.
-Dir[File.join(ENV["VERNEUIL_HOME"], "macros/*")].each { |f| FileUtils.rm_f(f) if File.mtime(f) < Time.now - 86_400 }
+Dir[File.join(ENV["FLAME_FUSION_HOME"], "macros/*")].each { |f| FileUtils.rm_f(f) if File.mtime(f) < Time.now - 86_400 }
 # One program of each package first: it compiles the macros the others use too.
 groups = programs.group_by(&:dir).map do |_, all|
   t = Thread.new { [Slots.hold { check.(all[0]) }] + all.drop(1).map { |p| Thread.new { Slots.hold { check.(p) } } }.map(&:value) }

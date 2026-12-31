@@ -63,7 +63,7 @@ fn main() {
     println!("{:?}", include_str!("data/note.txt"));
     println!("{:?} {}", &include_bytes!("data/note.txt")[13..], include_bytes!("data/note.txt").len());
     println!("{:?}", include!("data/expr.in"));
-    println!("{:?} {}", option_env!("VERNEUIL_NO_SUCH_VARIABLE"), env!("PATH").is_empty());
+    println!("{:?} {}", option_env!("FLAME_FUSION_NO_SUCH_VARIABLE"), env!("PATH").is_empty());
     println!("{} {}", matches!(E::A(3), E::A(n) if n > 2), matches!('c', 'a'..='b' | 'd'));
     std::assert_matches!(E::B { x: 1 }, E::B { x: 0..=1 });
     let caught = std::panic::catch_unwind(|| std::assert_matches!(E::A(1), E::B { .. } | E::A(2..), "msg {}", 5));

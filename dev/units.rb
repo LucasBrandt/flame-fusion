@@ -124,7 +124,7 @@ class Unit
         host = {}
         ours = aux.map { |name, u| [name || u.name, u.plan(own, host, dir)] }
         own.push("crate #{@name} #{@edition} #{@path}", *cfgs.map { |c| "cfg #{c}" }, *ours.map { |n, i| "dep #{n} #{i}" }, "proc-macro")
-        err = Unit.verneuil(own, path, []) and throw :failed, err
+        err = Unit.flame_fusion(own, path, []) and throw :failed, err
         deps = []
       end
       lines.push("crate #{@name} #{@edition} #{path}", *cfgs.map { |c| "cfg #{c}" }, *deps.map { |n, i| "dep #{n} #{i}" })
@@ -134,13 +134,13 @@ class Unit
     end
   end
 
-  def self.verneuil(lines, out, options)
+  def self.flame_fusion(lines, out, options)
     File.write("#{out}.plan", lines.join("\n") + "\n")
     _, err, status = Comparison.run(NATIVE, "--plan", *options, "#{out}.plan", "-o", out, limit: 20)
     err if status != 0
   end
 
-  def verneuil(out)
+  def flame_fusion(out)
     dir = out.delete_suffix(".rb")
     FileUtils.mkdir_p(dir)
     if @macro && !test?
@@ -155,7 +155,7 @@ class Unit
     catch(:failed) do
       plan(lines, {}, dir)
       lines << "test" if test?
-      Unit.verneuil(lines, out, (overflow_checks? ? [] : ["--unchecked"]) + (flags & ["-g"]))
+      Unit.flame_fusion(lines, out, (overflow_checks? ? [] : ["--unchecked"]) + (flags & ["-g"]))
     end
   end
 end

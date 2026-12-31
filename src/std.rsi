@@ -1,4 +1,4 @@
-// The standard library, as Verneuil sees it: signatures the type checker reads with the
+// The standard library, as Flame Fusion sees it: signatures the type checker reads with the
 // ordinary parser, plus the Ruby each one becomes. With no #[rb], a call keeps its own name.
 //
 //   $0      the receiver            $1, $2  the arguments
