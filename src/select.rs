@@ -266,6 +266,9 @@ impl Cx {
     // `T::Item` where T has several bounds: the trait that has an Item.
     pub fn assoc_trait(&self, tag: &str, name: &str) -> Option<Ty> {
         for b in self.promises(tag) {
+            if let (Ty::Fn(_, _), "Output") = (&b, name) {
+                return Some(con("FnOnce"));
+            }
             if let Ty::Con(tr, _) = &b {
                 let has = match self.traits.get(tr) {
                     Some(def) => def.assoc.iter().any(|a| a.name == name),

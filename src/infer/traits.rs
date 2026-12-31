@@ -892,6 +892,7 @@ impl Cx {
             "Output" => match &t {
                 Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
                 Ty::Fn(_, r) => Some(result_of(r)),
+                Ty::Ref(x) | Ty::RefMut(x) if tr == "FnOnce" => self.project(x, name, of),
                 Ty::RefMut(x) if tr == "Future" || is_con(&strip(&self.shallow(x)), "Future") => self.project(x, name, of), // also what `pin!` makes
                 _ if self.is_user(&con_name(&t)) => None,
                 _ => Some(strip(&t)),

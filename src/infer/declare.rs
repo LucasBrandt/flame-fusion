@@ -712,6 +712,9 @@ impl Cx {
             while seen < todo.len() {
                 let b = todo[seen].clone();
                 seen += 1;
+                if let (Ty::Fn(_, _), "Output") = (&b, name) {
+                    return Some(con("FnOnce")); // `F::Output`: not that of nom's `impl Parser for F`
+                }
                 if let Ty::Con(tr, args) = &b {
                     if let Some(def) = self.traits.get(tr) {
                         if def.assoc.iter().any(|a| a.name == name) {
