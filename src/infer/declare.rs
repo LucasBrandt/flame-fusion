@@ -48,6 +48,23 @@ impl Cx {
                     self.iter_kinds = self.iter_kinds || n == "Iter" && a.len() == 3 && !seen.insert(con_name(tr));
                 }
             }
+            for im in p.impls.iter().filter(|im| !im.guard.is_empty()) {
+                let head = im.trait_ty.iter().flat_map(|t| payload(t)).chain([im.self_ty.clone()]).any(|t| is_con(unborrowed(&t), "Guard"));
+                if let (Some(tr), true) = (&im.trait_ty, head) {
+                    let kinds = self.guarded.entry(con_name(tr)).or_insert_with(Vec::new);
+                    if !kinds.contains(&im.guard) {
+                        kinds.push(im.guard.clone());
+                    }
+                }
+            }
+            self.guarded.retain(|_, kinds| kinds.len() > 1);
+            // A finer look costs time, so only where it decides something.
+            let chosen = self.chosen_by(p);
+            self.iter_kinds |= chosen.contains("ExactSizeIterator") || chosen.contains("DoubleEndedIterator");
+            self.choosing = ["Clone", "Copy", "Send", "Sync", "Ord", "PartialOrd"].iter().any(|t| chosen.contains(*t));
+            if self.choosing {
+                finer(APART);
+            }
             for s in p.structs.iter().filter(|s| s.fields.iter().any(|f| has_proj(&f.ty)) && !s.generics.is_empty()) {
                 self.scope = s.generics.clone();
                 let fields = s.fields.iter().map(|f| FieldDef { ty: self.with_traits(&f.ty), ..f.clone() }).collect();
@@ -283,6 +300,38 @@ impl Cx {
         for t in self.consts.values_mut() {
             *t = subst_con(t, &known);
         }
+    }
+
+    // The bounds that decide whose method or constant it is: `impl<T: Clone> Yes for W<T>`, or one without a trait, next to
+    // `impl<T> No for &W<T>` or `impl<T> No for T`, where No has something by the same name.
+    fn chosen_by(&self, p: &Program) -> HashSet<String> {
+        let names = |im: &ImplDef| -> Vec<String> {
+            let of = im.trait_ty.as_ref().and_then(|t| p.traits.iter().find(|d| d.name == con_name(t)));
+            match of {
+                Some(t) => t.fns.iter().map(|f| f.name.clone()).chain(t.consts.iter().map(|c| c.name.clone())).collect(),
+                None if im.trait_ty.is_some() => Vec::new(),
+                None => im.fns.iter().map(|f| f.name.clone()).chain(im.consts.iter().map(|c| c.name.clone())).collect(),
+            }
+        };
+        let mut others: HashMap<String, Vec<(&ImplDef, String)>> = HashMap::new();
+        for im in p.impls.iter().filter(|im| im.trait_ty.is_some()) {
+            for name in names(im) {
+                others.entry(name).or_insert_with(Vec::new).push((im, con_name(unborrowed(&im.self_ty))));
+            }
+        }
+        let mut found = HashSet::new();
+        for im in &p.impls {
+            let bounds = bounds_in(&im.generics);
+            if bounds.is_empty() {
+                continue;
+            }
+            let (tr, head) = (im.trait_ty.as_ref().map(con_name), con_name(unborrowed(&im.self_ty)));
+            let rival = |(o, h): &(&ImplDef, String)| o.trait_ty.as_ref().map(con_name) != tr && (*h == head || matches!(unborrowed(&o.self_ty), Ty::Param(_)));
+            if names(im).iter().any(|n| others.get(n).is_some_and(|l| l.iter().any(rival))) {
+                found.extend(bounds.iter().map(|(_, b)| con_name(b)));
+            }
+        }
+        found
     }
 
     // Which of std's iterators `name` of an `owner` gives, called on a `recv`. One without a kind is an `impl Iterator`,

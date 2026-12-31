@@ -457,6 +457,9 @@ impl Gen {
             }
         }
         let sig = self.cx.sigs[c.sig].clone();
+        if let Some(kinds) = self.cx.guarded.get(&sig.trait_name).filter(|_| sig.trait_args.iter().chain([&sig.self_ty]).any(|t| is_con(unborrowed(t), "Guard"))) {
+            die(f.line, &format!("`{}` has impls for {}, which Verneuil cannot tell from each other yet", sig.trait_name, kinds.join(" and ")));
+        }
         self.reset();
         self.unique = f.has_closure || f.is_async;
         self.tracked = self.is_tracked(c.sig);

@@ -1,0 +1,10 @@
+clone yes - yes
+send yes -
+copy yes no
+ord no yes
+exact yes no no
+unpin no yes
+late no yes no no
+yes no yes
+debug yes no yes
+sum - yes

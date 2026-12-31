@@ -345,7 +345,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - `Cx::compared` in src/facts.rs is which of std's types have a PartialEq or PartialOrd with another type. A derived one is with the type itself.
   `Cx::between` knows the other traits with a parameter, and `Cx::having` those without, out of a table that rustc fills in. A yes too many is silent:
   where two methods of one name are there, one behind a bound (`impl<T: Debug> Has<T>` before a trait's default), it takes the wrong one. What is left
-  of those: which kind of Guard, iterator (without `iter_kinds`) or Pin (unless types are told apart) it is, and whether a closure is Clone or Send.
+  of those: which kind of Guard or Pin it is. Where a bound decides like that (`Cx::chosen_by`), types are told apart and iterators have their
+  kinds; whether an `impl Fn` that a function returns is Clone or Send is refused there. (Of a closure in the same function rustc itself
+  takes a yes for granted, and then complains.) A trait with impls for two kinds of guard (Ref and RefMut, ..) is refused where one of their methods is used.
 - A library function that might throw values away has to be listed in `src/discards.rs`, or `dev/check`
   complains and programs with destructors cannot use it. Raw memory is exempt.
 - std's iterators behave differently when folded than when asked for `next`, and a range shows it:

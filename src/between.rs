@@ -293,7 +293,12 @@ impl Cx {
             ("once", _) if ["closure", "fnitem", "fnptr", "given"].iter().any(|m| parts.first().is_some_and(|x| is_mark(x, m))) => return None,
             ("dynfn" | "once", _) => return Some(auto && self.is_marked(t, tr)),
             ("closure" | "fnitem", _) if !auto && tr != "Clone" && tr != "Copy" => return Some(false),
+            // What an `impl Fn()` that a function returns has is not kept, and one answer or the other would be made up.
+            ("closure", _) if self.choosing && parts.get(1).is_some_and(|p| is_con(p, "?")) => {
+                die(0, &format!("a method depends on whether an `impl Fn` has `{}`, and Verneuil cannot tell", tr))
+            }
             ("closure" | "fnitem" | "given", _) => return None,
+            ("atomic", _) if !auto => return Some(["Clone", "Copy", "Debug", "PartialEq", "Eq", "Hash"].contains(&tr)),
             ("Iter", "Clone") if parts.get(2).is_some_and(|k| ["Drain", "IterMut", "ChunksMut", "ChunksExactMut", "ExtractIf", "SplitMut", "ValuesMut"].iter().any(|m| con_name(k).ends_with(&format!("::{}", m)))) => return Some(false),
             ("Iter", "Default") if parts.get(2).is_some_and(|k| ["str::", "string::"].iter().any(|m| con_name(k).starts_with(m))) => return Some(false),
             ("Pin", "Deref" | "Clone" | "Copy" | "Display" | "Debug" | "Pointer" | "DerefMut") => return inner.map(|x| has(x, tr)),

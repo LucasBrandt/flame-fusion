@@ -2007,6 +2007,8 @@ impl Parser {
             trait_ty = Some(self_ty);
             self_ty = self.ty();
         }
+        let kinds = ["Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard"];
+        let guard = self.toks[start..self.pos].iter().find(|t| kinds.contains(&t.text.as_str())).map(|t| t.text.clone()).unwrap_or_default();
         self.where_clause(&mut generics);
         let name = match &trait_ty {
             Some(Ty::Con(n, _)) => n.clone(),
@@ -2040,6 +2042,7 @@ impl Parser {
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;
         body.line = line;
+        body.guard = guard;
         self.prog.impls.push(body);
     }
 
@@ -2144,7 +2147,7 @@ impl Parser {
                 fns.push(Rc::new(f));
             }
         }
-        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
+        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0, guard: String::new() }
     }
 
     // ---- types ----
