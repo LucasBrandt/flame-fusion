@@ -263,9 +263,9 @@ impl Gen {
                 if same { None } else { Some("false".to_string()) }
             }
             Ty::Con(n, args) => {
-                const HOLDERS: [&str; 27] = [
+                const HOLDERS: [&str; 28] = [
                     "Vec", "Array", "VecDeque", "LinkedList", "Option", "Result", "tuple", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "BinaryHeap", "Reverse", "Cell",
-                    "RefCell", "Bound", "Poll", "Cow", "OnceCell", "OnceLock", "ManuallyDrop", "ControlFlow", "Range", "RangeInclusive", "RangeFrom", "RangeTo", "RangeToInclusive",
+                    "RefCell", "Bound", "Poll", "Cow", "OnceCell", "OnceLock", "ManuallyDrop", "ControlFlow", "Range", "RangeInclusive", "RangeFrom", "RangeTo", "RangeToInclusive", HELD,
                 ];
                 if n == "Box" {
                     return self.dup_parts(&args[0]);
@@ -513,7 +513,7 @@ impl Gen {
         let keyed = ["is_sorted_by_key", "binary_search_by_key", "dedup_by_key", "sort_by_cached_key"].contains(&name);
         let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
         let fits = match owner.as_str() {
-            "Vec" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
+            "Vec" | "Array" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
             "BTreeMap" | "BTreeSet" if ["range", "range_mut"].contains(&name) => !matches!(&args[0].kind, ExprKind::Range(a, b, _) if a.iter().chain(b.iter()).any(|x| matches!(self.own_ty(x), Ty::Ref(_)))),
             "BinaryHeap" if ["pop", "into_sorted_vec"].contains(&name) => self.destructors && (self.risky.contains("cmp") || self.risky.contains("partial_cmp")),
             "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name) || keyed,

@@ -252,6 +252,7 @@ module Rust
     def v = @v
     def stands_in? = true
     def deep_dup = Held.new(v.deep_dup)
+    def dup_parts(parts, how) = Held.new(Rust.dup_parts(v, parts[0], how))
     def bit_dup = Held.new(v.bit_dup)
     def ==(other) = v == Rust.deref(other)
     def <=>(other) = v <=> Rust.deref(other)

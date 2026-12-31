@@ -519,13 +519,19 @@ impl Gen {
         if let Some((before, recv, args)) = self.settled(sig, recv, args) {
             return first_then(&before, self.fill(sig, &recv, callee, &args, ret));
         }
+        if sig.rb.starts_with("$0.copy_from_slice(") && sig.name == "clone_from_slice" && !self.cx.is_copy(&payload(&strip(&self.cx.full(&callee.self_ty)))[0]) {
+            let mut sig = sig.clone();
+            sig.rb = sig.rb.replace("$0.copy_from_slice(", "$0.clone_from_slice("); // which says something else if they are not as long
+            return self.fill(&sig, recv, callee, args, ret);
+        }
         // What a copy of `&T`, or of something with one inside, must leave alone.
         let made = ret.clone();
         if sig.rb.contains(".deep_dup") {
-            let whole = if made == unit() { strip(&self.cx.full(&callee.self_ty)) } else { made.clone() };
+            let own = self.cx.full(&callee.self_ty);
+            let whole = if sig.name == "clone_from" { own } else if made == unit() { strip(&own) } else { made.clone() };
             if let Some(parts) = self.dup_parts(&whole) {
                 let mut sig = sig.clone();
-                for k in ["$0", "$1"] {
+                for k in ["$0.slice_at($1)", "$0", "$1"] {
                     let new = self.dup_text(k, &parts, "deep_dup");
                     sig.rb = sig.rb.replace(&format!("{}.deep_dup", k), &new);
                 }
@@ -625,11 +631,12 @@ impl Gen {
                 let deque = if ["VecDeque", "HashMap", "HashSet"].contains(&con_name(&t).as_str()) { ", true" } else { "" };
                 return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}{})", recv, args[0], deque) } else { format!("{}.v = Rust.refresh({}.v, {})", atom(recv), atom(recv), args[0]) };
             }
+            let copy = self.dup_with(&args[0], &t, "deep_dup");
             if self.needs_drop(&t) {
-                return format!("Rust.{}({}, {}.deep_dup)", if self.kind(&t) == Kind::InPlace { "overwrite" } else { "reset" }, recv, atom(&args[0]));
+                return format!("Rust.{}({}, {})", if self.kind(&t) == Kind::InPlace { "overwrite" } else { "reset" }, recv, copy);
             }
             if self.kind(&t) == Kind::InPlace {
-                return format!("{}.replace({}.deep_dup)", atom(recv), atom(&args[0]));
+                return format!("{}.replace({})", atom(recv), copy);
             }
         }
         let recv_ty = &con_name(&callee.self_ty);

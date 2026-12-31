@@ -1144,7 +1144,7 @@ impl Gen {
                 let to = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", to, r);
             }
-            "clone_from" if self.asks_capacity && tidied.is_none() && (self.kind(&recv_ty) == Kind::InPlace || is_con(&recv_ty, "Cow")) && !self.needs_drop(&recv_ty) => {
+            "clone_from" if self.asks_capacity && !matches!(self.cx.full(&res.recv), Ty::Ref(_)) && tidied.is_none() && (self.kind(&recv_ty) == Kind::InPlace || is_con(&recv_ty, "Cow")) && !self.needs_drop(&recv_ty) => {
                 let from = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", r, from);
             }
@@ -1224,12 +1224,17 @@ impl Gen {
                 let got = format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name.ends_with("_mut"));
                 return if name.contains("unchecked") { format!("{}.unwrap", got) } else { got };
             }
+            "clone_from" if matches!(self.cx.full(&res.recv), Ty::Ref(_)) => {
+                let from = self.val(&args[0]);
+                return format!("{}.v = {}", atom(r), from);
+            }
             "clone_from" if self.kind(&recv_ty) == Kind::InPlace && self.needs_drop(&recv_ty) => {
                 let from = self.val(&args[0]);
-                return format!("Rust.overwrite({}, {}.deep_dup)", r, atom(&from));
+                return format!("Rust.overwrite({}, {})", r, self.dup_with(&from, &recv_ty, "deep_dup"));
             }
             "clone_from" if self.kind(&recv_ty) == Kind::InPlace => {
-                return format!("{}.replace({}.deep_dup)", atom(r), atom(&self.val(&args[0])));
+                let from = self.val(&args[0]);
+                return format!("{}.replace({})", atom(r), self.dup_with(&from, &recv_ty, "deep_dup"));
             }
             "try_into" => {
                 let from = self.cx.types[recv.id].clone();
@@ -1426,10 +1431,12 @@ impl Gen {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
             return format!("{}.{}_ref{}", atom(r), name, list);
         }
-        if done && name == "clone_from" {
+        if done && (name == "clone_from" || name == "clone_from_slice") {
             let from = self.rv(&args[0]);
-            let deque = if con_name(&recv_ty) == "VecDeque" { "_deque" } else { "" };
-            return format!("{}.clone_from{}({})", r, deque, from);
+            let kind = con_name(&recv_ty);
+            // A list clones its items one by one, a map all of it.
+            let how = if ["Vec", "Array", "VecDeque", "BinaryHeap"].contains(&kind.as_str()) { self.dup_block(&payload(&recv_ty)[0]) } else { self.dup_block(&recv_ty) };
+            return format!("{}.{}{}({}){}", r, name, if kind == "VecDeque" { "_deque" } else { "" }, from, how);
         }
         let call = self.with_block(&res.callee, r, args, out);
         if done && con_name(&recv_ty) == "VecDeque" && name.starts_with("retain") {

@@ -1,0 +1,1340 @@
+== Box<dyn Shape>
+-- 0
+box1 box1 box1 box1 plain: 2 101 101 101 101
+-- 1
+box1 box2 box1 box2 vec: 101 102 101 102
+-- 2
+box1 box1 box1 option: 101 101 101
+-- 3
+box1 box1 box3 result: 101 101
+err: 103
+-- 4
+box1 box2 array: 101 102
+-- 5
+box1 box2 tuple: 101 102
+-- 6
+box1 box2 deque: 101 102
+-- 7
+box1 box2 list: 101 102
+-- 8
+box1 box2 btree: 101 102
+-- 9
+box1 hash: 101
+-- 10
+box1 refcell: 101
+-- 11
+box1 oncecell: 101
+-- 12
+box1 oncelock: 101
+-- 13
+box1 manually: 101
+-- 14
+box1 box1 bound: 101 101
+-- 15
+box1 flow: 101
+-- 16
+box1 poll: 101
+-- 17
+box1 box2 range: 101 102
+-- 18
+box1 box2 rangeinc: 101 102
+-- 19
+box1 rangefrom: 101
+-- 20
+box1 rangeto: 101
+-- 21
+box1 wrapping: 101
+-- 22
+box1 reverse: 101
+-- 23
+box1 box: 101
+-- 24
+box1 box2 boxslice: 101 102
+-- 25
+rc: 1
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+-- 27
+box1 box2 make_mut slice: 101 102
+-- 28
+box1 box2 box1 box2 box101 box102 cow: 2 2 101 102 101 103 201 202
+-- 29
+box1 box1 box101 cow1: 2 101 102 201
+-- 30
+box1 box2 box1 box2 box1 box2 box2 box1 box2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+box1 box1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+box2 resize: 1 103 3
+resize down: 1
+-- 33
+box1 box2 extend: 3 101 102
+box101 box102 within: 3 102 102 201 202
+box3 within2: 3 102 102 201 202 103
+-- 34
+box1 box2 extend cloned: 3 101 102
+-- 35
+box7 box7 fill: 107 107 8
+-- 36
+box1 box2 clone_from_slice: 3 101 102
+-- 37
+box1 box2 clone_from: 101 102
+box2 box2 clone_from: 102 102
+-- 38
+box1 clone_from option: 101
+box2 clone_from option: 102
+-- 39
+box1 box2 clone_from box slice: 101 102
+-- 40
+box1 box2 clone_from deque: 101 102
+-- 41
+box1 box2 clone_from list: 101 102
+-- 42
+box1 box2 clone_from map: 101 102
+-- 43
+box1 clone_from hash: 101
+-- 44
+box1 box2 clone_from array: 101 102
+-- 45
+box1 clone_from tuple: 101
+-- 46
+box2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+box1 box2 clone_into: 101 102
+-- 49
+box1 box2 box2 concat: 101 102 102
+box1 box2 concat: 101 102
+-- 50
+box1 box2 box9 box2 join: 101 102 109 102
+box1 box3 box1 box3 box1 box3 join: 101 103 101 103 101 103
+-- 51
+box1 box1 opt cloned: 101 101
+-- 52
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+box1 box2 box2 box1 box2 box1 box2 box2 box1 few: 101 102 102 102 102 101
+-- 55
+box1 box1 repeat: 101 101
+box1 box1 repeat_n: 101 101 1
+box1 box1 box101 repeat_n rest: 201 101
+-- 56
+box1 box2 nested: 101 102
+-- 57
+box1 nested2: 101
+-- 58
+box1 box2 box3 box8 deque: 101 102 103 108 8
+== Box<Plain>
+-- 0
+plain1 plain1 plain1 plain1 plain: 2 101 101 101 101
+-- 1
+plain1 plain2 plain1 plain2 vec: 101 102 101 102
+-- 2
+plain1 plain1 plain1 option: 101 101 101
+-- 3
+plain1 plain1 plain3 result: 101 101
+err: 103
+-- 4
+plain1 plain2 array: 101 102
+-- 5
+plain1 plain2 tuple: 101 102
+-- 6
+plain1 plain2 deque: 101 102
+-- 7
+plain1 plain2 list: 101 102
+-- 8
+plain1 plain2 btree: 101 102
+-- 9
+plain1 hash: 101
+-- 10
+plain1 refcell: 101
+-- 11
+plain1 oncecell: 101
+-- 12
+plain1 oncelock: 101
+-- 13
+plain1 manually: 101
+-- 14
+plain1 plain1 bound: 101 101
+-- 15
+plain1 flow: 101
+-- 16
+plain1 poll: 101
+-- 17
+plain1 plain2 range: 101 102
+-- 18
+plain1 plain2 rangeinc: 101 102
+-- 19
+plain1 rangefrom: 101
+-- 20
+plain1 rangeto: 101
+-- 21
+plain1 wrapping: 101
+-- 22
+plain1 reverse: 101
+-- 23
+plain1 box: 101
+-- 24
+plain1 plain2 boxslice: 101 102
+-- 25
+rc: 1
+plain1 make_mut: 2 101
+plain101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+plain1 make_mut: 2 101
+plain101 unwrap_or_clone: 102 201
+-- 27
+plain1 plain2 make_mut slice: 101 102
+-- 28
+plain1 plain2 plain1 plain2 plain101 plain102 cow: 2 2 101 102 101 103 201 202
+-- 29
+plain1 plain1 plain101 cow1: 2 101 102 201
+-- 30
+plain1 plain2 plain1 plain2 plain1 plain2 plain2 plain1 plain2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+plain1 plain1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+plain2 resize: 1 103 3
+resize down: 1
+-- 33
+plain1 plain2 extend: 3 101 102
+plain101 plain102 within: 3 102 102 201 202
+plain3 within2: 3 102 102 201 202 103
+-- 34
+plain1 plain2 extend cloned: 3 101 102
+-- 35
+plain7 plain7 fill: 107 107 8
+-- 36
+plain1 plain2 clone_from_slice: 3 101 102
+-- 37
+plain1 plain2 clone_from: 101 102
+plain2 plain2 clone_from: 102 102
+-- 38
+plain1 clone_from option: 101
+plain2 clone_from option: 102
+-- 39
+plain1 plain2 clone_from box slice: 101 102
+-- 40
+plain1 plain2 clone_from deque: 101 102
+-- 41
+plain1 plain2 clone_from list: 101 102
+-- 42
+plain1 plain2 clone_from map: 101 102
+-- 43
+plain1 clone_from hash: 101
+-- 44
+plain1 plain2 clone_from array: 101 102
+-- 45
+plain1 clone_from tuple: 101
+-- 46
+plain2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+plain1 plain2 clone_into: 101 102
+-- 49
+plain1 plain2 plain2 concat: 101 102 102
+plain1 plain2 concat: 101 102
+-- 50
+plain1 plain2 plain9 plain2 join: 101 102 109 102
+plain1 plain3 plain1 plain3 plain1 plain3 join: 101 103 101 103 101 103
+-- 51
+plain1 plain1 opt cloned: 101 101
+-- 52
+plain1 plain2 plain1 plain2 plain1 plain2 plain1 plain2 plain1 plain2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+plain1 plain2 plain1 plain2 plain1 plain2 plain1 plain2 plain1 plain2 plain1 plain2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+plain1 plain2 plain2 plain1 plain2 plain1 plain2 plain2 plain1 few: 101 102 102 102 102 101
+-- 55
+plain1 plain1 repeat: 101 101
+plain1 plain1 repeat_n: 101 101 1
+plain1 plain1 plain101 repeat_n rest: 201 101
+-- 56
+plain1 plain2 nested: 101 102
+-- 57
+plain1 nested2: 101
+-- 58
+plain1 plain2 plain3 plain8 deque: 101 102 103 108 8
+== Own
+-- 0
+own1 own1 own1 own1 plain: 2 101 101 101 101
+-- 1
+own1 own2 own1 own2 vec: 101 102 101 102
+-- 2
+own1 own1 own1 option: 101 101 101
+-- 3
+own1 own1 own3 result: 101 101
+err: 103
+-- 4
+own1 own2 array: 101 102
+-- 5
+own1 own2 tuple: 101 102
+-- 6
+own1 own2 deque: 101 102
+-- 7
+own1 own2 list: 101 102
+-- 8
+own1 own2 btree: 101 102
+-- 9
+own1 hash: 101
+-- 10
+own1 refcell: 101
+-- 11
+own1 oncecell: 101
+-- 12
+own1 oncelock: 101
+-- 13
+own1 manually: 101
+-- 14
+own1 own1 bound: 101 101
+-- 15
+own1 flow: 101
+-- 16
+own1 poll: 101
+-- 17
+own1 own2 range: 101 102
+-- 18
+own1 own2 rangeinc: 101 102
+-- 19
+own1 rangefrom: 101
+-- 20
+own1 rangeto: 101
+-- 21
+own1 wrapping: 101
+-- 22
+own1 reverse: 101
+-- 23
+own1 box: 101
+-- 24
+own1 own2 boxslice: 101 102
+-- 25
+rc: 1
+own1 make_mut: 2 101
+own101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+own1 make_mut: 2 101
+own101 unwrap_or_clone: 102 201
+-- 27
+own1 own2 make_mut slice: 101 102
+-- 28
+own1 own2 own1 own2 own101 own102 cow: 2 2 101 102 101 103 201 202
+-- 29
+own1 own1 own101 cow1: 2 101 102 201
+-- 30
+own1 own2 own1 own2 own1 own2 own2 own1 own2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+own1 own1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+own2 resize: 1 103 3
+resize down: 1
+-- 33
+own1 own2 extend: 3 101 102
+own101 own102 within: 3 102 102 201 202
+own3 within2: 3 102 102 201 202 103
+-- 34
+own1 own2 extend cloned: 3 101 102
+-- 35
+own7 own7 fill: 107 107 8
+-- 36
+own1 own2 clone_from_slice: 3 101 102
+-- 37
+own1 own2 clone_from: 101 102
+own2 own2 clone_from: 102 102
+-- 38
+own1 clone_from option: 101
+own2 clone_from option: 102
+-- 39
+own1 own2 clone_from box slice: 101 102
+-- 40
+own1 own2 clone_from deque: 101 102
+-- 41
+own1 own2 clone_from list: 101 102
+-- 42
+own1 own2 clone_from map: 101 102
+-- 43
+own1 clone_from hash: 101
+-- 44
+own1 own2 clone_from array: 101 102
+-- 45
+own1 clone_from tuple: 101
+-- 46
+own2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+own1 own2 clone_into: 101 102
+-- 49
+own1 own2 own2 concat: 101 102 102
+own1 own2 concat: 101 102
+-- 50
+own1 own2 own9 own2 join: 101 102 109 102
+own1 own3 own1 own3 own1 own3 join: 101 103 101 103 101 103
+-- 51
+own1 own1 opt cloned: 101 101
+-- 52
+own1 own2 own1 own2 own1 own2 own1 own2 own1 own2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+own1 own2 own1 own2 own1 own2 own1 own2 own1 own2 own1 own2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+own1 own2 own2 own1 own2 own1 own2 own2 own1 few: 101 102 102 102 102 101
+-- 55
+own1 own1 repeat: 101 101
+own1 own1 repeat_n: 101 101 1
+own1 own1 own101 repeat_n rest: 201 101
+-- 56
+own1 own2 nested: 101 102
+-- 57
+own1 nested2: 101
+-- 58
+own1 own2 own3 own8 deque: 101 102 103 108 8
+== Pick
+-- 0
+pick1 pick1 pick1 pick1 plain: 2 101 101 101 101
+-- 1
+pick1 pick2 pick1 pick2 vec: 101 102 101 102
+-- 2
+pick1 pick1 pick1 option: 101 101 101
+-- 3
+pick1 pick1 pick3 result: 101 101
+err: 103
+-- 4
+pick1 pick2 array: 101 102
+-- 5
+pick1 pick2 tuple: 101 102
+-- 6
+pick1 pick2 deque: 101 102
+-- 7
+pick1 pick2 list: 101 102
+-- 8
+pick1 pick2 btree: 101 102
+-- 9
+pick1 hash: 101
+-- 10
+pick1 refcell: 101
+-- 11
+pick1 oncecell: 101
+-- 12
+pick1 oncelock: 101
+-- 13
+pick1 manually: 101
+-- 14
+pick1 pick1 bound: 101 101
+-- 15
+pick1 flow: 101
+-- 16
+pick1 poll: 101
+-- 17
+pick1 pick2 range: 101 102
+-- 18
+pick1 pick2 rangeinc: 101 102
+-- 19
+pick1 rangefrom: 101
+-- 20
+pick1 rangeto: 101
+-- 21
+pick1 wrapping: 101
+-- 22
+pick1 reverse: 101
+-- 23
+pick1 box: 101
+-- 24
+pick1 pick2 boxslice: 101 102
+-- 25
+rc: 1
+pick1 make_mut: 2 101
+pick101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+pick1 make_mut: 2 101
+pick101 unwrap_or_clone: 102 201
+-- 27
+pick1 pick2 make_mut slice: 101 102
+-- 28
+pick1 pick2 pick1 pick2 pick101 pick102 cow: 2 2 101 102 101 103 201 202
+-- 29
+pick1 pick1 pick101 cow1: 2 101 102 201
+-- 30
+pick1 pick2 pick1 pick2 pick1 pick2 pick2 pick1 pick2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+pick1 pick1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+pick2 resize: 1 103 3
+resize down: 1
+-- 33
+pick1 pick2 extend: 3 101 102
+pick101 pick102 within: 3 102 102 201 202
+pick3 within2: 3 102 102 201 202 103
+-- 34
+pick1 pick2 extend cloned: 3 101 102
+-- 35
+pick7 pick7 fill: 107 107 8
+-- 36
+pick1 pick2 clone_from_slice: 3 101 102
+-- 37
+pick1 pick2 clone_from: 101 102
+pick2 pick2 clone_from: 102 102
+-- 38
+pick1 clone_from option: 101
+pick2 clone_from option: 102
+-- 39
+pick1 pick2 clone_from box slice: 101 102
+-- 40
+pick1 pick2 clone_from deque: 101 102
+-- 41
+pick1 pick2 clone_from list: 101 102
+-- 42
+pick1 pick2 clone_from map: 101 102
+-- 43
+pick1 clone_from hash: 101
+-- 44
+pick1 pick2 clone_from array: 101 102
+-- 45
+pick1 clone_from tuple: 101
+-- 46
+pick2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+pick1 pick2 clone_into: 101 102
+-- 49
+pick1 pick2 pick2 concat: 101 102 102
+pick1 pick2 concat: 101 102
+-- 50
+pick1 pick2 pick9 pick2 join: 101 102 109 102
+pick1 pick3 pick1 pick3 pick1 pick3 join: 101 103 101 103 101 103
+-- 51
+pick1 pick1 opt cloned: 101 101
+-- 52
+pick1 pick2 pick1 pick2 pick1 pick2 pick1 pick2 pick1 pick2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+pick1 pick2 pick1 pick2 pick1 pick2 pick1 pick2 pick1 pick2 pick1 pick2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+pick1 pick2 pick2 pick1 pick2 pick1 pick2 pick2 pick1 few: 101 102 102 102 102 101
+-- 55
+pick1 pick1 repeat: 101 101
+pick1 pick1 repeat_n: 101 101 1
+pick1 pick1 pick101 repeat_n rest: 201 101
+-- 56
+pick1 pick2 nested: 101 102
+-- 57
+pick1 nested2: 101
+-- 58
+pick1 pick2 pick3 pick8 deque: 101 102 103 108 8
+== Derived
+-- 0
+box1 box1 box1 box1 plain: 2 101 101 101 101
+-- 1
+box1 box2 box1 box2 vec: 101 102 101 102
+-- 2
+box1 box1 box1 option: 101 101 101
+-- 3
+box1 box1 box3 result: 101 101
+err: 103
+-- 4
+box1 box2 array: 101 102
+-- 5
+box1 box2 tuple: 101 102
+-- 6
+box1 box2 deque: 101 102
+-- 7
+box1 box2 list: 101 102
+-- 8
+box1 box2 btree: 101 102
+-- 9
+box1 hash: 101
+-- 10
+box1 refcell: 101
+-- 11
+box1 oncecell: 101
+-- 12
+box1 oncelock: 101
+-- 13
+box1 manually: 101
+-- 14
+box1 box1 bound: 101 101
+-- 15
+box1 flow: 101
+-- 16
+box1 poll: 101
+-- 17
+box1 box2 range: 101 102
+-- 18
+box1 box2 rangeinc: 101 102
+-- 19
+box1 rangefrom: 101
+-- 20
+box1 rangeto: 101
+-- 21
+box1 wrapping: 101
+-- 22
+box1 reverse: 101
+-- 23
+box1 box: 101
+-- 24
+box1 box2 boxslice: 101 102
+-- 25
+rc: 1
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+-- 27
+box1 box2 make_mut slice: 101 102
+-- 28
+box1 box2 box1 box2 box101 box102 cow: 2 2 101 102 101 103 201 202
+-- 29
+box1 box1 box101 cow1: 2 101 102 201
+-- 30
+box1 box2 box1 box2 box1 box2 box2 box1 box2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+box1 box1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+box2 resize: 1 103 3
+resize down: 1
+-- 33
+box1 box2 extend: 3 101 102
+box101 box102 within: 3 102 102 201 202
+box3 within2: 3 102 102 201 202 103
+-- 34
+box1 box2 extend cloned: 3 101 102
+-- 35
+box7 box7 fill: 107 107 8
+-- 36
+box1 box2 clone_from_slice: 3 101 102
+-- 37
+box1 box2 clone_from: 101 102
+box2 box2 clone_from: 102 102
+-- 38
+box1 clone_from option: 101
+box2 clone_from option: 102
+-- 39
+box1 box2 clone_from box slice: 101 102
+-- 40
+box1 box2 clone_from deque: 101 102
+-- 41
+box1 box2 clone_from list: 101 102
+-- 42
+box1 box2 clone_from map: 101 102
+-- 43
+box1 clone_from hash: 101
+-- 44
+box1 box2 clone_from array: 101 102
+-- 45
+box1 clone_from tuple: 101
+-- 46
+box2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+box1 box2 clone_into: 101 102
+-- 49
+box1 box2 box2 concat: 101 102 102
+box1 box2 concat: 101 102
+-- 50
+box1 box2 box9 box2 join: 101 102 109 102
+box1 box3 box1 box3 box1 box3 join: 101 103 101 103 101 103
+-- 51
+box1 box1 opt cloned: 101 101
+-- 52
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+box1 box2 box2 box1 box2 box1 box2 box2 box1 few: 101 102 102 102 102 101
+-- 55
+box1 box1 repeat: 101 101
+box1 box1 repeat_n: 101 101 1
+box1 box1 box101 repeat_n rest: 201 101
+-- 56
+box1 box2 nested: 101 102
+-- 57
+box1 nested2: 101
+-- 58
+box1 box2 box3 box8 deque: 101 102 103 108 8
+== Gen<Box<dyn Shape>>
+-- 0
+box1 box1 box1 box1 plain: 2 101 101 101 101
+-- 1
+box1 box2 box1 box2 vec: 101 102 101 102
+-- 2
+box1 box1 box1 option: 101 101 101
+-- 3
+box1 box1 box3 result: 101 101
+err: 103
+-- 4
+box1 box2 array: 101 102
+-- 5
+box1 box2 tuple: 101 102
+-- 6
+box1 box2 deque: 101 102
+-- 7
+box1 box2 list: 101 102
+-- 8
+box1 box2 btree: 101 102
+-- 9
+box1 hash: 101
+-- 10
+box1 refcell: 101
+-- 11
+box1 oncecell: 101
+-- 12
+box1 oncelock: 101
+-- 13
+box1 manually: 101
+-- 14
+box1 box1 bound: 101 101
+-- 15
+box1 flow: 101
+-- 16
+box1 poll: 101
+-- 17
+box1 box2 range: 101 102
+-- 18
+box1 box2 rangeinc: 101 102
+-- 19
+box1 rangefrom: 101
+-- 20
+box1 rangeto: 101
+-- 21
+box1 wrapping: 101
+-- 22
+box1 reverse: 101
+-- 23
+box1 box: 101
+-- 24
+box1 box2 boxslice: 101 102
+-- 25
+rc: 1
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+-- 27
+box1 box2 make_mut slice: 101 102
+-- 28
+box1 box2 box1 box2 box101 box102 cow: 2 2 101 102 101 103 201 202
+-- 29
+box1 box1 box101 cow1: 2 101 102 201
+-- 30
+box1 box2 box1 box2 box1 box2 box2 box1 box2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+box1 box1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+box2 resize: 1 103 3
+resize down: 1
+-- 33
+box1 box2 extend: 3 101 102
+box101 box102 within: 3 102 102 201 202
+box3 within2: 3 102 102 201 202 103
+-- 34
+box1 box2 extend cloned: 3 101 102
+-- 35
+box7 box7 fill: 107 107 8
+-- 36
+box1 box2 clone_from_slice: 3 101 102
+-- 37
+box1 box2 clone_from: 101 102
+box2 box2 clone_from: 102 102
+-- 38
+box1 clone_from option: 101
+box2 clone_from option: 102
+-- 39
+box1 box2 clone_from box slice: 101 102
+-- 40
+box1 box2 clone_from deque: 101 102
+-- 41
+box1 box2 clone_from list: 101 102
+-- 42
+box1 box2 clone_from map: 101 102
+-- 43
+box1 clone_from hash: 101
+-- 44
+box1 box2 clone_from array: 101 102
+-- 45
+box1 clone_from tuple: 101
+-- 46
+box2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+box1 box2 clone_into: 101 102
+-- 49
+box1 box2 box2 concat: 101 102 102
+box1 box2 concat: 101 102
+-- 50
+box1 box2 box9 box2 join: 101 102 109 102
+box1 box3 box1 box3 box1 box3 join: 101 103 101 103 101 103
+-- 51
+box1 box1 opt cloned: 101 101
+-- 52
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+box1 box2 box2 box1 box2 box1 box2 box2 box1 few: 101 102 102 102 102 101
+-- 55
+box1 box1 repeat: 101 101
+box1 box1 repeat_n: 101 101 1
+box1 box1 box101 repeat_n rest: 201 101
+-- 56
+box1 box2 nested: 101 102
+-- 57
+box1 nested2: 101
+-- 58
+box1 box2 box3 box8 deque: 101 102 103 108 8
+== (Box<dyn Shape>, u8)
+-- 0
+box1 box1 box1 box1 plain: 2 101 101 101 101
+-- 1
+box1 box2 box1 box2 vec: 101 102 101 102
+-- 2
+box1 box1 box1 option: 101 101 101
+-- 3
+box1 box1 box3 result: 101 101
+err: 103
+-- 4
+box1 box2 array: 101 102
+-- 5
+box1 box2 tuple: 101 102
+-- 6
+box1 box2 deque: 101 102
+-- 7
+box1 box2 list: 101 102
+-- 8
+box1 box2 btree: 101 102
+-- 9
+box1 hash: 101
+-- 10
+box1 refcell: 101
+-- 11
+box1 oncecell: 101
+-- 12
+box1 oncelock: 101
+-- 13
+box1 manually: 101
+-- 14
+box1 box1 bound: 101 101
+-- 15
+box1 flow: 101
+-- 16
+box1 poll: 101
+-- 17
+box1 box2 range: 101 102
+-- 18
+box1 box2 rangeinc: 101 102
+-- 19
+box1 rangefrom: 101
+-- 20
+box1 rangeto: 101
+-- 21
+box1 wrapping: 101
+-- 22
+box1 reverse: 101
+-- 23
+box1 box: 101
+-- 24
+box1 box2 boxslice: 101 102
+-- 25
+rc: 1
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+unwrap_or_clone2: 102
+-- 26
+box1 make_mut: 2 101
+box101 unwrap_or_clone: 102 201
+-- 27
+box1 box2 make_mut slice: 101 102
+-- 28
+box1 box2 box1 box2 box101 box102 cow: 2 2 101 102 101 103 201 202
+-- 29
+box1 box1 box101 cow1: 2 101 102 201
+-- 30
+box1 box2 box1 box2 box1 box2 box2 box1 box2 vec1: 101 102 101 102 101 102 102 101 102
+-- 31
+box1 box1 vec!: 101 101 1
+vec!: 102 101 1
+-- 32
+box2 resize: 1 103 3
+resize down: 1
+-- 33
+box1 box2 extend: 3 101 102
+box101 box102 within: 3 102 102 201 202
+box3 within2: 3 102 102 201 202 103
+-- 34
+box1 box2 extend cloned: 3 101 102
+-- 35
+box7 box7 fill: 107 107 8
+-- 36
+box1 box2 clone_from_slice: 3 101 102
+-- 37
+box1 box2 clone_from: 101 102
+box2 box2 clone_from: 102 102
+-- 38
+box1 clone_from option: 101
+box2 clone_from option: 102
+-- 39
+box1 box2 clone_from box slice: 101 102
+-- 40
+box1 box2 clone_from deque: 101 102
+-- 41
+box1 box2 clone_from list: 101 102
+-- 42
+box1 box2 clone_from map: 101 102
+-- 43
+box1 clone_from hash: 101
+-- 44
+box1 box2 clone_from array: 101 102
+-- 45
+box1 clone_from tuple: 101
+-- 46
+box2 clone_from refcell: 102
+-- 47
+clone_from rc: 2
+-- 48
+box1 box2 clone_into: 101 102
+-- 49
+box1 box2 box2 concat: 101 102 102
+box1 box2 concat: 101 102
+-- 50
+box1 box2 box9 box2 join: 101 102 109 102
+box1 box3 box1 box3 box1 box3 join: 101 103 101 103 101 103
+-- 51
+box1 box1 opt cloned: 101 101
+-- 52
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 arr: 101 102 101 102 101 102 101 102 101 102
+-- 53
+box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 box1 box2 from slice: 101 102 101 102 101 102 101 102 101 102 101 102
+-- 54
+box1 box2 box2 box1 box2 box1 box2 box2 box1 few: 101 102 102 102 102 101
+-- 55
+box1 box1 repeat: 101 101
+box1 box1 repeat_n: 101 101 1
+box1 box1 box101 repeat_n rest: 201 101
+-- 56
+box1 box2 nested: 101 102
+-- 57
+box1 nested2: 101
+-- 58
+box1 box2 box3 box8 deque: 101 102 103 108 8
+== &'static Cell<u32>
+-- 0
+plain: 2 2 2 2 2
+-- 1
+vec: 2 2 2 2
+-- 2
+option: 2 2 2
+-- 3
+result: 2 2
+err: 3
+-- 4
+array: 1 3
+-- 5
+tuple: 2 2
+-- 6
+deque: 1 3
+-- 7
+list: 2 2
+-- 8
+btree: 2 2
+-- 9
+hash: 2
+-- 10
+refcell: 2
+-- 11
+oncecell: 2
+-- 12
+oncelock: 2
+-- 13
+manually: 2
+-- 14
+bound: 2 2
+-- 15
+flow: 2
+-- 16
+poll: 2
+-- 17
+range: 2 2
+-- 18
+rangeinc: 2 2
+-- 19
+rangefrom: 2
+-- 20
+rangeto: 2
+-- 21
+wrapping: 2
+-- 22
+reverse: 2
+-- 23
+box: 2
+-- 24
+boxslice: 2 2
+-- 25
+rc: 1
+make_mut: 2 2
+unwrap_or_clone: 3 3
+unwrap_or_clone2: 3
+-- 26
+make_mut: 2 2
+unwrap_or_clone: 3 3
+-- 27
+make_mut slice: 2 2
+-- 28
+cow: 2 3 2 3 2 3 2 3
+-- 29
+cow1: 3 3 3 3
+-- 30
+vec1: 1 3 1 3 1 3 3 1 3
+-- 31
+vec!: 1 1 1
+vec!: 2 2 2
+-- 32
+resize: 1 4 4
+resize down: 1
+-- 33
+extend: 3 2 2
+within: 3 3 2 3 2
+within2: 3 3 2 3 2 3
+-- 34
+extend cloned: 3 2 2
+-- 35
+fill: 8 8 8
+-- 36
+clone_from_slice: 3 2 2
+-- 37
+clone_from: 2 2
+clone_from: 2 2
+-- 38
+clone_from option: 2
+clone_from option: 2
+-- 39
+clone_from box slice: 2 2
+-- 40
+clone_from deque: 2 2
+-- 41
+clone_from list: 2 2
+-- 42
+clone_from map: 2 2
+-- 43
+clone_from hash: 2
+-- 44
+clone_from array: 1 3
+-- 45
+clone_from tuple: 2
+-- 46
+clone_from refcell: 2
+-- 47
+clone_from rc: 2
+-- 48
+clone_into: 2 2
+-- 49
+concat: 1 3 3
+concat: 1 2
+-- 50
+join: 1 3 10 3
+join: 1 3 1 3 1 3
+-- 51
+opt cloned: 2 2
+-- 52
+arr: 2 2 2 2 2 2 2 2 2 2
+-- 53
+from slice: 2 2 2 2 2 2 2 2 2 2 2 2
+-- 54
+few: 2 2 2 2 2 2
+-- 55
+repeat: 1 1
+repeat_n: 1 1 1
+repeat_n rest: 1 1
+-- 56
+nested: 2 3
+-- 57
+nested2: 2
+-- 58
+deque: 2 2 3 8 8
+== Gen<&'static Cell<u32>>
+-- 0
+plain: 2 2 2 2 2
+-- 1
+vec: 2 2 2 2
+-- 2
+option: 2 2 2
+-- 3
+result: 2 2
+err: 3
+-- 4
+array: 1 3
+-- 5
+tuple: 2 2
+-- 6
+deque: 1 3
+-- 7
+list: 2 2
+-- 8
+btree: 2 2
+-- 9
+hash: 2
+-- 10
+refcell: 2
+-- 11
+oncecell: 2
+-- 12
+oncelock: 2
+-- 13
+manually: 2
+-- 14
+bound: 2 2
+-- 15
+flow: 2
+-- 16
+poll: 2
+-- 17
+range: 2 2
+-- 18
+rangeinc: 2 2
+-- 19
+rangefrom: 2
+-- 20
+rangeto: 2
+-- 21
+wrapping: 2
+-- 22
+reverse: 2
+-- 23
+box: 2
+-- 24
+boxslice: 2 2
+-- 25
+rc: 1
+make_mut: 2 2
+unwrap_or_clone: 3 3
+unwrap_or_clone2: 3
+-- 26
+make_mut: 2 2
+unwrap_or_clone: 3 3
+-- 27
+make_mut slice: 2 2
+-- 28
+cow: 2 3 2 3 2 3 2 3
+-- 29
+cow1: 3 3 3 3
+-- 30
+vec1: 1 3 1 3 1 3 3 1 3
+-- 31
+vec!: 1 1 1
+vec!: 2 2 2
+-- 32
+resize: 1 4 4
+resize down: 1
+-- 33
+extend: 3 2 2
+within: 3 3 2 3 2
+within2: 3 3 2 3 2 3
+-- 34
+extend cloned: 3 2 2
+-- 35
+fill: 8 8 8
+-- 36
+clone_from_slice: 3 2 2
+-- 37
+clone_from: 2 2
+clone_from: 2 2
+-- 38
+clone_from option: 2
+clone_from option: 2
+-- 39
+clone_from box slice: 2 2
+-- 40
+clone_from deque: 2 2
+-- 41
+clone_from list: 2 2
+-- 42
+clone_from map: 2 2
+-- 43
+clone_from hash: 2
+-- 44
+clone_from array: 1 3
+-- 45
+clone_from tuple: 2
+-- 46
+clone_from refcell: 2
+-- 47
+clone_from rc: 2
+-- 48
+clone_into: 2 2
+-- 49
+concat: 1 3 3
+concat: 1 2
+-- 50
+join: 1 3 10 3
+join: 1 3 1 3 1 3
+-- 51
+opt cloned: 2 2
+-- 52
+arr: 2 2 2 2 2 2 2 2 2 2
+-- 53
+from slice: 2 2 2 2 2 2 2 2 2 2 2 2
+-- 54
+few: 2 2 2 2 2 2
+-- 55
+repeat: 1 1
+repeat_n: 1 1 1
+repeat_n rest: 1 1
+-- 56
+nested: 2 3
+-- 57
+nested2: 2
+-- 58
+deque: 2 2 3 8 8
+== Rc<Cell<u32>>
+-- 0
+plain: 2 2 2 2 2
+-- 1
+vec: 2 2 2 2
+-- 2
+option: 2 2 2
+-- 3
+result: 2 2
+err: 3
+-- 4
+array: 1 3
+-- 5
+tuple: 2 2
+-- 6
+deque: 1 3
+-- 7
+list: 2 2
+-- 8
+btree: 2 2
+-- 9
+hash: 2
+-- 10
+refcell: 2
+-- 11
+oncecell: 2
+-- 12
+oncelock: 2
+-- 13
+manually: 2
+-- 14
+bound: 2 2
+-- 15
+flow: 2
+-- 16
+poll: 2
+-- 17
+range: 2 2
+-- 18
+rangeinc: 2 2
+-- 19
+rangefrom: 2
+-- 20
+rangeto: 2
+-- 21
+wrapping: 2
+-- 22
+reverse: 2
+-- 23
+box: 2
+-- 24
+boxslice: 2 2
+-- 25
+rc: 1
+make_mut: 2 2
+unwrap_or_clone: 3 3
+unwrap_or_clone2: 3
+-- 26
+make_mut: 2 2
+unwrap_or_clone: 3 3
+-- 27
+make_mut slice: 2 2
+-- 28
+cow: 2 3 2 3 2 3 2 3
+-- 29
+cow1: 3 3 3 3
+-- 30
+vec1: 1 3 1 3 1 3 3 1 3
+-- 31
+vec!: 1 1 1
+vec!: 2 2 2
+-- 32
+resize: 1 4 4
+resize down: 1
+-- 33
+extend: 3 2 2
+within: 3 3 2 3 2
+within2: 3 3 2 3 2 3
+-- 34
+extend cloned: 3 2 2
+-- 35
+fill: 8 8 8
+-- 36
+clone_from_slice: 3 2 2
+-- 37
+clone_from: 2 2
+clone_from: 2 2
+-- 38
+clone_from option: 2
+clone_from option: 2
+-- 39
+clone_from box slice: 2 2
+-- 40
+clone_from deque: 2 2
+-- 41
+clone_from list: 2 2
+-- 42
+clone_from map: 2 2
+-- 43
+clone_from hash: 2
+-- 44
+clone_from array: 1 3
+-- 45
+clone_from tuple: 2
+-- 46
+clone_from refcell: 2
+-- 47
+clone_from rc: 2
+-- 48
+clone_into: 2 2
+-- 49
+concat: 1 3 3
+concat: 1 2
+-- 50
+join: 1 3 10 3
+join: 1 3 1 3 1 3
+-- 51
+opt cloned: 2 2
+-- 52
+arr: 2 2 2 2 2 2 2 2 2 2
+-- 53
+from slice: 2 2 2 2 2 2 2 2 2 2 2 2
+-- 54
+few: 2 2 2 2 2 2
+-- 55
+repeat: 1 1
+repeat_n: 1 1 1
+repeat_n rest: 1 1
+-- 56
+nested: 2 3
+-- 57
+nested2: 2
+-- 58
+deque: 2 2 3 8 8

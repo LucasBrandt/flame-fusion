@@ -124,22 +124,24 @@ module Rust
 
     def fill_by = @x.each_index { |i| put(i, yield) } && nil
 
-    def clone_from(other)
+    # `copy` is what clones an item, where that is not its own `deep_dup`.
+    def clone_from(other, &copy)
+      copy ||= :deep_dup.to_proc
       truncate(other.size)
-      clone_from_slice(other[0, @x.size])
-      other[@x.size..].each { |v| @x << v.deep_dup }
+      clone_from_slice(other[0, @x.size], &copy)
+      other[@x.size..].each { |v| @x << copy.(v) }
       nil
     end
 
     def clone_from_slice(other)
       return @x.clone_from_slice(other) if @x.size != other.size
-      @x.each_index { |i| put(i, other[i].deep_dup) }
+      @x.each_index { |i| put(i, block_given? ? yield(other[i]) : other[i].deep_dup) }
       nil
     end
 
     def clone_from_deque(other)
       clear
-      other.each { |v| @x << v.deep_dup }
+      other.each { |v| @x << (block_given? ? yield(v) : v.deep_dup) }
       nil
     end
 
@@ -162,7 +164,7 @@ module Rust
     end
 
     def clear = list.clear
-    def clone_from(other) = list.clone_from(other.a)
+    def clone_from(other, &) = list.clone_from(other.a, &)
     def retain(&) = @x.retain(->(v) { toss(v) }, &)
   end
 
@@ -233,7 +235,7 @@ module Rust
     def clone_from(other)
       clear unless @x.is_a?(BTreeMap)
       old = @x.to_a
-      @x.replace(other.deep_dup)
+      @x.replace(block_given? ? yield(other) : other.deep_dup)
       Rust.in_spite(old) { |k, v| toss_pair(k, v) }
       nil
     end
@@ -312,7 +314,7 @@ module Rust
     def clone_from(other)
       clear unless @x.is_a?(BTreeSet)
       old = @x.to_a
-      @x.replace(other.deep_dup)
+      @x.replace(block_given? ? yield(other) : other.deep_dup)
       toss_all(old)
       nil
     end
@@ -537,6 +539,43 @@ module Rust
     Option => TidyOption, ControlFlow => TidyFlow, Result => TidyResult, ::Array => TidyList, ::Hash => TidyMap, ::Set => TidySet }.each do |type, tidy|
     type.define_method(:tidy) { |*parts| tidy.new(self, parts) }
   end
+end
+
+module Rust
+  # The same as in runtime/rust.rb, except that a clone that panics takes those made before it along.
+  class << self
+    def dup_items(items, how, back = false)
+      made = []
+      items.each { |x| made << (x.nil? ? x : dup_parts(x, yield(made.size), how)) }
+      made
+    rescue StandardError
+      left = made.each_with_index.to_a
+      in_spite(back ? left.reverse : left) { |x, i| drop_parts(x, yield(i)) }
+      raise
+    end
+
+    def dup_pairs(ks, vs, parts = [true, true])
+      made = [[], []]
+      ks.each_with_index { |k, i| made[0] << yield(k, 0); made[1] << yield(vs[i], 1) }
+      made
+    rescue StandardError
+      ks, vs = made
+      drop_parts(ks.pop, parts[0]) if ks.size > vs.size
+      in_spite(ks.zip(vs)) { |k, v| in_spite([[k, parts[0]], [v, parts[1]]]) { |x, part| drop_parts(x, part) } }
+      raise
+    end
+  end
+
+  # The start of a range is made first.
+  module Ends
+    def deep_dup = dup_parts([true], :deep_dup)
+  end
+  ::Range.prepend(Ends)
+  Span.prepend(Ends)
+end
+
+class Hash
+  def deep_dup = Rust.dup_pairs(keys, values) { |x, _| x.deep_dup }.transpose.to_h
 end
 
 class Array

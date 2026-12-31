@@ -1,0 +1,248 @@
+Some("copy_from_slice: source slice length (1) does not match destination slice length (2)")
+true
+drop 3
+drop 1
+drop 2
+true
+drop 1
+drop 2
+drop 3
+drop 4
+[D(3), D(4)]
+clone 3
+drop 1
+clone 4
+drop 2
+drop 3
+drop 4
+-- vec
+clone 1
+clone 2
+clone 3
+drop 101
+drop 102
+true
+-- array
+clone 1
+clone 2
+clone 3
+drop 101
+drop 102
+true
+-- tuple
+clone 1
+clone 2
+clone 3
+drop 102
+drop 101
+true
+-- vec of tuples
+clone 1
+clone 2
+clone 3
+clone 4
+drop 103
+drop 101
+drop 102
+true
+-- vec of tuples
+clone 1
+clone 3
+clone 4
+drop 101
+drop 103
+true
+-- tuple with ref
+clone 1
+clone 2
+clone 3
+drop 102
+drop 101
+true
+-- btree
+clone 1
+clone 2
+clone 3
+drop 101
+drop 102
+true
+-- hash
+clone 3
+true
+-- range
+clone 1
+clone 2
+drop 101
+true
+-- range
+clone 1
+true
+-- option
+clone 1
+clone 2
+drop 101
+true
+-- deque
+clone 1
+clone 2
+clone 3
+drop 101
+drop 102
+true
+-- list
+clone 1
+clone 2
+clone 3
+drop 101
+drop 102
+true
+-- box
+clone 1
+clone 2
+drop 101
+true
+-- nested
+clone 1
+clone 2
+clone 3
+clone 4
+drop 103
+drop 101
+drop 102
+true
+-- refs in vec
+clone 1
+clone 3
+clone 4
+drop 101
+drop 103
+true
+-- refs in tuple
+clone 1
+clone 2
+clone 3
+drop 102
+drop 101
+true
+-- refs in array
+clone 1
+clone 2
+drop 101
+true
+-- refs in btree
+clone 1
+clone 2
+clone 3
+drop 101
+drop 102
+true
+-- refs in hash
+clone 3
+true
+-- refs in range
+clone 1
+clone 2
+drop 101
+true
+-- refs in deque
+clone 1
+clone 2
+drop 101
+true
+-- own keys
+clone key 1
+clone 1
+clone key 2
+clone 2
+clone key 3
+clone 3
+drop key 103
+drop key 101
+drop 101
+drop key 102
+drop 102
+true
+-- own keys 2
+clone key 1
+clone 1
+clone key 2
+clone 2
+clone key 3
+drop key 101
+drop 101
+drop key 102
+drop 102
+true
+-- own keys 3
+clone key 1
+clone key 2
+clone key 3
+drop key 101
+drop key 102
+true
+-- own keys, hash
+clone key 1
+clone 1
+drop key 101
+drop 101
+false
+-- own keys, hash 2
+clone key 1
+clone 1
+drop key 101
+true
+-- own items
+clone key 1
+clone key 2
+clone key 3
+drop key 101
+drop key 102
+true
+-- hasher
+clone key 2
+clone 2
+drop key 102
+true
+-- rc
+clone 1
+clone 2
+drop 101
+true
+2
+clone key 5
+clone 5
+clone key 6
+clone 6
+drop key 1
+drop 1
+drop key 5
+drop 5
+drop key 6
+drop 6
+2
+-- nested
+clone 1
+clone 2
+clone 3
+clone 4
+drop 103
+drop 101
+drop 102
+true
+drop key 105
+drop 105
+drop key 106
+drop 106
+drop 9
+drop 103
+drop 104
+drop 2
+drop 5
+drop 3
+drop 4
+[D(1), D(3), D(4)]
+drop 1
+drop 3
+drop 4
+drop 3
+drop 4

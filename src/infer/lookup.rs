@@ -1862,6 +1862,14 @@ impl Cx {
             }
             return Some(self.found(self.under("Any", "get_mut")[0], to, chain, false));
         }
+        if name == "clone_from" {
+            // A `&T` that takes the place of another, and not what the two lead to.
+            let to = if let Ty::RefMut(x) = &start { self.shallow(x) } else { start.clone() };
+            if let Ty::Ref(_) = &to {
+                let chain = if self.is_mut(&start) { vec![start, to.clone()] } else { vec![start] };
+                return Some(self.found(self.under("Any", name)[0], to, chain, false));
+            }
+        }
         // (An `impl Clone for Box<dyn Tr>` is a method like any other.)
         let place = self.raw(ty);
         let whole = self.raw(unborrowed(&place));

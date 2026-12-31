@@ -3814,7 +3814,7 @@ module Rust
     def dup = BTreeMap.new.replace(self)
     def deep_dup = twin(*(Rust.quiet?(@ks) ? [@ks.deep_dup, @vs.deep_dup] : Rust.dup_pairs(@ks, @vs) { |x| x.deep_dup }))
     def twin(ks, vs) = BTreeMap.new.set(ks, vs)
-    def dup_parts(parts, how) = twin(*Rust.dup_pairs(@ks, @vs) { |x, i| Rust.dup_parts(x, parts[i], how) })
+    def dup_parts(parts, how) = twin(*Rust.dup_pairs(@ks, @vs, parts) { |x, i| Rust.dup_parts(x, parts[i], how) })
     def replace(other) = set(other.ks.dup, other.vs.dup).tap { @rooted = other.rooted }
     def set(ks, vs) = (@ks, @vs = ks, vs; self)
 
@@ -4248,7 +4248,7 @@ module Rust
     end
 
     def deep_dup = Rust.quiet?(@ks) ? dup.with_parts_of(@ks.deep_dup, @vs.deep_dup) : dup_parts([true, true], :deep_dup)
-    def dup_parts(parts, how) = dup.with_parts_of(*Rust.dup_pairs(@ks, @vs) { |x, i| x.nil? ? x : Rust.dup_parts(x, parts[i], how) })
+    def dup_parts(parts, how) = dup.with_parts_of(*Rust.dup_pairs(@ks, @vs, parts) { |x, i| x.nil? ? x : Rust.dup_parts(x, parts[i], how) })
     def with_parts_of(ks, vs) = (@hasher, @ks, @vs = @hasher.deep_dup, ks, vs; self)
 
     def replace(other)
@@ -7050,7 +7050,7 @@ module Rust
     def dup_items(items, how, back = false) = items.each_with_index.map { |x, i| x.nil? ? x : dup_parts(x, yield(i), how) }
 
     # New keys and values for a map, each key ahead of its value, as somebody's own `clone` can tell.
-    def dup_pairs(ks, vs)
+    def dup_pairs(ks, vs, _ = nil)
       made = [[], []]
       ks.each_with_index { |k, i| made[0] << yield(k, 0); made[1] << yield(vs[i], 1) }
       made
@@ -8329,6 +8329,11 @@ class Array
     nil
   end
 
+  def clone_from_slice(copies)
+    raise Rust::Panic, "destination and source slices have different lengths" if copies.size != size
+    copy_from_slice(copies)
+  end
+
   # Which of several equal items is found is std's business, so this goes the same way.
   def binary_search_by
     return Err[0] if empty?
@@ -8614,6 +8619,10 @@ module Rust
       @base[@at, @size] = other.to_a
       nil
     end
+    def clone_from_slice(copies)
+      raise Panic, "destination and source slices have different lengths" if copies.size != @size
+      copy_from_slice(copies)
+    end
     def empty? = @size == 0
     def get(i) = i < @size ? Some[@base[@at + i]] : None
     def at_or_nil(i) = i < @size ? @base[@at + i] : nil
@@ -8651,7 +8660,7 @@ class Hash
   def into_iter = Rust::Iter.of(map { |k, v| Tuple[k.thaw, v] })
   def into_keys = Rust::Iter.of(keys.map!(&:thaw))
   def deep_dup = to_h { |k, v| [k.deep_dup, v.deep_dup] }
-  def dup_parts(parts, how) = Rust.dup_pairs(keys, values) { |x, i| Rust.dup_parts(x, parts[i], how) }.transpose.to_h
+  def dup_parts(parts, how) = Rust.dup_pairs(keys, values, parts) { |x, i| Rust.dup_parts(x, parts[i], how) }.transpose.to_h
   def iter = Rust::Iter.of(map { |k, v| Tuple[k, v] })
   def iter_mut = iter
   def remove_entry(k) = get_key_value(k).map { |e| delete(k); Tuple[e[0].thaw, e[1]] }

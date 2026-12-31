@@ -1,0 +1,100 @@
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:9:63:
+copy_from_slice: source slice length (1) does not match destination slice length (2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:11:72:
+destination and source slices have different lengths
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:13:69:
+destination and source slices have different lengths
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:5:92:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:5:92:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:5:92:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
+
+thread 'main' panicked at tests/clones_that_panic_inside.rs:20:91:
+no
