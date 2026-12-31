@@ -125,7 +125,7 @@ impl Cx {
                 for x in [a, b] {
                     if let Some(x) = x {
                         let t = self.infer(x);
-                        self.unify(&v, &strip(&self.shallow(&t)));
+                        self.unify(&v, &t);
                     }
                 }
                 let name = range_type(a.is_some(), b.is_some(), *incl);
