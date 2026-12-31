@@ -1839,7 +1839,7 @@ impl<T> PoisonError<T> {
     #[rb("Rust::PoisonError.wrap($1)")] fn new(x: T) -> PoisonError<T>;
     fn into_inner(self) -> T;
     #[rb("$0.into_inner")] fn get_ref(&self) -> &T;
-    #[rb("$0.into_inner")] fn get_mut(&mut self) -> &mut T;
+    fn get_mut(&mut self) -> &mut T;
 }
 
 impl ptr {

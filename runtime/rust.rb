@@ -5719,6 +5719,8 @@ module Rust
     def initialize(inner) = (super("PoisonError", "poisoned lock: another task failed inside", "PoisonError { .. }"); @inner = inner)
     def self.wrap(x) = new(x)
     def into_inner = @inner
+    def get_mut = @inner
+    def get_mut_ref = FieldRef.new(self, :@inner)
     def ==(other) = equal?(other)
   end
 
