@@ -65,6 +65,7 @@ impl Gen {
     }
 
     pub(super) fn default_of(&mut self, t: &Ty) -> String {
+        let t = &replaceable(t.clone(), || true); // a trait object has none, but a Box of one may
         if is_own(t) && self.cx.impls.contains_key("Default") {
             // `impl Default for Box<RawValue>`
             let c = self.cx.callee(t, "default", &Vec::new());
@@ -337,7 +338,7 @@ impl Gen {
             _ => {
                 if self.writing {
                     if let Some(c) = self.cx.deref_callee(from, "deref_mut") {
-                        let t = self.cx.deref_step(from).map(|t| self.cx.full(&t)).unwrap_or(unit());
+                        let t = self.cx.deref_step(from).map(|t| self.cx.lent(&t)).unwrap_or(unit());
                         return self.twin(&s, &c, &t);
                     }
                 }
@@ -772,10 +773,40 @@ impl Gen {
         if self.cx.holds_boxes && leads_to_held(want) && !leads_to_held(have) && show(&strip(want)) == show(&strip(have)) {
             return as_key(&s, have, unborrowed(want)).unwrap(); // `map.get(&1)`, with keys that are Boxes
         }
+        if let Ty::RefMut(x) = have {
+            // Of a `&mut Box<dyn Tr>`, which is where the object is, the object.
+            let boxed = is_boxed_dyn(x);
+            if boxed && !tells_box(want) {
+                let s = self.step(s, have);
+                return self.coerce(s, &mut_to(peel(x)), want);
+            }
+            if !boxed && matches!(want, Ty::RefMut(_)) && tells_box(want) && !tells_box(have) && is_any(&strip(want)) {
+                return self.to_box(s, have);
+            }
+        }
         let s = self.coerce_to(s, have, want);
         // A reference to a closure, for an `F: Fn()` that ends with whoever has it. The closure does not.
         let lent = self.any_drop && matches!(want, Ty::Fn(_, _)) && matches!(have, Ty::Ref(_) | Ty::RefMut(_));
         if lent { format!("{}.method(:call)", atom(&s)) } else { s }
+    }
+
+    // From a `&mut W`, for a W that derefs to a `Box<dyn Tr>`, to a `&mut` to that.
+    fn to_box(&mut self, mut s: String, have: &Ty) -> String {
+        let outer = std::mem::replace(&mut self.writing, true);
+        let mut h = have.clone();
+        while let Some(next) = self.cx.deref_step(&h).map(|t| self.cx.lent(&t)) {
+            s = self.step(s, &h);
+            if is_boxed_dyn(&next) {
+                s = s.strip_suffix(".v").map(|c| c.to_string()).unwrap_or(s);
+                if is_con(&h, "ManuallyDrop") {
+                    s.push_str(".ref_at(0)");
+                }
+                break;
+            }
+            h = next;
+        }
+        self.writing = outer;
+        s
     }
 
     fn coerce_to(&mut self, s: String, have: &Ty, want: &Ty) -> String {
@@ -1465,5 +1496,12 @@ impl Gen {
             Some(chain) => self.as_written(at, &|g| g.follow(s.clone(), e, &chain)),
             None => s,
         }
+    }
+}
+
+fn tells_box(t: &Ty) -> bool {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) => tells_box(x),
+        _ => is_boxed_dyn(t),
     }
 }

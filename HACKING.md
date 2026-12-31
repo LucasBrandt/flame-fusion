@@ -192,11 +192,17 @@ Names made of types are cut after 120 letters and get a number (`Gen::label`).
   Library methods that hand out such cells have a `_ref` twin in the runtime (`iter_mut` /
   `iter_mut_ref`), picked by `$M` or by default naming. `Ref::map` and the others of its kind are told by `$J` what is a cell: the runtime must
   not guess, since an Rc or a Cell in a struct looks like one. `Gen::behind` gives the place that an Rc, a guard and so on lead to.
+- An object of another type can take the place of what is in a `Box<dyn Tr>` (or a `Box<dyn Future>`), so a `&mut` to such a Box is a cell, too, though
+  the Box itself is nothing in Ruby and what is in it is changed in place. `Cx::full` strips every Box but this one, right behind a `&mut`: `lent`
+  says what a `&mut` to a type leads to, `Gen::place_ty` the same for an expression that is written to, and `is_value` takes a `Box<dyn Tr>` for a
+  value. From there to a `&mut dyn Tr`, the object itself, is one `.v` (`coerce`). Ask `kind(&self.place_ty(e))` and not `kind(&self.own_ty(e))` before
+  writing something to `e`. `Struct#replace` refuses an object of another class. `dev/fuzz objects` after every change there.
 - `in Con[n, args]` makes an array of all the fields each time (`deconstruct`), and costs four times as much as asking for the class and then for
   the fields (`n, args = t._0, t._1`). So a pattern that only names fields becomes that: `plain_fields`, `Gen::opened`.
 - Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
-- Whether a copy may share its insides is up to `Cx::dup_parts`: `None` copies everything, `"false"` nothing,
-  and a list says which parts. What is behind a reference is always shared.
+- Whether a copy may share its insides is up to `Gen::dup_parts`: `None` copies everything, `"false"` nothing,
+  and a list says which parts. A Symbol in it is the method to call, that of an `impl Clone for Box<dyn Tr>`: what is in the Box does not know of it.
+  What is behind a reference is always shared.
 - What a program adds to `[T]` goes on `Rust::Slice` as well (`Rust::OnSlices`): part of a list is an
   object of its own, and calling a method on a copy of it would lose the changes.
 - `clone` of an enum gives the very same object if no pattern in the program changes such an enum from the inside (`Gen::changed_enums`) and
@@ -550,7 +556,7 @@ its top how it is called.
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
-| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 21 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
@@ -645,8 +651,7 @@ Each with a program that shows it. Take one out when it is fixed.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
   blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).
-- An `impl Clone for Box<dyn Tr>` is called by `x.clone()`, but not by the clone of what holds such a Box (a derived one, a Vec's), nor by
-  `Clone::clone(&x)`: they copy what is in the Box, as the usual impl does.
+- An iterator or a closure that is cloned copies what is in the Boxes that it holds without asking an `impl Clone for Box<dyn Tr>`, as the usual impl does.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

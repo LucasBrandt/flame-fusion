@@ -405,7 +405,8 @@ module Rust
         Mem.each_enum(self, other) { |old, new| Mem.follow(new, old) } if Mem.into_enums
         return other.__fill(self)
       end
-      other = other.deep_dup if other.frozen? && other.is_a?(Through)
+      raise Unsupported, "a `#{other.class}` in the place of a `#{self.class}`" unless other.is_a?(Through)
+      other = other.deep_dup if other.frozen?
       other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@Mem) || iv.equal?(:@Part) }
       self
     end

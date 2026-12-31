@@ -638,6 +638,11 @@ impl Gen {
         }
     }
 
+    // The same for something that is written to: see `replaceable`.
+    pub fn place_ty(&self, e: &Expr) -> Ty {
+        self.cx.lent(&self.cx.types[e.id])
+    }
+
     // A closure or function known to give nothing back.
     fn is_procedure(&self, f: &Expr) -> bool {
         match (&f.kind, strip(&self.cx.shallow(&self.cx.types[f.id]))) {
@@ -1379,7 +1384,7 @@ impl Gen {
             let it = self.own_ty(i);
             if self.cx.sigs[c.sig].user && self.cx.callee(&c.self_ty, "index_mut", &vec![it]).is_some() {
                 let r = self.index_mut(e, base, i);
-                let t = self.own_ty(e);
+                let t = self.place_ty(e);
                 return if self.kind(&t) == Kind::Value { format!("{}.v", r) } else { r };
             }
         }

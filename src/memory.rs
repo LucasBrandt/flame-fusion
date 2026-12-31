@@ -230,7 +230,7 @@ impl Gen {
         }
         match t {
             Ty::Ref(x) | Ty::RefMut(x) => {
-                let by_cell = self.kind(&peel(x)) == Kind::Value;
+                let by_cell = self.kind(&replaceable(peel(x), || is_boxed_dyn(x) && matches!(t, Ty::RefMut(_)))) == Kind::Value;
                 if let Ty::Ref(_) = t {
                     self.place_type(x);
                 }
@@ -285,7 +285,7 @@ impl Gen {
             _ if own => {}
             "*ptr" | "NonNull" => return format!("ptr(\"{}\"{}) {{ {} }}", shown, wide, self.type_const(&args[0], true)),
             "Box" => {
-                let by_cell = self.kind(&peel(&args[0])) == Kind::Value;
+                let by_cell = self.kind(&replaceable(peel(&args[0]), || is_boxed_dyn(&args[0]))) == Kind::Value;
                 return format!("box(\"{}\"{}{}) {{ {} }}", shown, wide, if by_cell { ", cell: true" } else { "" }, self.type_const(&args[0], true));
             }
             "kept box" => return format!("held(\"{}\") {{ {} }}", shown, self.type_const(&args[0], true)),
@@ -525,6 +525,9 @@ impl Gen {
             ExprKind::Unary(op, inner) if op == "*" => self.target(inner, &t, &ty, is_mut),
             _ => {
                 let s = self.hold(e);
+                if let Some(tmp) = self.kept_in(&s).filter(|_| is_mut && by_cell) {
+                    return format!("{}; Rust::Ptr.local({}, {}))", &s[..s.len() - 1], ty, get_and_set(tmp));
+                }
                 let how = if !is_mut && by_cell && self.is_constant(e) { "constant" } else { "temp" };
                 format!("Rust::Ptr.{}({}, {})", how, ty, s)
             }

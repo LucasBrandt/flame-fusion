@@ -267,6 +267,13 @@ impl Gen {
         format!("def \u{1}{}\u{2}\n{}\n{}end", id, indent(&body), undo)
     }
 
+    // `Rust.refresh` asks what it finds for a `clone_from`, and knows only the usual ways to clone.
+    pub(super) fn check_refresh(&mut self, t: &Ty) {
+        if self.dup_parts(t).is_some() {
+            die(self.line, &format!("`clone_from` of a `{}`, with a Clone of a Box or a reference in it, is not supported", show(t)));
+        }
+    }
+
     // How to clone a `t` that has references inside: false for what stays shared, true for what does
     // not, and a list for the parts of a library type. None if all of it is copied. A Symbol is the method to call,
     // that of an `impl Clone for Box<dyn Tr>`: what is in the Box does not know of it.

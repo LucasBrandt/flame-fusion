@@ -186,8 +186,21 @@ impl Cx {
                 _ => self.full(&args[0]),
             },
             Ty::Ref(x) => ref_to(self.full(x)),
-            Ty::RefMut(x) => mut_to(self.full(x)),
+            Ty::RefMut(x) => mut_to(self.lent(x)),
             _ => peel(&self.exact(t)), // what a projection comes to can be a Box
+        }
+    }
+
+    // The same for what a `&mut` leads to, or would.
+    pub fn lent(&self, t: &Ty) -> Ty {
+        replaceable(self.full(t), || self.is_boxed(t))
+    }
+
+    fn is_boxed(&self, t: &Ty) -> bool {
+        match self.root(t) {
+            Ty::Con(n, args) => !args.is_empty() && !matches!(mark_of(n, args), Mark::None | Mark::Shared) && (n == "Box" || self.is_boxed(&args[0])),
+            t @ Ty::Proj(_, _, _) => matches!(self.exact(t), Ty::Con(n, _) if n == "Box"),
+            _ => false,
         }
     }
 
@@ -208,7 +221,7 @@ impl Cx {
                     _ => self.enums.contains_key(n) || is_range(t) || crate::library::is_plain(n),
                 },
                 Mark::Shared => true,
-                _ => n == HELD || self.is_value(&args[0]),
+                _ => n == HELD || n == "Box" && is_any(&args[0]) || self.is_value(&args[0]),
             },
             Ty::Tag(_, x) => self.is_value(x),
             _ => true, // `*r = &other` points r elsewhere

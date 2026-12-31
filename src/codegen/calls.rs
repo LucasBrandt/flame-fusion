@@ -621,13 +621,17 @@ impl Gen {
                 return format!("Rust.clamp({}, {})", x, rest.join(", "));
             }
         }
+        if sig.name == "clone_from" && !sig.user && matches!(self.cx.exact(&callee.self_ty), Ty::Ref(_)) {
+            return format!("{}.v = {}", atom(recv), args[0]); // `Clone::clone_from(&mut r, &s)`, of two references
+        }
         if sig.name == "clone_from" && !sig.user {
-            let t = strip(&callee.self_ty);
+            let t = replaceable(strip(&callee.self_ty), || true);
             let found = if self.own_clone_from.contains(&con_name(&t)) { self.cx.callee(&t, "clone_from", &Vec::new()) } else { None };
             if let Some(c) = found {
                 return if self.uses_me(&c) { format!("{}.v.{}({}, {})", atom(recv), self.name_ref(&c), recv, args[0]) } else { format!("{}.{}({})", atom(recv), self.name_ref(&c), args[0]) };
             }
             if self.compares_oddly(&t, &|n| self.own_clone_from.contains(n)) {
+                self.check_refresh(&t);
                 let deque = if ["VecDeque", "HashMap", "HashSet"].contains(&con_name(&t).as_str()) { ", true" } else { "" };
                 return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}{})", recv, args[0], deque) } else { format!("{}.v = Rust.refresh({}.v, {})", atom(recv), atom(recv), args[0]) };
             }
@@ -635,9 +639,7 @@ impl Gen {
             if self.needs_drop(&t) {
                 return format!("Rust.{}({}, {})", if self.kind(&t) == Kind::InPlace { "overwrite" } else { "reset" }, recv, copy);
             }
-            if self.kind(&t) == Kind::InPlace {
-                return format!("{}.replace({})", atom(recv), copy);
-            }
+            return if self.kind(&t) == Kind::InPlace { format!("{}.replace({})", atom(recv), copy) } else { format!("{}.v = {}", atom(recv), copy) };
         }
         let recv_ty = &con_name(&callee.self_ty);
         if sig.owner == "str" && ["from_utf8", "from_utf8_unchecked"].contains(&sig.name.as_str()) && !sig.user && self.found.is_known("str") {
@@ -839,7 +841,7 @@ impl Gen {
     // `impl Sink for &mut S`, with a number or another `&mut` for S: what is in the cell of self is a cell too.
     pub(super) fn nested_cells(&self, c: &Callee) -> bool {
         match behind_refs(&self.cx.exact(&c.self_ty)) {
-            Ty::RefMut(x) => self.kind(&self.cx.full(x)) != Kind::InPlace,
+            Ty::RefMut(x) => self.kind(&self.cx.lent(x)) != Kind::InPlace,
             _ => false,
         }
     }
@@ -1290,6 +1292,10 @@ impl Gen {
                     if self.cx.expect.get(&e.id).is_some_and(|t| show(&self.cx.exact(t)) != show(&self.exact_ty(e))) {
                         // The box itself gets coerced; its contents must not be, twice over.
                         self.cx.expect.remove(&args[0].id);
+                    }
+                    let place = self.cx.expect.get(&e.id).map(|t| self.cx.full(t)).unwrap_or(out.clone());
+                    if p.canon[n - 1] == "leak" && matches!(&place, Ty::RefMut(x) if is_boxed_dyn(x)) {
+                        return format!("Rust::Cell.new({})", strip_parens(&self.val(&args[0])));
                     }
                     if !self.cx.low && ["leak", "into_raw"].contains(&p.canon[n - 1].as_str()) && self.kind(&self.own_ty(&args[0])) == Kind::Value {
                         self.wants_low = true;

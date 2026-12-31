@@ -276,9 +276,28 @@ pub fn peel(t: &Ty) -> Ty {
             }
         }
         Ty::Ref(x) => ref_to(peel(x)),
-        Ty::RefMut(x) => mut_to(peel(x)),
+        Ty::RefMut(x) => mut_to(replaceable(peel(x), || is_boxed_dyn(x))),
         Ty::Tag(_, x) => peel(x),
         _ => t.clone(),
+    }
+}
+
+// What a `&mut` leads to. Something else, of another type, may take the place of a `Box<dyn Tr>`, but not of a `dyn Tr`: so here
+// the Box stays one, and the `&mut` is a cell (`Cx::is_value`).
+pub fn replaceable(t: Ty, boxed: impl Fn() -> bool) -> Ty {
+    if is_any(&t) && boxed() { con1("Box", t) } else { t }
+}
+
+// Can there be objects of several classes in a Box of these?
+pub fn is_any(t: &Ty) -> bool {
+    is_dyn(t) || matches!(t, Ty::Con(n, args) if n == "Future" || n == "object" && is_any(&args[0]))
+}
+
+pub fn is_boxed_dyn(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, args) => !args.is_empty() && !matches!(mark_of(n, args), Mark::None | Mark::Shared) && (n == "Box" || is_boxed_dyn(&args[0])),
+        Ty::Tag(_, x) => is_boxed_dyn(x),
+        _ => false,
     }
 }
 

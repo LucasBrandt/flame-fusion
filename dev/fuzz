@@ -9,6 +9,7 @@
   dev/fuzz impls 0 300     which impl it is, of several for types that are nearly the same: dev/fuzzers/impls.py
   dev/fuzz iters 0 300     iterators in chains, from both ends, cut short, with a panic at each step: dev/fuzzers/iters.py
   dev/fuzz places 0 300    `&mut` into all kinds of things, swapped, replaced and split; slices, text and indexes: dev/fuzzers/places.py
+  dev/fuzz objects 0 300   trait objects of several types, written to through a `&mut Box<dyn Tr>`: dev/fuzzers/objects.py
   dev/fuzz names 0 300     things called like each other, like Ruby's, or like what the compiler makes up: dev/fuzzers/names.py
   dev/fuzz types 0 300     what types are called and which are the same, lifetimes included: dev/fuzzers/types_.py
   dev/fuzz closures 0 300  what closures take along and how, where they are kept, when it is dropped: dev/fuzzers/closures.py
@@ -466,6 +467,7 @@ sys.dont_write_bytecode = True
 from impls import Impls
 from iters import Iters
 from places import Places
+from objects import Objects
 from names import Names
 from closures import Closures
 from generics import Generics
@@ -479,7 +481,7 @@ from threads import Threads
 from cuts import Cuts
 from refs import Refs
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 
@@ -537,7 +539,7 @@ kind, first, end = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 os.makedirs(f"target/fuzz/{kind}", exist_ok=True)
 VERNEUIL = f"target/fuzz/verneuil-{os.getpid()}"
-shutil.copy("target/debug/verneuil", VERNEUIL)
+shutil.copy(os.environ.get("VN", "target/debug/verneuil"), VERNEUIL)
 seen = {}
 try:
     with ThreadPoolExecutor(8) as pool:

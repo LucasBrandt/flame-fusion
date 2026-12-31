@@ -177,7 +177,7 @@ impl Gen {
             self.mutref(recv)
         } else if chain.len() == 1 && kind == SelfKind::Value {
             self.val(recv)
-        } else if kind == SelfKind::Mut && chain.len() == 1 {
+        } else if kind == SelfKind::Mut && chain.len() == 1 && !is_any(&own) {
             self.mutref(recv)
         } else {
             self.hold(recv)
@@ -285,7 +285,7 @@ impl Gen {
         let holder = self.cx.full(&upto[upto.len() - 1]);
         if self.cx.is_user(&con_name(&holder)) && matches!(&holder, Ty::Con(_, _)) {
             if let Some(c) = self.cx.callee(&holder, "deref_mut", &Vec::new()) {
-                let t = self.cx.full(&chain[chain.len() - 1]);
+                let t = self.cx.lent(&chain[chain.len() - 1]);
                 let twin = self.twin(&s, &c, &t);
                 return twin.strip_suffix(".v").unwrap_or(&twin).to_string();
             }
@@ -643,7 +643,7 @@ impl Gen {
         }
         let mut wants_ref = false;
         if let Some(t) = self.cx.mut_inner.get(&e.id) {
-            wants_ref = self.kind(&self.cx.full(t)) != Kind::InPlace;
+            wants_ref = self.kind(&self.cx.lent(t)) != Kind::InPlace;
         }
         let mut name = name;
         let twin = match name {
@@ -775,6 +775,18 @@ impl Gen {
             }
             if !ok {
                 return self.receiver(recv, &res, SelfKind::Shared);
+            }
+        }
+        if is_any(&strip(&recv_ty)) && !sig.user {
+            if wants_ref && ["as_mut", "deref_mut", "borrow_mut"].contains(&name) {
+                // Of a `Box<Box<dyn Tr>>`: they are one. (And a `&mut` or a Pin of one is that cell.)
+                return if matches!(self.own_ty(recv), Ty::RefMut(x) if is_boxed_dyn(&x)) { self.hold(recv) } else { self.cell(recv, &res) };
+            }
+            if name == "clone_from" {
+                let r = self.cell(recv, &res);
+                let from = self.val(&args[0]);
+                let copy = self.dup_with(&from, &recv_ty, "deep_dup");
+                return if self.needs_drop(&recv_ty) { format!("Rust.reset({}, {})", r, copy) } else { format!("{}.v = {}", atom(&r), copy) };
             }
         }
         let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" && !(is_dyn(&strip(&self.cx.full(&res.recv))) && !is_dyn(&strip(&out))) {
@@ -1013,6 +1025,7 @@ impl Gen {
         if name.starts_with("clone_from") && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &|n| self.own_clone_from.contains(n)) {
             let from = self.rv(&args[0]);
             if name == "clone_from_slice" {
+                self.check_refresh(&recv_ty);
                 return format!("Rust.refresh_slice({}, {})", r, from);
             }
             return self.fill(sig, r, &res.callee, &vec![from], out);

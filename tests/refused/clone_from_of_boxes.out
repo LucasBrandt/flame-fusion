@@ -1,0 +1,46 @@
+from A1 B2
+B2
+from B2 A3
+A3
+from A3 B2
+B2
+from A1 B1
+from B2 A5
+B1 A5
+from B1 A8
+from A5 B9
+clone B10
+A8 B9 B10
+from A8 B20
+from B9 A21
+B20 A21 B10
+from B20 A1
+from A21 A2
+from B10 A3
+A1 A2 A3
+from A1 B1
+B1
+true
+clone A7
+A7
+clone B1
+clone B2
+clone B3
+B1
+B2 B3
+from A1 B3
+from B2 A4
+B3 A4
+from A1 B3
+from A2 B4
+B3 B4
+from A1 B5
+B5
+clone B3
+B3
+[2] [1]
+clone B1
+clone A2
+B1 A2
+clone B2
+B2 3

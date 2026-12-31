@@ -16,7 +16,10 @@ impl Gen {
 
     pub(super) fn mutref_to(&mut self, e: &Expr) -> String {
         self.mark_written(e);
-        let t = self.own_ty(e);
+        let t = self.place_ty(e);
+        if is_any(&t) {
+            return self.hold(e);
+        }
         if self.boxes_value(e) && !self.borrowing {
             self.box_moves(e);
         }
@@ -96,8 +99,21 @@ impl Gen {
                 self.keep_name(&n);
                 format!("Rust::Ref.new({})", get_and_set(&n))
             }
-            _ => format!("Rust::Cell.temp({})", self.hold(e)),
+            _ => {
+                let s = self.hold(e);
+                match self.kept_in(&s) {
+                    Some(tmp) => format!("{}; Rust::Ref.new({}))", &s[..s.len() - 1], get_and_set(tmp)),
+                    None => format!("Rust::Cell.temp({})", s),
+                }
+            }
         }
+    }
+
+    // `f(&mut Some(x))`: what is dropped in the end is what is there by then, so the reference has to lead to the variable
+    // that `hold` has put this in.
+    pub fn kept_in<'a>(&self, s: &'a str) -> Option<&'a str> {
+        let (tmp, _) = s.strip_prefix('(')?.split_once(" = ")?;
+        if self.temps.last().is_some_and(|t| t == tmp) || self.lasting.contains(tmp) { Some(tmp) } else { None }
     }
 
     pub fn index_mut(&mut self, e: &Expr, base: &Expr, i: &Expr) -> String {
@@ -134,7 +150,7 @@ impl Gen {
         self.mark_written(target);
         // What is in there now may be cut in pieces, what comes is whole.
         let cuts = self.cuts_before(target);
-        let t = self.own_ty(target);
+        let t = self.place_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
         // one is in place all the same.

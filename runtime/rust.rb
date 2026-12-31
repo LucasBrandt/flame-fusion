@@ -398,8 +398,7 @@ module Rust
 
     def replace(other)
       return other.__fill(self) if other.instance_of?(self.class)
-      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }
-      self
+      raise Unsupported, "a `#{other.class}` in the place of a `#{self.class}`" # which would go on as what it was
     end
   end
 

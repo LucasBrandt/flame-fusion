@@ -435,6 +435,9 @@ impl Cx {
                     Ty::Con(n, _) if self.is_user(n) || name == "as_deref" && (is_guard(n) || ["Rc", "Cow", "Lazy", "ManuallyDrop"].contains(&n.as_str())) => self.deref_step(&from),
                     _ => unmark(&self.raw(&item)).filter(|_| is_mark(&self.raw(&item), "Box")),
                 };
+                if let Some(to) = to.as_ref().filter(|to| is_any(&strip(&self.full(to)))) {
+                    self.mut_inner.insert(e.id, to.clone());
+                }
                 if to.is_some() {
                     if let (Some(to), Ty::Con(n, mut args)) = (to, self.shallow(&r)) {
                         args[0] = if name == "as_deref" { ref_to(to) } else { mut_to(to) };
@@ -504,6 +507,13 @@ impl Cx {
                 return if name == "borrow" { ref_to(to) } else { mut_to(to) };
             }
             "as_mut" if owner == "Any" && target.is_some() && (is_dyn(&strip(&self.full(&rt))) || !self.known(&strip(&self.shallow(&rt)))) => return mut_to(target.unwrap_or_else(unit)),
+            // `r.as_mut()`, for a `&mut Box<dyn Tr>`, is what is in the Box, and no place for another Box.
+            "as_mut" if owner == "Any" && !is_mark(&self.raw(&strip_ref(&self.raw(&rt))), "Pin") && is_any(&strip(&self.full(&rt))) => {
+                if let Some((_, inner)) = self.pointed_at(&rt, "as_mut") {
+                    self.mut_inner.insert(e.id, inner.clone());
+                    return mut_to(inner);
+                }
+            }
             "as_ref" if owner == "Any" => {
                 if let Some((_, inner)) = self.pointed_at(&rt, "as_ref") {
                     return ref_to(inner);
