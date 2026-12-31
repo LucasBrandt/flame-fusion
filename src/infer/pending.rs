@@ -306,17 +306,7 @@ impl Cx {
             }
             Pending::Into(from, to) => {
                 self.boxed_plainly(from, to);
-                if !self.known(to) {
-                    if let Some(tag) = self.tag_of(from) {
-                        let target = self.promises(&tag).into_iter().find_map(|b| match b {
-                            Ty::Con(n, a) if n == "Into" && !a.is_empty() => Some(a[0].clone()),
-                            _ => None,
-                        });
-                        if let Some(t) = target {
-                            self.unify(to, &t);
-                        }
-                    }
-                }
+                self.into_as_bound(from, to);
                 if self.known(from) && self.known(to) {
                     let whole = self.resolved(to);
                     let from = &self.resolved(from);

@@ -601,7 +601,7 @@ impl Cx {
                 let to = self.holes(&to);
                 self.unify(&i.ret, &to);
             }
-            self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
+            self.into_it(&ps[0], &i.ret);
         }
         if ps.len() == 1 && kind == SelfKind::Static && !self.sigs[i.callee.sig].user {
             if self.sigs[i.callee.sig].name == "from" {

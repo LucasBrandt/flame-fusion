@@ -472,7 +472,7 @@ impl Cx {
                     self.pending.push(Pending::Extend(both[0].clone(), item));
                 }
             }
-            "into" => self.pending.push(Pending::Into(rt.clone(), r.clone())),
+            "into" => self.into_it(&rt, &r),
             "hasher" => {
                 if let Ty::Con(_, a) = self.res[&e.id].recv.clone() {
                     let last = a.get(if owner == "HashMap" { 2 } else { 1 }).cloned();

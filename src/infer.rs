@@ -1134,6 +1134,23 @@ impl Cx {
         }
     }
 
+    // `sum += x.into()`: with an `X: Into<i64>` it is an i64, whatever else there is a From or an AddAssign for. rustc, too, asks
+    // the bounds before the impls, and at once.
+    fn into_as_bound(&mut self, from: &Ty, to: &Ty) {
+        if let (Some(tag), Ty::Var(_)) = (self.tag_of(from), self.shallow(to)) {
+            let mut said: Vec<Ty> = self.promises(&tag).into_iter().filter(|b| con_name(b) == "Into").collect();
+            said.dedup();
+            if let [Ty::Con(_, args)] = said.as_slice() {
+                self.unify(to, &args[0]);
+            }
+        }
+    }
+
+    fn into_it(&mut self, from: &Ty, to: &Ty) {
+        self.into_as_bound(from, to);
+        self.pending.push(Pending::Into(from.clone(), to.clone()));
+    }
+
     // `(bits >> 52).into() as i64`: the bounds of the function name one type to convert to.
     fn promised_into(&self, from: &Ty) -> Option<Ty> {
         let from = self.resolved(from);
