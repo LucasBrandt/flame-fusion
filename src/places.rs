@@ -440,7 +440,7 @@ impl Gen {
         let Some(want) = self.cx.expect.get(&e.id).filter(|_| self.dyn_fns && self.cx.fine && !self.cx.in_lib) else { return };
         let want = self.cx.exact(want);
         let x = held_by(e);
-        let want = if std::ptr::eq(x, e) { Some(want) } else { behind(&want) };
+        let want = if x.id == e.id { Some(want) } else { behind(&want) };
         if let (ExprKind::Path(_), Some(want), true) = (&x.kind, want, self.cx.calls.contains_key(&x.id)) {
             if let Some(line) = self.dyn_line(&self.cx.exact(&self.cx.types[x.id]), &want) {
                 self.passed.insert(x.id, line);
