@@ -77,11 +77,12 @@ class Crates
     @names.flat_map { |n| ["--extern", "#{n.tr("-", "_")}=#{File.join(@home, found[n.tr("-", "_")])}"] } + places.flat_map { |dir| ["-L", "dependency=#{File.join(@home, dir)}"] }
   end
 
-  # The part of the plan that is before the program itself, as bin/verneuil-cargo of this checkout makes it.
+  # The part of the plan that is before the program itself, as bin/verneuil-cargo of this checkout makes it, and what the program calls
+  # each of these crates.
   def self.plans = @plans ||= {}
 
   def plan
-    return if @names.empty?
+    return [] if @names.empty?
     Crates.plans[@names] ||= begin
       dir = Crates.package(@home, File.join(ROOT, "target/miri-tests/crates", @names.join("-")), @names)
       cargo = ["ruby", File.join(ROOT, "bin/verneuil-cargo"), "plan"]
@@ -94,7 +95,8 @@ class Crates
       end
       abort "no plan for #{@names.join(", ")}: #{err}" unless status.success?
       lines = text.lines(chomp: true)
-      lines[lines.index { |l| l.start_with?("crate ") }...lines.rindex { |l| l.start_with?("crate ") }]
+      first, last = %i[index rindex].map { |m| lines.public_send(m) { |l| l.start_with?("crate ") } }
+      [lines[first...last], lines[last..].filter_map { |l| l[/\Adep (.*)/, 1]&.split }.to_h { |name, i| [name, i.to_i] }]
     end
   end
 end
@@ -178,7 +180,7 @@ if show
 end
 
 list.map! do |id, unit|
-  unit.crates = Crates.new(STABLE, unit.src, here:).plan
+  unit.crates, unit.names = Crates.new(STABLE, unit.src, here:).plan
   unit.locked = true
   build = ->(who, out) { who == :rustc ? unit.rustc(File.dirname(out), out) : unit.verneuil(out) }
   utils = unit.src.include?("utils/mod.rs") ? File.read(File.join(STABLE, "utils/mod.rs")) : ""

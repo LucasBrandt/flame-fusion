@@ -40,7 +40,7 @@ end
 class Unit
   attr_reader :path, :src, :edition, :name
   # For a program with crates of others: how rustc gets to know them, and what the plan says before the program itself.
-  attr_accessor :externs, :crates, :locked
+  attr_accessor :externs, :crates, :locked, :names
 
   # `edition` is that of files that do not say.
   def initialize(path, revision = nil, macro: false, edition: "2015")
@@ -108,6 +108,7 @@ class Unit
       deps = aux.map { |name, u| [name || u.name, u.plan(lines, seen, dir)] }
       # `extern crate` also finds what was built before, by way of `-L`.
       built = lines.grep(/\Acrate /).map.with_index { |l, i| [l.split[1], i] }
+      deps += (@names || {}).to_a # what cargo calls them here
       deps += built.reject { |n, i| deps.any? { |name, at| name == n || at == i } }
       path = @path
       if @macro && !test? # (its own tests do not go by way of a macro)

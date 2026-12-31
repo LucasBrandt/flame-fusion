@@ -2896,6 +2896,8 @@ module Rust
     def os_unfair_lock_lock(m) = pthread_mutex_lock(m) && nil
     def os_unfair_lock_trylock(m) = pthread_mutex_trylock(m) == 0
     def os_unfair_lock_unlock(m) = pthread_mutex_unlock(m) && nil
+    def os_unfair_lock_assert_owner(m) = mutex(m).m.owned? ? nil : raise(Unsupported, "os_unfair_lock_assert_owner stops the process here")
+    def os_unfair_lock_assert_not_owner(m) = mutex(m).m.owned? ? raise(Unsupported, "os_unfair_lock_assert_not_owner stops the process here") : nil
 
     # Who writes, and how many read. (A thread that reads twice counts twice.)
     Shared = ::Struct.new(:m, :free, :writer, :readers)
