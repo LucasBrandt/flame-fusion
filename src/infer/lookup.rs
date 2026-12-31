@@ -628,10 +628,14 @@ impl Cx {
         ids[0]
     }
 
-    // `impl From<T> for T`: is `x` for `T::from(x)` a T already?
+    // `impl From<T> for T`, and `for Box<T>`, which is the same to Ruby: is `x` for `T::from(x)` a T already?
     pub(super) fn is_itself(&self, on: &Ty, x: &Ty) -> bool {
         let (on, x) = (self.resolved(&self.own(on)), self.resolved(&self.own(x)));
-        self.is_user(&con_name(&on)) && !has_var(&on) && self.full_own(&on) == self.full_own(&x)
+        if !self.is_user(&con_name(&on)) || has_var(&on) {
+            return false;
+        }
+        let (on, x) = (self.full_own(&on), self.full_own(&x));
+        on == x || matches!(&on, Ty::Con(n, of) if n == "Box" && of[0] == x)
     }
 
     // `V::from(x)` with `From<u8>` and `From<i32>`, and x some number that may turn out to be either: the

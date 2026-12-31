@@ -507,7 +507,8 @@ impl Gen {
         if is_own(from) || is_own(to) {
             // Somebody's own `From<X> for Box<Y>`, or from a Box.
             if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
-                if self.cx.matches(&self.cx.sigs[c.sig].params[0], from, &mut HashMap::new()) {
+                // (Std's `From<T> for Box<T>` has nothing to do.)
+                if self.cx.sigs[c.sig].name == "from" && self.cx.matches(&self.cx.sigs[c.sig].params[0], from, &mut HashMap::new()) {
                     let class = self.class_ref(&peel(to));
                     return format!("{}.{}({})", class, self.name_ref(&c), s);
                 }

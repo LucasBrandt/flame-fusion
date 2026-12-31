@@ -1,0 +1,5 @@
+use std::fmt; struct W(String); impl fmt::Display for W { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, "W{}", self.0) } }
+impl From<String> for Box<W> { fn from(x: String) -> Self { Box::new(W(format!("<{x}>"))) } }
+fn conv<T, U: From<T>>(t: T) -> U { U::from(t) } fn into<T: Into<U>, U>(t: T) -> U { t.into() }
+fn main() { println!("{}", conv::<String, Box<W>>("a".into())); println!("{}", conv::<W, Box<W>>(W("b".into()))); println!("{}", into::<W, Box<W>>(W("c".into()))); println!("{}", into::<String, Box<W>>("d".into())); println!("{}", more()); println!("{}", conv::<Box<W>, Box<W>>(Box::new(W("e".into())))); }
+type B = Box<W>; #[allow(dead_code)] fn more() -> String { let mut b = B::from(W("f".into())); let c = <B as From<W>>::from(W("g".into())); let d: Vec<Box<W>> = vec![W("h".into())].into_iter().map(conv).collect(); let p = &*b as *const W == &*c as *const W; let s = format!("{b} {c} {} {p} {}", d[0], B::from("i".to_string())); *b = W("j".into()); { let r = &mut b; *r = conv(W("k".into())); r.0.push('l'); } format!("{s} {b}") }
