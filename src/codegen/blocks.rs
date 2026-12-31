@@ -613,7 +613,9 @@ impl Gen {
         if let PatKind::Bind(name, m, RefKind::Move, None) = &pat.kind {
             let v = self.kept_val(e);
             self.owners.insert(pat.id);
-            let ruby = self.declare_pat(pat, name, *m);
+            // A closure that takes nothing along has nothing to drop.
+            let still = !self.holds && !*m && matches!(&e.kind, ExprKind::Closure(_, _, _)) && v.starts_with("->");
+            let ruby = if still { self.declare(name, false, pat.id) } else { self.declare_pat(pat, name, *m) };
             if self.eats && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.single_use.insert(ruby.clone()) } else { self.single_use.remove(&ruby) };
             // (Giving one of these on uses nothing up.)
             if self.any_drop && matches!(&e.kind, ExprKind::Closure(_, _, _)) && self.cx.captured(e).iter().all(|h| h.by == Use::Shared || h.by == Use::Value && h.copy) {
@@ -621,7 +623,9 @@ impl Gen {
             } else {
                 self.copied_code.remove(&ruby);
             }
-            if !self.holds && !*m && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.stateless.insert(ruby.clone()); }
+            if !self.holds && !*m && matches!(&e.kind, ExprKind::Closure(_, _, _)) {
+                self.stateless.insert(ruby.clone());
+            }
             return format!("{} = {}", ruby, v);
         }
         if let PatKind::Bind(name, _, by, None) = &pat.kind {

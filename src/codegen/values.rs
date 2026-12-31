@@ -471,7 +471,13 @@ impl Gen {
             self.elide = false;
             return s;
         }
+        let held = std::mem::replace(&mut self.holds, false);
         let s = self.expr(e);
+        let still = !self.holds && matches!(&e.kind, ExprKind::Closure(_, _, _)) && s.starts_with("->"); // it has taken nothing along
+        self.holds = self.holds || held;
+        if still {
+            return s;
+        }
         let s = if made { self.copied(&s, &t) } else { s };
         let extended = self.extended.get(&e.id).copied();
         if extended == Some(FOREVER) {
