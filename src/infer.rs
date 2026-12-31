@@ -175,7 +175,8 @@ pub struct Cx {
     // `impl Tr for Peekable<I>` and `impl Tr for Chars<'_>`, does it matter which one it is, and then a third argument says so.
     pub iter_kinds: bool,
     pub guarded: HashMap<String, Vec<String>>, // the traits with impls for more than one kind of guard, and which those are
-    pub choosing: bool, // does a bound decide whose method it is? See `chosen_by`
+    pub choosing: HashSet<String>, // the methods, as `Yes.is`, and their traits, whose turn it is only if a bound holds: see `chosen_by`
+    pub deciding: Cell<bool>, // is that being asked?
     pub lazy: std::cell::Cell<(bool, bool)>, // some type is a LazyCell, a LazyLock: here they are the same
     too_soon: RefCell<HashSet<String>>, // the constants named by types that could not be worked out while reading
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays

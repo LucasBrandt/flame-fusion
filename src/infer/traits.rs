@@ -290,6 +290,14 @@ impl Cx {
         }))
     }
 
+    // `bounds_hold` for a method or an impl, where nothing may be made up if another one's turn is next.
+    pub(super) fn is_chosen(&self, what: &str, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        let before = self.deciding.replace(self.deciding.get() || self.choosing.contains(what));
+        let holds = self.bounds_hold(bounds, map);
+        self.deciding.set(before);
+        holds
+    }
+
     // Does `t` implement `trait_name<args>`? No arguments: with any.
     pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         // Cheap answers first: this is asked all the time. A parameter only shows up here while
@@ -311,7 +319,7 @@ impl Cx {
         let t = if vague { t.clone() } else { self.resolved(t) };
         let open = vague || has_var(&t) || args.iter().any(|a| has_var(a));
         let key = format!("{}: {}<{}>", show(&t), trait_name, args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
-        if !open {
+        if !open && !self.deciding.get() {
             if let Some(known) = self.proved.borrow().get(&key) {
                 return *known;
             }
@@ -460,7 +468,7 @@ impl Cx {
                     continue;
                 }
                 let mut map = HashMap::new();
-                if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.bounds_hold(&i.bounds, &map) {
+                if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.is_chosen(trait_name, &i.bounds, &map) {
                     return true;
                 }
             }

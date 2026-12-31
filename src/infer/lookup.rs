@@ -378,7 +378,7 @@ impl Cx {
                 continue;
             }
             let mut map = HashMap::new();
-            if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
+            if self.matches(&s.self_ty, &t, &mut map) && self.is_chosen(&format!("{}.{}", s.trait_name, s.name), &s.bounds, &map) {
                 if !s.trait_name.is_empty() {
                     from_traits.push(id)
                 } else if if s.user { self.sees(self.defs[id].seen_in) } else { !self.named.contains_key(name) || self.has_shape(&t, name) } {
@@ -459,7 +459,7 @@ impl Cx {
                 continue;
             }
             let mut map = HashMap::new();
-            if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
+            if self.matches(&s.self_ty, &t, &mut map) && self.is_chosen(&format!("{}.{}", s.trait_name, s.name), &s.bounds, &map) {
                 return vec![id];
             }
         }
@@ -935,7 +935,7 @@ impl Cx {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();
-                if !s.in_trait && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map) {
+                if !s.in_trait && self.matches(&s.self_ty, t, &mut map) && self.is_chosen(&format!("{}.{}", s.trait_name, s.name), &s.bounds, &map) {
                     if !other_list(&s.self_ty, &self.resolved(t)) {
                         out.push(id);
                     } else if !self.has_exact_impl(t, &s.trait_name) {
