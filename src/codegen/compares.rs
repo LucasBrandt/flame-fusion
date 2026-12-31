@@ -523,7 +523,7 @@ impl Gen {
         }
         let name = if what.is_empty() { "write".to_string() } else { format!("write_{}", what) };
         match self.cx.callee(ht, &name, &Vec::new()) {
-            Some(c) => format!("{}.{}({})", atom(h), self.name_ref(&c), x),
+            Some(c) => self.call_sig(&c, h, &vec![x.to_string()], &unit()),
             None => die(self.line, &format!("cannot hash into `{}`", show(ht))),
         }
     }

@@ -1008,7 +1008,8 @@ impl Cx {
             return Callee { sig: self.under("Any", &sig.name)[0], args: Vec::new(), self_ty: out.self_ty };
         }
         if sig.in_trait && !self.own_trait(&sig.trait_name) {
-            out.self_ty = peel(&out.self_ty);
+            // (`take` of a `Box<R>` makes a `Take<Box<R>>`.)
+            out.self_ty = if sig.self_kind == SelfKind::Value && moves_bytes(&sig.trait_name) { self.exact(&c.self_ty) } else { peel(&out.self_ty) };
         }
         if !sig.in_trait || is_dyn(&out.self_ty) {
             return out;
@@ -2430,7 +2431,15 @@ impl Cx {
         matches!(self.bare(t), Ty::RefMut(_))
     }
 
-    pub(super) fn found(&self, sig: usize, recv: Ty, chain: Vec<Ty>, to_iter: bool) -> Res {
+    pub(super) fn found(&self, sig: usize, mut recv: Ty, mut chain: Vec<Ty>, to_iter: bool) -> Res {
+        let s = &self.sigs[sig];
+        if s.in_trait && s.self_kind == SelfKind::Value && moves_bytes(&s.trait_name) {
+            // A `&mut R` reads, too: `r.lines()` takes that, and not what it leads to.
+            if let Some(k) = chain.iter().rposition(|t| self.is_mut(t)) {
+                chain.truncate(k + 1);
+                recv = chain[k].clone();
+            }
+        }
         Res { callee: Callee { sig, args: Vec::new(), self_ty: recv.clone() }, recv, chain, to_iter, bound: None }
     }
 }

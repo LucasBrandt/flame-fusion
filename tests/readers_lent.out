@@ -1,0 +1,48 @@
+a "ab"
+[]
+drop at 4
+b "ab"
+[]
+drop at 4
+c "ab"
+[]
+drop at 4
+d Some(Ok(97))
+Some(Ok(98))
+Some(Ok(10))
+drop at 4
+e "ab"
+drop at 4
+e "ab"
+drop at 4
+one
+drop at 3
+[49, 50, 51]
+one
+[49, 50, 51]
+one
+[49, 50, 51]
+one
+[52, 53]
+one
+drop at 5
+[]
+"ab"
+2
+drop at 10
+["efgh"]
+one
+[97, 98, 99]
+Some(Ok(100))
+one
+[101, 102, 103]
+Some(Ok(104))
+drop at 8
+one
+[49, 50, 51]
+drop at 3
+k
+one
+drop at 3
+[54, 55, 56]
+end

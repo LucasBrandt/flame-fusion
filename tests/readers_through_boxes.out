@@ -1,0 +1,119 @@
+-- 0
+Some((1, [97]))
+"b\n"
+[99, 100]
+"\nefgh"
+8 "ijklmnop"
+[97] []
+25
+0
+"ab\n" 0
+"ab"
+
+cd
+efghijklmnop
+ab|cd|efghijklmnop
+-- 1
+Some((1, [97]))
+"b\n"
+[99, 100]
+"\nefgh"
+8 "ijklmnop"
+[97] []
+12
+0
+"ab\n" 0
+"ab"
+
+cd
+efghijklmnop
+ab|cd|efghijklmnop
+-- 2
+Some((0, [0]))
+""
+[]
+"++"
+0 ""
+[0] []
+0
+0
+"" 3
+"ab"
+
+cd
+efghijklmnop
+
+-- 3
+Some((1, [122]))
+"zz"
+[122, 122]
+"zzzzz"
+2 "zz"
+[122] []
+18
+0
+"zzz" 0
+"ab"
+
+cd
+efghijklmnop
+zzzzzzzzzzzz
+-- 4
+Some((1, [115]))
+"ta"
+[116, 105]
+"c\ntex"
+15 "t, a bit longer"
+[115] []
+18
+0
+"sta" 0
+"ab"
+
+cd
+efghijklmnop
+static|text, a bit longer
+Some((1, [1]))
+"\u{2}\u{3}"
+[]
+"++"
+0 ""
+[1] []
+8
+0
+w3
+w2
+w3
+w1
+w3
+w1
+flush "HELLO1-2!XYZ\n"
+w2
+w1
+w3
+flush "\u{1}NEW"
+w3
+flush "\u{1}NEWCOP"
+w3
+flush "NEW"
+w3
+flush "NEWCOP"
+w3
+w2
+w3
+w1
+w3
+w1
+flush "HELLO1-2!XYZ\n"
+w2
+w1
+w3
+flush "NEW"
+w3
+flush "NEWCOP"
+34 5
+456789
+"ab"
+[2, 12]
+[]
+[108, 49] Ok(["", "l2"])

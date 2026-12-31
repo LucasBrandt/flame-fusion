@@ -1,0 +1,20 @@
+[("b", 7, 2), ("c", 8, 3)] 8 true
+a 9 9
+drop r
+p from s
+q from t
+drop s
+drop t
+clone v
+drop u
+clone w
+drop v
+drop w
+end
+drop v
+drop w
+drop s
+drop t
+drop c
+drop b
+drop a

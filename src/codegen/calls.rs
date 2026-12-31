@@ -947,7 +947,7 @@ impl Gen {
                 "sum" | "product" => return self.summed(recv, &name, from, ret),
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
                 "hash" => {
-                    let ht = hasher(&self.cx.full(&c.args[c.args.len() - 1]));
+                    let ht = hasher(&self.cx.full(&mut_to(c.args[c.args.len() - 1].clone())));
                     return self.hash_once(recv, from, &args[0], &ht);
                 }
                 "downcast_ref" | "downcast" => {
@@ -1017,7 +1017,7 @@ impl Gen {
                 return self.type_id(&c.args[0]);
             }
             if sig.name == "hash_slice" {
-                let ht = hasher(&self.cx.full(&c.args[c.args.len() - 1]));
+                let ht = hasher(&self.cx.full(&mut_to(c.args[c.args.len() - 1].clone())));
                 // `u8::hash_slice` says what it is a slice of, `Hash::hash_slice` does not.
                 let own = strip(&self.cx.full(&c.self_ty));
                 let item = if con_name(&own) == "Hash" { c.args[c.args.len() - 2].clone() } else { own };
