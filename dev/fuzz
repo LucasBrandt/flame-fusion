@@ -14,6 +14,7 @@
   dev/fuzz types 0 300     what types are called and which are the same, lifetimes included: dev/fuzzers/types_.py
   dev/fuzz closures 0 300  what closures take along and how, where they are kept, when it is dropped: dev/fuzzers/closures.py
   dev/fuzz generics 0 300  traits with arguments, operators between types, From and Into, `?`, const generics: dev/fuzzers/generics.py
+  dev/fuzz whose 0 300     methods, fields and operators in generic functions, where the real types have others by the same names: dev/fuzzers/generics.py
   dev/fuzz patterns 0 300  patterns, guards, let-else, breaks with values, temporaries of conditions: dev/fuzzers/patterns.py
   dev/fuzz formats 0 300   every flag of `{:..}` on all kinds of values, and what programs make of a Formatter: dev/fuzzers/formats.py
   dev/fuzz clones 0 300    enums cloned in every way, taken apart, and what came out changed: dev/fuzzers/clones.py
@@ -468,7 +469,7 @@ from places import Places
 from objects import Objects
 from names import Names
 from closures import Closures
-from generics import Generics
+from generics import Generics, Whose
 from patterns import Patterns
 from formats import Formats
 from futures import Futures
@@ -484,21 +485,31 @@ from fragments import Fragments
 from leaks import Leaks
 from seen import Seen
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "copies": Copies, "lent": Lent, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks, "seen": Seen}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "whose": Whose, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "copies": Copies, "lent": Lent, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks, "seen": Seen}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 
-# Without what rustc says no to: lines that only print, or import something, and what is in a `fn f7(..) { .. }` of one line. None if that is not all that is wrong.
+# Without what rustc says no to: lines that only print, or import something, what is in a `fn f7(..) { .. }` of one line,
+# or just what is between two `/**/`. None if that is not all that is wrong.
 def mended(source, errors):
     lines = source.split("\n")
-    bad = {int(n) for n in re.findall(r"^error.*\n +--> .*?:(\d+):", errors, re.M)}
+    bad = {(int(n), int(k) - 1) for n, k in re.findall(r"^error.*\n +--> .*?:(\d+):(\d+)", errors, re.M)}
     function = re.compile(r"fn f\d+\(.*?\) \{")
     plain = re.compile(r"    println!\(|(pub(\(.*?\))? )?use ")
-    if not bad or not all(plain.match(lines[n - 1]) or function.match(lines[n - 1]) for n in bad):
+    if not bad or not all(plain.match(lines[n - 1]) or function.match(lines[n - 1]) or "/**/" in lines[n - 1] for n, _ in bad):
         return None
-    for n in bad:
-        whole = function.match(lines[n - 1])
-        lines[n - 1] = whole.group(0) + "}" if whole else ""
+    for n in {n for n, _ in bad}:
+        line = lines[n - 1]
+        whole = function.match(line)
+        parts = re.split(r"(/\*\*/)", line)
+        ends = [sum(map(len, parts[:i + 1])) for i in range(len(parts))]
+        wrong = {next((i for i, end in enumerate(ends) if k < end), 0) for m, k in bad if m == n}
+        if all(i % 4 == 2 for i in wrong):
+            lines[n - 1] = "".join(x for i, x in enumerate(parts) if i not in wrong)
+        elif not whole and not plain.match(line):
+            return None
+        else:
+            lines[n - 1] = whole.group(0) + "}" if whole else ""
     return "\n".join(lines)
 
 
@@ -522,7 +533,7 @@ def compared(kind, seed):
     with slot():
         build = ["rustc", "--edition", edition, "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"]
         code, _, err = twice(build, RUSTCS[0])
-        for _ in range(12):
+        for _ in range(12 if kind != "whose" else 20):
             better = mended(source, err) if code else None
             if better:
                 source = better

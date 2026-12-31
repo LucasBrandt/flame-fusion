@@ -537,7 +537,7 @@ impl Cx {
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
         let lends = lends_as(p) && !self.own_trait(&p.canon[0]) && (p.owner.is_none() || !self.sigs[i.callee.sig].user);
-        let as_call = lends || !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "into_iter" || last == "to_owned" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
+        let as_call = lends || !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || ["into_iter", "to_owned", "type_id"].contains(&last.as_str()) || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -547,7 +547,7 @@ impl Cx {
             SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
         }
         if let (true, Ty::Fn(given, _)) = (as_call, &expected) {
-            if kind != SelfKind::Static && (is_con(&ps[0], &p.canon[p.canon.len() - 2]) || by_name(p, "IntoIterator", "into_iter") || p.owner.is_none() && by_name(p, "ToOwned", "to_owned")) && !given.is_empty() {
+            if kind != SelfKind::Static && (is_con(&ps[0], &p.canon[p.canon.len() - 2]) || by_name(p, "IntoIterator", "into_iter") || p.owner.is_none() && (by_name(p, "ToOwned", "to_owned") || by_name(p, "Any", "type_id"))) && !given.is_empty() {
                 ps[0] = given[0].clone(); // `TryInto::try_into`: of whatever type it is given
             }
             if last == "from_iter" {
@@ -949,7 +949,7 @@ impl Cx {
                 i.ret = con1("Pin", i.ret);
                 return i;
             }
-            if last == "default" && args.is_empty() && is_own(&self.raw(&ty)) && has_var(&self.resolved(&ty)) {
+            if last == "default" && args.is_empty() && is_own(&self.raw(&ty)) && (has_var(&self.resolved(&ty)) || self.is_boxed_t(&ty)) {
                 // `map.get_or_insert_with(Box::default)`: whose Default that is shows later, as with `Default::default`.
                 let id = self.under("Any", "default")[0];
                 return self.inst(id, Some(ty), &Vec::new());
@@ -1129,6 +1129,12 @@ impl Cx {
             if ids.is_empty() {
                 ids = under(self, &real);
             }
+            // `<A as Clone>::clone` is not what another trait has by that name, nor is `T::clone` one that nobody promised.
+            if p.owner.is_some() && named != "<>" && !self.is_user(&named) {
+                ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named);
+            } else if !ids.is_empty() && self.is_only_bounds(&ty) {
+                ids.retain(|i| !self.sigs[*i].user || !self.own_trait(&self.sigs[*i].trait_name) && !self.sigs[*i].trait_name.is_empty());
+            }
             if ids.is_empty() && !self.is_user(&named) {
                 ids = under(self, &named); // `LazyLock::<u8>::new`, which makes a `Lazy`
             }
@@ -1154,7 +1160,11 @@ impl Cx {
                 }
             }
             if real == "Any" && last == "type_id" && p.owner.is_none() {
-                let whose = args.first().map(|a| self.unborrowed_tagged(a)); // (`Any` is what the prelude calls any type, too)
+                // (`Any` is what the prelude calls any type, too.)
+                let whose = args.first().map(|a| match self.shallow(a) {
+                    Ty::Ref(x) => self.tagged(&x), // a `&str` in a `&&str`
+                    _ => self.unborrowed_tagged(a),
+                });
                 return self.inst(self.under("Any", &last)[0], whose, &p.gens);
             }
             if let Some(whose) = self.cloned_by(&last, if real == "Clone" && p.owner.is_none() { None } else { Some(&ty) }, args) {
@@ -1498,11 +1508,12 @@ impl Cx {
             let cur = self.shallow(&chain[chain.len() - 1]);
             if let Ty::Fn(ps, r) = &cur {
                 self.chains.insert(e.id, chain);
+                let told = self.promised_ret(&t);
                 if let Some(w) = &want {
-                    self.unify(r, w); // `let r: Result<&[u8]> = parser(b"012")`
+                    self.unify(told.as_ref().unwrap_or(r), w); // `let r: Result<&[u8]> = parser(b"012")`
                 }
                 self.check_args(args, ps);
-                return self.promised_ret(&t).unwrap_or(result_of(r));
+                return told.unwrap_or(result_of(r));
             }
             match self.deref_step(&cur).or_else(|| self.called_as(&cur)) {
                 Some(next) => chain.push(next),
@@ -1595,9 +1606,10 @@ impl Cx {
         self.passed = Some(args.len());
         self.wanted = want.clone();
         let mut i = self.resolve_fn(p, f.line, &first);
-        if p.canon.len() > 1 && !self.sigs[i.callee.sig].trait_name.is_empty() && self.sigs[i.callee.sig].user && self.env.contains_key(&p.canon[p.canon.len() - 2]) {
-            // `Q::new()` with a `Q: Shape` is a Q, of which that is still promised.
-            let owner = self.owner_ty(p);
+        if p.canon.len() > 1 && !self.sigs[i.callee.sig].trait_name.is_empty() && self.sigs[i.callee.sig].user && (!self.given.is_empty() || self.env.contains_key(&p.canon[p.canon.len() - 2])) {
+            // `Q::new()` or `<Q as Shape>::new()` with a `Q: Shape` is a Q, of which that is still promised. So is `Shape::new(&q)`.
+            let of_trait = p.owner.is_none() && self.traits.contains_key(&p.canon[p.canon.len() - 2]);
+            let owner = if of_trait { first.first().map(|t| self.lent_param(t)).filter(|t| self.full_own(t) == self.full_own(&i.callee.self_ty)).unwrap_or_else(unit) } else { self.owner_ty(p) };
             let tr = self.sigs[i.callee.sig].trait_name.clone();
             let decl = self.tag_of(&owner).filter(|tag| !tag.starts_with('&') && self.promises(tag).iter().any(|b| con_name(b) == tr));
             let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && self.gives_more(&self.sigs[*d])));
@@ -1610,7 +1622,7 @@ impl Cx {
                 i.ret = told.ret;
             } else if ["default", "clone", "from", "from_iter"].contains(&last.as_str()) {
                 // (std's traits have no declaration here. Whatever else they give is no Self.)
-                let owner = self.owner_ty(p);
+                let owner = if of_trait { unit() } else { self.owner_ty(p) };
                 if let (Ty::Tag(tag, x), false) = (&owner, has_var(&self.resolved(&i.ret))) {
                     if self.full_own(x) == self.full_own(&i.ret) {
                         i.ret = Ty::Tag(tag.clone(), Box::new(i.ret.clone()));
@@ -1620,14 +1632,17 @@ impl Cx {
         }
         if last == "clone" && first.len() == 1 && !self.given.is_empty() {
             // `Clone::clone(&x)` for an x of type T
-            let mut of = self.tagged(&first[0]);
-            while let Ty::Ref(x) = &of {
-                of = self.tagged(x);
-            }
+            let of = self.lent_param(&first[0]);
             if let (Ty::Tag(tag, x), Ty::Con(_, _)) = (&of, self.raw(&i.ret)) {
                 if self.full_own(x) == self.full_own(&i.ret) {
                     i.ret = Ty::Tag(tag.clone(), Box::new(i.ret.clone()));
                 }
+            }
+        }
+        if ["max", "min", "clamp"].contains(&last.as_str()) && !self.given.is_empty() && !self.sigs[i.callee.sig].user {
+            // `Ord::max(a, b)` of two T is a T, and not only what that is a reference to.
+            if let Some(t) = first.first().map(|t| self.tagged(t)).filter(|t| matches!(t, Ty::Tag(_, _)) && strip_ref(&self.full(t)) == strip_ref(&self.full(&i.ret))) {
+                i.ret = t;
             }
         }
         self.wanted = None;
@@ -1886,23 +1901,42 @@ impl Cx {
         let tag = strip_tag(&self.tag_of(t)?);
         self.promises(&tag).into_iter().find_map(|b| match b {
             // `trait BorrowMut<B>: Borrow<B>`
-            Ty::Con(n, a) if (n == tr || tr == "Borrow" && n == "BorrowMut") && !a.is_empty() => Some(self.shallow(&a[0])),
+            Ty::Con(n, a) if (n == tr || tr == "Borrow" && n == "BorrowMut") && !a.is_empty() => Some(if matches!(self.stem(&a[0]), Ty::Tag(_, _)) { self.tagged(&a[0]) } else { self.shallow(&a[0]) }),
             _ => None,
         })
+    }
+
+    // The T of a `&T` or `&mut T`, by that name.
+    pub(super) fn lent_param(&self, t: &Ty) -> Ty {
+        let mut of = self.tagged(t);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &of {
+            of = self.tagged(x);
+        }
+        of
+    }
+
+    // `T::default()`, for a T that is a Box: that is one as well, though it is what is in it that says what that is.
+    fn is_boxed_t(&self, t: &Ty) -> bool {
+        if self.given.is_empty() || self.trait_methods.contains_key("default") {
+            return false;
+        }
+        let (tag, whole) = (self.tag_of(t), self.raw(t));
+        tag.is_some_and(|tag| self.is_promised(&tag, &whole, "Default")) && is_mark(&whole, "Box") && !self.lookup_own(&whole, "default").iter().any(|i| self.sigs[*i].trait_name == "Default")
     }
 
     // `r.deref()` where the Deref is std's own: what `*r` or `**r` is, a type for every star. As rustc looks for
     // methods, `deref(&self)` fits a `&X` if X has a Deref, and only then a reference to that `&X`; a `&mut X`
     // is always borrowed itself, whatever X is.
-    pub(super) fn stars(&self, rt: &Ty, is_mut: bool) -> Option<Vec<Ty>> {
+    pub(super) fn stars(&self, rt: &Ty, is_mut: bool, settled: bool) -> Option<Vec<Ty>> {
         let known = |x: &Ty| self.known(x) && {
             let theirs = |i: usize| !self.sigs[i].trait_name.starts_with("Deref") || self.own_trait(&self.sigs[i].trait_name);
-            !self.lookup(x, if is_mut { "deref_mut" } else { "deref" }).into_iter().any(theirs)
+            // (Of a T, whose `deref` it is has been settled by what was promised. Or it is known to be std's.)
+            settled || !self.given.is_empty() && self.sealed_in(rt).is_some() || !self.lookup(x, if is_mut { "deref_mut" } else { "deref" }).into_iter().any(theirs)
         };
         let (x, by_mut) = match self.own(rt) {
             Ty::Ref(x) => (*x, false),
             Ty::RefMut(x) => (*x, true),
-            Ty::Con(n, of) if n == "Pin" => return self.stars(&of[0], is_mut), // (one that is told apart from what is in it)
+            Ty::Con(n, of) if n == "Pin" => return self.stars(&of[0], is_mut, settled), // (one that is told apart from what is in it)
             _ => return self.std_target(rt).filter(known).map(|t| vec![t]),
         };
         if !known(&x) || !by_mut && is_mut {
@@ -1911,6 +1945,11 @@ impl Cx {
         // Behind a type parameter it does not show that this is a reference.
         if by_mut && !is_mut || self.known_as(rt).is_some_and(|t| !t.starts_with('&')) {
             return Some(vec![x]);
+        }
+        if let (false, Some(Ty::Tag(tag, _))) = (self.given.is_empty(), self.sealed_in(&x)) {
+            if !matches!(self.stem(&x), Ty::Ref(_) | Ty::RefMut(_)) && !self.is_promised(tag, &x, "Deref") {
+                return Some(vec![x]);
+            }
         }
         let to = match self.own(&x) {
             Ty::RefMut(y) => Some(*y),

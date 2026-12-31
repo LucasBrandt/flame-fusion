@@ -339,3 +339,205 @@ class Generics:
         for i in range(n): out.append(f"fn f{i}() {{ {' '.join(s.st() for _ in range(s.r.randrange(1, 4)))} }}\n")
         out.append("fn main() {\n" + "".join(f'  print!("f{i}: "); f{i}(); println!();\n' for i in range(n)) + "}\n")
         return "".join(out)
+
+
+# --- Whose method it is
+
+"""In a generic function a method, a field or an operator is what the bounds say, whatever else the real type has by that name: a method of its
+own, one of std's, another trait's. Here all of them have the same few names, every type has every trait, and each method tells who it is.
+"""
+# Names, and what is given to them. Most of them std has, too, on some of the types.
+NAMES = {"len": "", "name": "", "first": "", "count": "", "is_empty": "", "abs": "", "next": "", "iter": "", "last": "", "sum": "", "who": "", "clone": "", "to_string": "", "as_ref": "", "borrow": "", "unwrap": "", "chars": "",
+         "floor": "", "to_vec": "", "as_str": "", "get": "0", "pow": "2", "max": "3", "min": "3", "push": "1", "nth": "0", "take": "1", "swap": "0", "eq": "4", "cmp": "4", "add": "5", "index": "0", "map": "1", "deref": "", "rev": "", "sort": "", "signum": "",
+         "neg": "", "not": "", "bitand": "5", "shl": "5", "to_owned": "", "into": "", "type_id": "", "ne": "4", "partial_cmp": "4", "hash": ""}
+ARGS = {"0": "usize", "1": "u8", "2": "u32", "3": "i32", "4": "&i32", "5": "i32"}
+# Types, how one is made, and which of std's traits it has besides Clone and Debug.
+REAL = {"A": ("mka({n})", "copy ord disp def add"), "B": ("mkb({n})", "ord disp def add"), "C<i32>": ("C({n})", "ord def"), "C<A>": ("C(mka({n}))", "ord def"), "E": ("E::Y({n})", "ord def"), "i32": ("{n}i32", "copy ord disp def add"), "u8": ("{n}u8", "copy ord disp def add"),
+        "f64": ("{n}.5f64", "copy disp def add"), "String": ('String::from("s{n}")', "ord disp def"), "&'static str": ('"t{n}"', "copy ord disp def"), "Vec<u8>": ("vec![{n}u8, 2]", "ord def"), "Vec<A>": ("vec![mka({n})]", "ord def"), "Option<i32>": ("Some({n}i32)", "copy ord def"), "[u8; 3]": ("[{n}u8, 1, 2]", "copy ord def"),
+        "std::ops::Range<i32>": ("(0..{n}i32)", "def"), "Box<A>": ("Box::new(mka({n}))", "ord disp def"), "Rc<A>": ("Rc::new(mka({n}))", "ord disp def"), "(A, i32)": ("(mka({n}), 1)", "copy ord def"), "char": ("'c'", "copy ord disp def"), "bool": ("true", "copy ord disp def"), "P<A>": ("P(mka({n}))", ""), "P<B>": ("P(mkb({n}))", ""), "L": ("L(vec![mka({n}), mka(1)], 3)", ""), "&'static A": ("&SA", "copy ord disp")}
+STDS = {"copy": "Copy", "ord": "Ord", "disp": "Display", "def": "Default", "add": "Add<Output = {T}>"}
+WHOSE = '''#![allow(warnings)]
+use std::{borrow::*, collections::BTreeMap, fmt::{self, Debug, Display}, iter::*, ops::*, rc::Rc, cell::{Cell, RefCell}};
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] struct A { len: i32, name: i32, first: u8 } #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)] struct B { len: String, count: Vec<i32> }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] struct C<T>(T); #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] enum E { #[default] X, Y(i32) }
+#[derive(Debug, Clone)] struct P<T> { len: u8, to: T } #[allow(non_snake_case)] fn P<T>(to: T) -> P<T> { P { len: 77, to } } #[derive(Debug, Clone)] struct L(Vec<A>, u8);
+static SA: A = A { len: 8, name: 9, first: 10 };
+fn mka(n: i32) -> A { A { len: n, name: n + 1, first: 7 } } fn mkb(n: i32) -> B { B { len: format!("b{n}"), count: vec![n] } }
+impl Display for A { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "shown A{}", self.len) } } impl Display for B { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "shown B{}", self.len) } }
+impl Default for A { fn default() -> A { mka(50) } } impl Default for B { fn default() -> B { mkb(60) } } impl Add for A { type Output = A; fn add(self, o: A) -> A { mka(self.len + o.len) } } impl Add for B { type Output = B; fn add(self, o: B) -> B { mkb(o.count[0] + 1) } }
+impl<T> Deref for P<T> { type Target = T; fn deref(&self) -> &T { &self.to } } impl<T> DerefMut for P<T> { fn deref_mut(&mut self) -> &mut T { &mut self.to } } impl<T> AsRef<T> for P<T> { fn as_ref(&self) -> &T { &self.to } } impl<T> Borrow<T> for P<T> { fn borrow(&self) -> &T { &self.to } }
+impl Deref for L { type Target = Vec<A>; fn deref(&self) -> &Vec<A> { &self.0 } } impl Iterator for L { type Item = A; fn next(&mut self) -> Option<A> { if self.1 == 0 { None } else { self.1 -= 1; Some(mka(self.1 as i32)) } } fn size_hint(&self) -> (usize, Option<usize>) { (self.1 as usize, Some(self.1 as usize)) } } impl ExactSizeIterator for L {}
+impl<T> Index<usize> for P<T> { type Output = T; fn index(&self, _: usize) -> &T { &self.to } } impl<T> IntoIterator for P<T> { type Item = T; type IntoIter = std::iter::Once<T>; fn into_iter(self) -> std::iter::Once<T> { once(self.to) } }
+fn id<T>(x: T) -> T { x } fn same<T>(x: &T) -> &T { x } #[derive(Clone)] struct W<T> { t: T, len: u8 }
+'''
+
+
+class Whose:
+    def __init__(s, seed):
+        s.r = random.Random(seed)
+        s.edition = s.c("2021", "2021", "2024", "2018")
+
+    def c(s, *a): return s.r.choice(a)
+    def some(s, l, lo, hi): return s.r.sample(l, min(len(l), s.r.randrange(lo, hi + 1)))
+    def make(s, t): return REAL[t][0].format(n=s.r.randrange(1, 9))
+
+    def method(s, name, takes, who, sized=False):
+        arg = f", _: {ARGS[NAMES[name]]}" if NAMES[name] else ""
+        bound = " where Self: Sized" if sized and takes in ("self", "mut self") else ""
+        return f"fn {name}({takes}{arg}) -> String{bound}" + (f' {{ "{who}".to_string() }}' if who else ";")
+
+    # Traits Q0.. with an impl for every type, S0.. above two of them, H with an associated type; and what the types have by themselves.
+    def head(s):
+        out = [WHOSE]
+        s.names = s.some(list(NAMES), 9, 13)
+        s.q = {}
+        for i in range(4):
+            own = {n: s.c("&self", "&self", "&self", "&mut self", "self") for n in s.some(s.names, 2, 5)}
+            given = {n for n in own if s.r.random() < .2}
+            s.q[f"Q{i}"] = [(f"Q{i}", n, r) for n, r in own.items()]
+            out.append(f"trait Q{i} {{ {' '.join(s.method(n, r, n in given and f'Q{i}.{n} default', True) for n, r in own.items())} }}\n")
+            for t in REAL:
+                out.append(f"impl Q{i} for {t} {{ {' '.join(s.method(n, r, f'Q{i}.{n} {t}', True) for n, r in own.items() if n not in given or s.r.random() < .5)} }} ")
+            out.append("\n")
+        for i in range(3):
+            up = s.r.sample(["Q0", "Q1", "Q2", "Q3"], 2)
+            own = {n: "&self" for n in s.some(s.names, 1, 2)}
+            s.q[f"S{i}"] = s.q[up[0]] + s.q[up[1]] + [(f"S{i}", n, r) for n, r in own.items()]
+            asks = " ".join(f'/**/fn asks{k}(&self) -> String {{ format!("{{:?}}", self.{n}({NAMES[n]})) }}/**/' for k, n in enumerate(s.some([n for _, n, r in s.q[f"S{i}"] if r == "&self"], 1, 2)))
+            out.append(f"trait S{i}: {up[0]} + {up[1]} {{ {' '.join(s.method(n, r, None) for n, r in own.items())} {asks} }}\n")
+            for t in REAL: out.append(f"impl S{i} for {t} {{ {' '.join(s.method(n, r, f'S{i}.{n} {t}') for n, r in own.items())} }} ")
+            out.append("\n")
+        s.hx = s.bound(1)
+        out.append(f"trait H {{ type X: {s.hx} + Clone; fn x(&self) -> Self::X; fn xr(&self) -> &Self::X; }} impl<T: {s.hx} + Clone> H for W<T> {{ type X = T; fn x(&self) -> T {{ self.t.clone() }} fn xr(&self) -> &T {{ &self.t }} }}\n")
+        for t in ("A", "B", "E", "L"):
+            out.append(f"impl {t} {{ {' '.join(s.method(n, s.c('&self', '&self', '&mut self', 'self'), f'OWN {t}.{n}') for n in s.some(s.names, 3, 8))} }}\n")
+        for t in ("C", "P", "W"):
+            out.append(f"impl<T> {t}<T> {{ {' '.join(s.method(n, s.c('&self', '&self', '&mut self', 'self'), f'OWN {t}.{n}') for n in s.some(s.names, 2, 5))} }}\n")
+        if s.r.random() < .5:
+            q = s.c("Q0", "Q1")
+            out.append(f"impl dyn {q} {{ {' '.join(s.method(n, '&self', f'OWN dyn {q}.{n}') for n in s.some(s.names, 1, 3))} }}\n")
+        return out
+
+    def bound(s, n=2): return " + ".join(s.r.sample(list(s.q), s.r.randrange(1, n + 1)))
+    def has(s, bound): return [(q, n, r) for b in bound.split(" + ") if b in s.q for q, n, r in s.q[b]]
+
+    # Another way to get at what `e` is, a place of type T.
+    def way(s, e, T, clones=True):
+        if not clones: return s.c(e, e, f"(&{e})", f"(*same(&{e}))", f"same(&{e})", f"[&{e}][0]", f"Some(&{e}).unwrap()", f"(|| &{e})()", f"(&&{e})", f"(&mut {e})")
+        v = f"{e}.clone()"
+        return s.c(e, e, e, f"(&{e})", f"(&mut {e})", f"same(&{e})", f"(*same(&{e}))", v, v, f"id({v})", f"Some({v}).unwrap()", f"vec![{v}][0]", f"[{v}, {v}][1]", f"Box::new({v})", f"Rc::new({v})", f"(1, {v}).1", f"W {{ t: {v}, len: 1 }}.t", f"C({v}).0", f"P({v}).to", f"(*P({v}))", f"P({v})",
+                   f"(|| {v})()", f"(|x: {T}| x)({v})", f"(|x: &{T}| x.clone())(&{e})", f"{{ let y = {v}; y }}", f"{{ let y: &{T} = &{e}; y }}", f"(match Some({v}) {{ Some(y) => y, None => loop {{}} }})", f"(if true {{ {v} }} else {{ {v} }})", f"std::mem::replace(&mut {e}, {v})", f"RefCell::new({v}).borrow()", f"RefCell::new({v}).into_inner()",
+                   f"vec![{v}].into_iter().next().unwrap()", f"[{v}].iter().last().unwrap()", f"vec![{v}].pop().unwrap()", f"vec![{v}].first().unwrap()", f"BTreeMap::from([(1, {v})])[&1]", f"Ok::<{T}, i32>({v}).unwrap()", f"Some({v}).iter().next().unwrap()", f"std::iter::repeat({v}).next().unwrap()", f"Some({v}).unwrap_or({v})", f"[{v}, {v}].iter().rev().cloned().next().unwrap()", f"Some(&{e}).cloned().unwrap()", f"Cow::Borrowed(&{e})", f"Clone::clone(&{e})")
+
+    # (dev/fuzz takes out what is between two `/**/` if rustc says no to it.)
+    def ask(s, *a): return f"/**/{s.ask_(*a)}/**/"
+
+    # Statements that ask the place `e`, a T that is all that `bound` says.
+    def ask_(s, e, bound, T="T", clones=True):
+        has = s.has(bound)
+        if not has: return ""
+        q, n, r = s.r.choice(has)
+        arg = NAMES[n]
+        x = s.way(e, T, clones)
+        if s.r.random() < .15: x = s.way("{ let mut z = " + x + "; z }", T, clones)
+        lend = {"&self": "&", "&mut self": "&mut ", "self": ""}[r]
+        full = f"{lend}{x}" + (f", {arg}" if arg else "")
+        call = f"{x}.{n}({arg})"
+        k = s.r.randrange(16)
+        if T == "_" and k in (0, 2, 6): k = 1
+        if k == 0: call = f"{T}::{n}({full})" if T.isalpha() else f"<{T}>::{n}({full})"
+        if k == 1: call = f"{q}::{n}({full})"
+        if k == 2: call = f"<{T} as {q}>::{n}({full})"
+        if k == 3: call = f"(|| {call})()"
+        if k == 4: call = f"[&{e}].iter().map(|y| y.{n}({arg})).collect::<Vec<_>>()"
+        if k == 5: call = f"Some({x}).map(|mut y| y.{n}({arg}))"
+        if k == 6 and not arg: call = f"Some({lend}{e}).map({T if T.isalpha() else "<" + T + ">"}::{n})"
+        if k == 7: call = f"{{ fn inner<U: {q}>(mut u: U) -> String {{ format!(\"{{:?}}\", u.{n}({arg})) }} inner({x}) }}"
+        if k == 8: call = f"(&{e} as &dyn {q}).{n}({arg})"
+        if k == 9: return f'for mut y in [{x}] {{ println!("{{:?}}", y.{n}({arg})); }}'
+        if k == 10: return f'if let Some(mut y) = Some({x}) {{ println!("{{:?}}", y.{n}({arg})); }}'
+        if k == 11: return f'{{ let mut y = {x}; println!("{{:?}}", y.{n}({arg})); }}'
+        return f'println!("{{:?}}", {call});'
+
+    def asks(s, e, bound, T="T", clones=True, n=2): return " ".join(s.ask(e, bound, T, clones) for _ in range(s.r.randrange(1, n + 1)))
+
+    def one(s):
+        b, b2 = s.bound(), s.bound()
+        k = s.r.randrange(27)
+        clones = s.r.random() < .75
+        cl = " + Clone" if clones else ""
+        ts = s.r.sample(list(REAL), 3)
+        each = lambda call: " ".join(call.replace("@", s.make(t)).replace("#", t) for t in ts)
+        if k < 3: # a T, as such or in something
+            form, e = s.c(("T", "t"), ("T", "t"), ("&T", "t"), ("&mut T", "t"), ("Box<T>", "t"), ("Rc<T>", "t"), ("(T, i32)", "t.0"), ("[T; 2]", "t[1]"), ("Vec<T>", "t[0]"), ("Option<T>", "t.as_mut().unwrap()"), ("W<T>", "t.t"), ("P<T>", "t"), ("&&T", "t"), ("Box<&T>", "t"), ("&[T]", "t[0]"), ("P<&T>", "t"))
+            val = {"T": "@", "&T": "&@", "&mut T": "&mut @", "Box<T>": "Box::new(@)", "Rc<T>": "Rc::new(@)", "(T, i32)": "(@, 1)", "[T; 2]": "[@, @]", "Vec<T>": "vec![@]", "Option<T>": "Some(@)", "W<T>": "W { t: @, len: 2 }", "P<T>": "P(@)", "&&T": "&&@", "Box<&T>": "Box::new(&@)", "&[T]": "&[@, @]", "P<&T>": "P(&@)"}[form]
+            sig = s.c(f"<T: {b}{cl}>(mut t: {form})", f"<T>(mut t: {form}) where T: {b}{cl}", f"<T: {b.split(' + ')[0]}>(mut t: {form}) where T: {' + '.join(b.split(' + ')[1:] + ['Sized'])}{cl}")
+            return f"fn g{sig} {{ {s.asks(e, b, 'T', clones, 3)} }} " + each(f"g({val});")
+        if k == 3: return f"fn g(mut t: impl {b}{cl}) {{ {' '.join(s.ask('t', b, '_', clones) for _ in range(2))} }} " + each("g(@);")
+        if k in (4, 5): # an `impl Q0` that comes back
+            o, val, e = s.c(("impl {}", "@", "g()"), ("impl {}", "@", "g()"), ("Option<impl {}>", "Some(@)", "g().unwrap()"), ("(i32, impl {})", "(1, @)", "g().1"), ("Box<impl {}>", "Box::new(@)", "g()"), ("Vec<impl {}>", "vec![@]", "g()[0]"), ("impl Deref<Target = impl {}>", "P(@)", "g()"), ("impl Deref<Target = impl {}>", "Box::new(@)", "g()"), ("impl Iterator<Item = impl {}>", "vec![@].into_iter()", "g().next().unwrap()"), ("impl Fn() -> W<i32>", "|| W { t: 1, len: 1 }", "g()().t"))
+            loc = s.c("", "let mut t = g();")
+            val = val.replace("@", s.make(ts[0]))
+            return f"fn g() -> {o.format(b + cl)} {{ {val} }} {loc} {' '.join(s.ask(e.replace('g()', 't', 1) if loc else e, b, '_', clones) for _ in range(2))}"
+        if k in (6, 7): # what an associated type is
+            sig, bb = s.c(("<T: H>(mut t: T)", s.hx), (f"<T: H>(mut t: T) where T::X: {b2}", s.hx + " + " + b2), (f"<U: {b2} + Clone, T: H<X = U>>(mut t: T)", b2), (f"(mut t: impl H<X = impl {b2}>)", b2), (f"<T>(mut t: &T) where T: H<X: {b2}>", s.hx + " + " + b2), ("<T: H + Clone>(mut t: T)", s.hx))
+            e = s.c("t.x()", "t.xr()", "t.x()", "(*t.xr())", "H::x(&t)")
+            return f"fn g{sig} {{ {s.asks(e, bb, 'T::X' if 'T: H' in sig else '_', True)} }} " + each(f"g({'&' if '&T' in sig else ''}W {{ t: @, len: 3 }});")
+        if k in (8, 9, 10): # Deref, AsRef, Borrow, Index, Into
+            tr = s.c("Deref", "Deref", "Deref", "DerefMut", "AsRef", "Borrow", "Index", "IntoIterator", "IntoIterator", "Iterator", "Into", "Fn")
+            also = s.c("", "", " + " + b2)
+            if tr in ("Deref", "DerefMut"):
+                sig = s.c(f"<U: {b}{cl}, T: {tr}<Target = U>{also}>(mut t: T)", f"<T: {tr}{also}>(mut t: T) where T::Target: {b}{cl} + Sized", f"(mut t: impl {tr}<Target = impl {b}{cl}>)", f"<T>(mut t: T) where T: {tr}<Target: {b}{cl} + Sized>{also}")
+                val = s.c("P(@)", "Box::new(@)", "P(@)", "&mut @")
+                if also and val not in ("P(@)", "Box::new(@)") or also: ts, val = ["A", "B"], "P(@)"
+                q = s.asks(s.c("t", "(*t)", "t.deref()", "t"), b, "U" if "<U" in sig else "_", clones)
+                if also and "+ Q" in sig or also and "+ S" in sig: q += s.ask("t", b2, "T", False)
+                return f"fn g{sig} {{ {q} }} " + each(f"g({val});")
+            sig, e, val = {"AsRef": (f"<U: {b}{cl}, T: AsRef<U>{also}>(mut t: T)", "t.as_ref()", "P(@)"), "Borrow": (f"<U: {b}{cl}, T: Borrow<U>>(mut t: T)", s.c("t.borrow()", "Borrow::<U>::borrow(&t)"), "@"), "Index": (f"<U: {b}{cl}, T: Index<usize, Output = U>>(mut t: T)", s.c("t[0]", "t.index(0)", "(&t)[0]"), s.c("vec![@]", "P(@)")),
+                           "IntoIterator": s.c((f"<U: {b}{cl}, T: IntoIterator<Item = U>>(mut t: T)", "t.into_iter().next().unwrap()", s.c("vec![@]", "P(@)", "Some(@)", "[@, @]")), (f"<T: IntoIterator>(mut t: T) where T::Item: {b}{cl}", "t.into_iter().last().unwrap()", s.c("vec![@]", "P(@)", "[@]")), (f"<'a, T, U: {b}{cl} + 'a>(mut t: &'a T) where &'a T: IntoIterator<Item = &'a U>", "t.into_iter().next().unwrap()", "&vec![@]")),
+                           "Iterator": s.c((f"<U: {b}{cl}, T: Iterator<Item = U>>(mut t: T)", s.c("t.next().unwrap()", "t.map(|x| x).last().unwrap()", "t.by_ref().next().unwrap()"), "vec![@, @].into_iter()"), (f"(t: &mut dyn Iterator<Item = impl {b}{cl}>)", "t.next().unwrap()", "&mut vec![@, @].into_iter()")), "Into": (f"<U: {b}{cl}, T: Into<U>>(mut t: T, _: Option<U>)", "Into::<U>::into(t)", "@, None"),
+                           "Fn": (f"<U: {b}{cl}, T: Fn(i32) -> U>(mut t: T)", "t(1)", "|_| @")}[tr]
+            if s.r.random() < .4 and tr == "IntoIterator": return f"fn g{sig} {{ for mut y in t {{ {s.asks('y', b, '_', clones)} }} }} " + each(f"g({val});")
+            return f"fn g{sig} {{ {s.ask(e, b, 'U' if 'U:' in sig else '_', clones)} }} " + each(f"g({val});")
+        if k in (11, 12): # What std's traits give, next to the type's own of the same name
+            std = s.c("copy", "ord", "disp", "def", "add")
+            ts = [t for t in REAL if std in REAL[t][1]]
+            ts = s.r.sample(ts, min(3, len(ts)))
+            e = {"copy": "t", "ord": s.c("t.clone().max(u.clone())", "u.clone().min(t.clone())", "std::cmp::max(t.clone(), u.clone())", "t.clone().clamp(t.clone(), u.clone())", "vec![t.clone(), u.clone()].into_iter().max().unwrap()", "*[&t, &u].iter().min().unwrap()"), "disp": "t", "def": s.c("T::default()", "Default::default()", "Option::<T>::None.unwrap_or_default()", "std::mem::take(&mut t)", "<T as Default>::default()"), "add": s.c("(t.clone() + u.clone())", "t.clone().add(u.clone())", "[t.clone(), u.clone()].into_iter().reduce(|a, b| a + b).unwrap()", "{ let z = t.clone() + u.clone(); z + t.clone() }")}[std]
+            if e == "Default::default()": e = "{ let z: T = Default::default(); z }"
+            more = {"ord": 'println!("{:?} {:?} {:?}", t.cmp(&u), t < u, t.partial_cmp(&u));', "disp": 'println!("{} {} {:?}", t, u.to_string(), format!("{t}"));', "add": 'println!("{:?}", t.clone() + u.clone());'}.get(std, "") if s.r.random() < .6 else ""
+            order = s.c(f"{b} + Clone + Debug + {STDS[std].format(T='T')}", f"Debug + Clone + {STDS[std].format(T='T')} + {b}")
+            return f"fn g<T: {order}>(mut t: T, mut u: T) {{ {more} {s.asks(e, b)} {s.ask('t', b)} }} " + each("g(@, @);")
+        if k in (13, 14): # `dyn`
+            q = b.split(" + ")[0]
+            form, val = s.c(("&dyn {}", "&@"), ("Box<dyn {}>", "Box::new(@)"), ("&mut dyn {}", "&mut @"), ("Rc<dyn {}>", "Rc::new(@)"), ("P<Box<dyn {}>>", "P(Box::new(@))"), ("&Box<dyn {}>", "&(Box::new(@) as Box<dyn {}>)"), ("Vec<Box<dyn {}>>", "vec![Box::new(@)]"))
+            e = "t[0]" if "Vec" in form else "t"
+            return f"fn g(mut t: {form.format(q)}) {{ {' '.join(s.ask(e, q, '_', False) for _ in range(3))} }} " + each(f"g({val.replace('{}', q)});")
+        if k in (15, 16, 17): # methods of a generic type, and of a trait for every T
+            if k == 17: return f"trait Z {{ fn z(&mut self); }} impl<T: {b}{cl}> Z for T {{ fn z(&mut self) {{ let mut t = self; {s.asks('t', b, 'T', clones)} }} }} " + each("{ let mut y = @; y.z(); Z::z(&mut y); }")
+            own = s.c(*s.names)
+            return f"struct V<T> {{ t: T, v: Vec<T>, len: i8 }} impl<T: {b}{cl}> V<T> {{ {s.method(own, '&self', 'OWN V.' + own)} fn go(&mut self) {{ {s.asks('self.t', b, 'T', clones)} {s.asks('self.v[0]', b, 'T', clones)} {s.ask('self.v.iter_mut().next().unwrap()', b, 'T', clones)} }} }} " + each("V { t: @, v: vec![@, @], len: 1 }.go();")
+        if k == 18: # by the number of something
+            return f"fn g<const N: usize, T: {b}{cl}>(mut t: [T; N]) {{ {s.asks('t[N - 1]', b, 'T', clones)} for y in &t {{ {s.asks('y', b, 'T', False)} }} println!(\"{{}}\", t.len()); }} " + each("g([@, @]); g([@]);")
+        if k == 19: # fields through pointers
+            f = s.c("len", "name", "first")
+            return f"fn g<T: Deref<Target = A>{s.c('', ' + ' + b2)}>(mut t: T) {{ println!(\"{{:?}} {{:?}}\", t.{f}, (*t).len); }} g(P(mka(4))); fn h<T: DerefMut<Target = A>>(mut t: T) {{ t.{f} += 1; println!(\"{{:?}}\", *t); }} h(P(mka(4))); h(Box::new(mka(5)));"
+        if k == 20: # an L is a list by its Deref and counts down by itself
+            n = s.c("len()", "first()", "last()", "iter().count()", "count()", "is_empty()", "get(1)", "contains(&mka(1))", "iter().next()", "nth(1)", "next()", "to_vec()", "size_hint()", "map(|x| x.len).collect::<Vec<_>>()", "iter().map(|x| x.len).collect::<Vec<_>>()")
+            bb = s.c("Iterator<Item = A> + Deref<Target = Vec<A>>", "Deref<Target = Vec<A>>", "Iterator<Item = A>", "ExactSizeIterator<Item = A>", "Deref<Target = Vec<A>> + ExactSizeIterator<Item = A>", "Deref<Target = Vec<A>> + " + b2, "Iterator<Item = A> + " + b2)
+            return f"fn g<T: {bb}>(mut t: T) {{ println!(\"{{:?}}\", t.{n}); }} g(L(vec![mka(4), mka(1)], 5));" + s.c("", f" fn h(mut t: impl {bb}) {{ println!(\"{{:?}}\", t.{n}); }} h(L(vec![mka(4)], 3));")
+        if k == 21: # through two functions, and two parameters with the same names
+            return f"fn g<T: {b}{cl}, U: {b2}{cl}>(mut t: T, mut u: U) {{ {s.asks('t', b, 'T', clones)} {s.asks('u', b2, 'U', clones)} }} fn h<T: {b}{cl} + {b2}>(mut t: T, mut u: T) {{ g(t, u) }} " + each("h(@, @);")
+        if k == 22: # with a trait bound on a reference
+            return f"fn g<T: {b}{cl}>(mut t: T) {{ let f = |mut x: {s.c('T', 'T', '&T')}| {{ {s.asks('x', b, 'T', False)} }}; f({s.c('t', '&t', 't')}); }} " + each("g(@);")
+        t, u = ts[:2] # a real type, of which everything is known
+        if k > 23: return f"let mut t = {s.make(t)}; " + " ".join(s.ask("t", b, t, True) for _ in range(3))
+        q, n, r = s.r.choice(s.has(b))
+        return f'let mut t = {s.make(t)}; println!("{{:?}}", t.{n}({NAMES[n]})); let mut t = {s.make(t)}; println!("{{:?}}", {q}::{n}({dict([("&self", "&"), ("&mut self", "&mut "), ("self", "")])[r]}t{", " * bool(NAMES[n])}{NAMES[n]}));'
+
+    def prog(s):
+        out = [f"// edition: {s.edition}\n"] + s.head()
+        n = 40
+        for i in range(n): out.append(f"fn f{i}() {{ {s.one()} }}\n")
+        out.append("fn main() {\n" + "".join(f'  println!("f{i}: "); f{i}();\n' for i in range(n)) + "}\n")
+        return "".join(out)

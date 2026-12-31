@@ -1,6 +1,7 @@
 // Which method is meant.
 use super::*;
 use crate::facts::{LISTS, OPERATORS};
+use crate::select::reach;
 
 // Methods of the library whose types, or whose Ruby, take more than their signature to find out.
 pub(super) const AS_METHODS: [&str; 16] = [
@@ -70,6 +71,63 @@ pub(super) fn std_trait_with(name: &str) -> &'static str {
         "try_from" => "TryFrom",
         "into_future" => "IntoFuture",
         _ => "",
+    }
+}
+
+fn past_refs(key: &str) -> &str {
+    let mut rest = key;
+    while let Some(next) = rest.strip_prefix("&mut ").or(rest.strip_prefix('&')) {
+        rest = next;
+    }
+    rest
+}
+
+// What a reference has if what it leads to does.
+const OF_REFERENCES: [&str; 14] = ["clone", "to_string", "eq", "ne", "partial_cmp", "lt", "le", "gt", "ge", "cmp", "max", "min", "clamp", "as_ref"];
+
+// The trait with which two values can be compared like that.
+fn of_order(name: &str) -> &'static str {
+    match name {
+        "cmp" | "max" | "min" | "clamp" => "Ord",
+        "partial_cmp" | "lt" | "le" | "gt" | "ge" => "PartialOrd",
+        "eq" | "ne" => "PartialEq",
+        _ => "",
+    }
+}
+
+// Where std.rsi has this method if it is not under the name of the type itself.
+fn filed_under(n: &str, name: &str) -> Option<&'static str> {
+    match n {
+        "String" if ["as_bytes", "as_str", "into_bytes", "into_boxed_str"].contains(&name) => Some("str"),
+        "VecDeque" if DEQUE_TOO.contains(&name) => Some("Vec"),
+        "Array" if ["as_slice", "as_mut_slice", "into_iter"].contains(&name) => Some("Vec"),
+        _ => None,
+    }
+}
+
+// What a number may be of which one would assume that it is an i32, or f64.
+fn other_numbers(usual: &Ty) -> &'static [&'static str] {
+    if is_con(usual, "f64") { &["f32"] } else { &["i64", "u8", "usize", "u32", "u64", "isize", "i8", "u16", "i16", "i128", "u128"] }
+}
+
+// Is it a method that std's traits give any type? Such a one takes a `&V` before `fn clone(self)` or `fn clone(&mut self)` of V itself does.
+pub(super) fn std_may_have(name: &str) -> bool {
+    const MORE: [&str; 10] = ["to_owned", "hash", "borrow", "borrow_mut", "as_mut", "type_id", "into", "try_into", "into_iter", "len"];
+    OF_REFERENCES.contains(&name) || MORE.contains(&name)
+}
+
+// What `Iter` has in std.rsi for some of std's own.
+fn not_every_iterators(name: &str) -> bool {
+    name.starts_with("next_if") || name == "iter" || name != "as_ref" && of_some_iters(name).is_some()
+}
+
+// Has this trait of std's, or one that it implies, what every Iterator has by this name?
+fn iterator_has(tr: &str, name: &str) -> bool {
+    match name {
+        "next_back" | "nth_back" | "rfind" | "rfold" | "try_rfold" => tr == "DoubleEndedIterator",
+        "len" => tr == "ExactSizeIterator",
+        _ if not_every_iterators(name) => false,
+        _ => ["Iterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"].contains(&tr),
     }
 }
 
@@ -178,11 +236,23 @@ impl Cx {
                 let of = self.only_named.borrow();
                 ids.iter().copied().filter(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == *of).collect()
             }
+            Some(ids) if self.is_sealed(key) => ids.iter().copied().filter(|i| self.may_be_promised(*i, key)).collect(),
             Some(ids) if *self.hides.borrow() == key => ids.iter().copied().filter(|i| !self.sigs[*i].user || !self.sigs[*i].trait_name.is_empty()).collect(),
             Some(ids) => ids.clone(),
             None if self.unread.contains(name) => std::panic::resume_unwind(Box::new(Missing(name.to_string()))),
             None => Vec::new(),
         }
+    }
+
+    // (See `seal`.)
+    fn is_sealed(&self, key: &str) -> bool {
+        self.sealing.borrow().as_ref().is_some_and(|(of, _)| of.iter().any(|n| past_refs(key) == past_refs(n)))
+    }
+
+    // Of what a T has beyond the promises of the program's traits: is this there for everybody, or by a trait of std's?
+    fn may_be_promised(&self, id: usize, key: &str) -> bool {
+        let s = &self.sigs[id];
+        if s.user { !s.trait_name.is_empty() && !self.own_trait(&s.trait_name) || self.is_for_all(id) || self.is_for_refs(id, key) } else { !trait_behind(s).is_empty() }
     }
 
     // `key_of` for a type of which not all may be said yet: what `&f(x)` leads to is only what `f` was found to give.
@@ -288,7 +358,7 @@ impl Cx {
             out.extend(self.under(&key, name).into_iter().filter(|id| {
                 let s = &self.sigs[*id];
                 let mut map = HashMap::new();
-                s.user && !s.in_trait && self.can_call(&s.trait_name) && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map)
+                s.user && !s.in_trait && self.can_call(&s.trait_name) && self.matches_here(s, t, &mut map) && self.bounds_hold(&s.bounds, &map)
             }));
             if !all && !out.is_empty() {
                 return out;
@@ -380,9 +450,10 @@ impl Cx {
         if !direct.is_empty() {
             return direct;
         }
+        let sealed = self.is_sealed(&key_of(t));
         for tr in self.trait_methods.get(name).into_iter().flatten() {
-            if self.own_trait(tr) && self.can_call(tr) && self.implements(t, tr) {
-                let ids: Vec<usize> = self.under(tr, name).into_iter().filter(|i| self.sigs[*i].self_kind != SelfKind::Static).collect();
+            if self.own_trait(tr) && self.can_call(tr) && self.implements(t, tr) && self.implements_here(t, tr) {
+                let ids: Vec<usize> = self.under(tr, name).into_iter().filter(|i| self.sigs[*i].self_kind != SelfKind::Static && (!sealed || self.is_for_all(*i) || self.is_for_refs(*i, &key_of(t)))).collect();
                 if !ids.is_empty() {
                     return ids;
                 }
@@ -420,10 +491,10 @@ impl Cx {
                 continue;
             }
             let mut map = HashMap::new();
-            if self.matches(&s.self_ty, &t, &mut map) && self.is_chosen(&s.trait_name, &s.name, &s.bounds, &map) {
+            if self.matches_here(s, &t, &mut map) && self.is_chosen(&s.trait_name, &s.name, &s.bounds, &map) {
                 if !s.trait_name.is_empty() {
                     from_traits.push(id)
-                } else if if s.user { self.sees(self.defs[id].seen_in) } else { !self.named.contains_key(name) || self.has_shape(&t, name) } {
+                } else if if s.user { !self.std_first.get() && self.sees(self.defs[id].seen_in) } else { !self.named.contains_key(name) || self.has_shape(&t, name) } {
                     own.push(id)
                 }
             }
@@ -445,7 +516,7 @@ impl Cx {
         // What a number can do by itself comes before a trait that calls something the same.
         let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr)));
         let contested = mine || !from_traits.is_empty();
-        if own.is_empty() && contested && name != "from" && name != "try_from" && (is_int(&key) || is_float(&key)) {
+        if own.is_empty() && contested && !self.is_sealed(&key) && name != "from" && name != "try_from" && (is_int(&key) || is_float(&key)) {
             if is_int(&key) && !is_signed(&key) {
                 own = self.prelude("UInt", name);
             }
@@ -511,11 +582,12 @@ impl Cx {
                 }
             }
         }
+        let sealed = self.is_sealed(&key);
         if let Some(ts) = self.trait_methods.get(name) {
             for tr in ts.iter().filter(|tr| self.can_call(tr)) {
-                if self.implements(&t, tr) {
+                if self.implements(&t, tr) && (!self.own_trait(tr) || self.implements_here(&t, tr)) {
                     let mut ids = self.under(tr, name);
-                    ids.retain(|i| !self.dotted.get() || self.sigs[*i].self_kind != SelfKind::Static);
+                    ids.retain(|i| (!self.dotted.get() || self.sigs[*i].self_kind != SelfKind::Static) && (!sealed || self.is_for_all(*i) || self.is_for_refs(*i, &key)));
                     if !ids.is_empty() {
                         return ids;
                     }
@@ -530,11 +602,13 @@ impl Cx {
             }
         }
         let fallback = match key.as_str() {
-            "String" => "str",
+            "String" if !sealed => "str",
             "Array" | "VecDeque" | "LinkedList" => "Vec",
             _ if is_range(&t) => "Range",
             _ => {
-                if is_int(&key) {
+                if sealed {
+                    ""
+                } else if is_int(&key) {
                     let plain = if is_signed(&key) { Vec::new() } else { self.prelude("UInt", name) };
                     if !plain.is_empty() {
                         return plain;
@@ -986,7 +1060,7 @@ impl Cx {
         let mut others = Vec::new(); // for a slice, where this is a Vec, or the other way round
         let own = self.root(t);
         if is_own(&own) {
-            out = self.lookup_own(&own, name);
+            out = self.own_ones(&own, name, true);
             for id in self.lookup_all(&peel_one(&own), name) {
                 // What is in a Box may have a method of its own where the `impl<T> Tr for Box<T>` leaves it to the trait.
                 let tr = &self.sigs[id].trait_name;
@@ -1100,6 +1174,86 @@ impl Cx {
     // The method `name` of a value written as a type parameter: as rustc does, by value first, then
     // by reference. Gives the method, its receiver and the bound it came from.
     pub(super) fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
+        self.by_bound_to(t, name, SelfKind::Value)
+    }
+
+    // (See `promised_to`.)
+    fn by_bound_to(&self, t: &Ty, name: &str, first: SelfKind) -> Option<(usize, Ty, Ty)> {
+        let outer = if self.given.is_empty() { None } else { self.sealing.take() };
+        let holding = self.holding.replace(false);
+        let mut found = self.by_bound_now(t, name, first);
+        if let Some((id, _, _)) = found.as_ref().filter(|_| !self.given.is_empty()) {
+            let s = &self.sigs[*id];
+            // `T: Add + Sum`, where Sum has an `add(&self)`: std's takes the T itself, and is found before that.
+            // Or it has been settled that std's comes first, on the way to the T: `cell.borrow().borrow()`.
+            if s.user && self.own_trait(&s.trait_name) && (self.std_first.get() || self.std_promise(t, name, first).is_some_and(|by| by < reach(s.self_kind, first))) {
+                found = None;
+            }
+        }
+        if outer.is_some() {
+            self.sealing.replace(outer);
+        }
+        self.holding.set(holding);
+        found
+    }
+
+    // How soon the method is found that one of std's traits has by this name, if that was promised.
+    pub(super) fn std_promise(&self, t: &Ty, name: &str, first: SelfKind) -> Option<usize> {
+        let (kind, of): (SelfKind, &[&str]) = match name {
+            "clone" => (SelfKind::Shared, &["Clone", "Copy"]),
+            "clone_from" => (SelfKind::Mut, &["Clone", "Copy"]),
+            "to_string" => (SelfKind::Shared, &["Display", "ToString"]),
+            "to_owned" => (SelfKind::Shared, &["Clone", "Copy", "ToOwned"]),
+            "eq" | "ne" => (SelfKind::Shared, &["PartialEq", "Eq", "PartialOrd", "Ord"]),
+            "partial_cmp" | "lt" | "le" | "gt" | "ge" => (SelfKind::Shared, &["PartialOrd", "Ord"]),
+            "cmp" => (SelfKind::Shared, &["Ord"]),
+            "max" | "min" | "clamp" => (SelfKind::Value, &["Ord"]),
+            "into" => (SelfKind::Value, &["Into"]),
+            "try_into" => (SelfKind::Value, &["TryInto"]),
+            "into_iter" => (SelfKind::Value, &["IntoIterator"]),
+            "as_ref" => (SelfKind::Shared, &["AsRef"]),
+            "as_mut" => (SelfKind::Mut, &["AsMut"]),
+            "hash" => (SelfKind::Shared, &["Hash"]),
+            "borrow" => (SelfKind::Shared, &["Borrow", "BorrowMut"]),
+            "borrow_mut" => (SelfKind::Mut, &["BorrowMut"]),
+            "type_id" => (SelfKind::Shared, &["Any"]),
+            "deref" => (SelfKind::Shared, &["Deref", "DerefMut"]),
+            "deref_mut" => (SelfKind::Mut, &["DerefMut"]),
+            "index" => (SelfKind::Shared, &["Index", "IndexMut"]),
+            "index_mut" => (SelfKind::Mut, &["IndexMut"]),
+            _ if name.ends_with("_assign") => (SelfKind::Mut, &[]),
+            _ => (SelfKind::Value, &[]),
+        };
+        let op = if of.is_empty() { op_trait(name) } else { "" };
+        let iter = self.under("Iter", name).first().map(|i| self.sigs[*i].self_kind);
+        if of.is_empty() && op.is_empty() && iter.is_none() {
+            return None;
+        }
+        let promises = self.promises(&strip_tag(&self.tag_of(t)?));
+        let by_iter = iter.filter(|_| promises.iter().any(|b| iterator_has(&con_name(b), name)));
+        let here = |tr: &str| self.std_in_scope(match (tr, name) {
+            ("Display", _) => "ToString",
+            ("Copy", _) => "Clone",
+            ("BorrowMut", "borrow") => "Borrow",
+            ("DerefMut", "deref") => "Deref",
+            ("IndexMut", "index") => "Index",
+            _ => tr,
+        });
+        // `impl<T> Borrow<T> for T`: some are there for everybody.
+        let always = ["into", "try_into", "borrow", "borrow_mut", "type_id"].contains(&name) && here(of[0]);
+        let by_name = Some(kind).filter(|_| always || promises.iter().any(|b| matches!(b, Ty::Con(tr, _) if (of.contains(&tr.as_str()) || tr == op && !op.is_empty()) && here(tr))));
+        // Much of that a `&T` or `&mut T` has as well, which comes before what takes a T.
+        let lifted = match first {
+            SelfKind::Shared => by_name.is_some() && OF_REFERENCES.contains(&name),
+            SelfKind::Mut => by_iter.is_some() || by_name.is_some() && name != "clone" && OF_REFERENCES.contains(&name),
+            _ => false,
+        };
+        let lifted = lifted || always && first != SelfKind::Value;
+        let by = reach(by_name.or(by_iter)?, first);
+        Some(if lifted { by.min(1) } else { by })
+    }
+
+    fn by_bound_now(&self, t: &Ty, name: &str, first: SelfKind) -> Option<(usize, Ty, Ty)> {
         let (tag, own) = match self.known_as(t) {
             Some(tag) => (tag, self.raw(t)),
             None if !self.given.is_empty() => {
@@ -1109,7 +1263,7 @@ impl Cx {
             None => return None,
         };
         let cur = if is_own(&own) { own } else { self.shallow(t) };
-        if let Some((id, b)) = self.promised(&tag, &cur, name) {
+        if let Some((id, b)) = self.promised_to(&tag, &cur, name, first) {
             return Some((id, cur, b));
         }
         // `impl<T: AsRef<U>> AsRef<U> for &T` is std's, and calls the one that T has.
@@ -1142,8 +1296,7 @@ impl Cx {
             keys.extend(more(is_int(&n), "Int"));
             keys.extend(more(is_float(&n), "Float"));
             keys.extend(more(is_range(t), "Range"));
-            keys.extend(more(n == "String" && ["as_bytes", "as_str", "into_bytes", "into_boxed_str"].contains(&name), "str"));
-            keys.extend(more(n == "VecDeque" && DEQUE_TOO.contains(&name) || n == "Array" && ["as_slice", "as_mut_slice", "into_iter"].contains(&name), "Vec"));
+            keys.extend(filed_under(&n, name).map(|key| key.to_string()));
             keys.extend(more(self.iterates(t), "Iter"));
         }
         if matches!(t, Ty::RefMut(x) if self.iterates(x)) || is_own(t) && !is_arc(t) && self.iterates(&peel_one(t)) {
@@ -1165,7 +1318,7 @@ impl Cx {
                 "?" => n == "dyn Any" && if is_own(t) { name == "downcast" } else { ["downcast_ref", "downcast_mut", "is"].contains(&name) },
                 "" => !list && !self.gives_way(*id, t) && self.has_shape(t, name),
                 "Any" if n == "dyn Any" && !is_own(t) => false, // that is its own: see `elsewhere`
-                tr => self.std_in_scope(tr) && self.std_has(t, tr),
+                tr => self.std_in_scope(tr) && self.std_has(t, tr) && (self.given.is_empty() || self.is_promised_inside(t, tr)),
             }
         };
         let plain = if is_arc(t) { peel_one(t) } else { t.clone() };
@@ -1179,6 +1332,28 @@ impl Cx {
             found = self.beside(t, name);
         }
         found
+    }
+
+    // An `Rc<T>` or `Vec<T>` has an Ord only if the T has one, and that has to be promised.
+    fn is_promised_inside(&self, t: &Ty, tr: &str) -> bool {
+        let of = match tr {
+            "ToString" => "Display",
+            "ToOwned" => "Clone",
+            "Clone" | "Display" | "PartialEq" | "PartialOrd" | "Ord" | "Hash" | "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator" => tr,
+            _ => return true,
+        };
+        if let (Some(tag), true) = (self.known_as(t), self.is_written_as_param(t)) {
+            return self.is_promised(&tag, &self.raw(t), of);
+        }
+        match self.raw(t) {
+            Ty::Ref(_) if of == "Clone" => true,
+            Ty::Ref(x) | Ty::RefMut(x) => self.is_promised_inside(&x, tr),
+            Ty::Con(n, _) if of == "Clone" && ["Rc", "Weak", "Iter"].contains(&n.as_str()) => true,
+            Ty::Con(n, _) if n.starts_with("dyn ") || n == "PhantomData" => true,
+            Ty::Con(n, _) if of.ends_with("Iterator") && n != "Box" => true, // (what a `Map<..>` holds need not be one)
+            Ty::Con(_, of) => of.iter().all(|x| self.is_promised_inside(x, tr)),
+            _ => true,
+        }
     }
 
     // What std has for this type that std.rsi does not file under it: with a method of that name in a trait of the program's, it
@@ -1215,7 +1390,9 @@ impl Cx {
         if let "deref" | "deref_mut" | "index" | "index_mut" = name {
             let tr = if name == "index" { "Index" } else { std_trait_with(name) };
             let kind = if name.ends_with("_mut") { SelfKind::Mut } else { SelfKind::Shared };
-            return Some(kind).filter(|_| self.std_in_scope(tr) && self.std_has(t, tr));
+            // (Of a T, or what is lent of one, only what was promised.)
+            let sealed = tr.starts_with("Index") && self.sealing.borrow().as_ref().is_some_and(|(_, tag)| !self.is_promised(tag, &within, tr)) && self.is_sealed(&key_of(&within));
+            return Some(kind).filter(|_| self.std_in_scope(tr) && self.std_has(t, tr) && !sealed);
         }
         let by_value = if is_borrow(t) {
             name == "into_iter" && !self.iterates(&within) && (is_slice(&within) || LISTS.contains(&n) || ["Option", "Result", "Receiver"].contains(&n))
@@ -1264,7 +1441,7 @@ impl Cx {
     // Is it std's for a number of which nobody knows yet what type it has, whichever of them has the trait of the program's?
     fn is_every_numbers(&self, kind: char, name: &str) -> bool {
         let usual = con(if kind == 'i' { "i32" } else { "f64" });
-        let Some(id) = self.theirs(&usual, name).into_iter().next() else { return false };
+        let Some(id) = self.theirs(&usual, name).into_iter().find(|i| self.sigs[*i].self_kind != SelfKind::Static) else { return false };
         let least = rank(self.sigs[id].self_kind);
         let later = |i: &usize| rank(self.sigs[*i].self_kind) > least || rank(self.sigs[*i].self_kind) == least && self.is_inherent(id);
         self.trait_methods.get(name).is_none_or(|l| l.iter().filter(|tr| self.own_trait(tr) && self.can_call(tr)).all(|tr| self.under(tr, name).iter().all(later)))
@@ -1310,8 +1487,11 @@ impl Cx {
         let own = self.raw(t);
         let t = if is_own(&own) { own } else { self.shallow(t) };
         let n = unshared(&key_of(&t)).to_string();
-        let kinds = if is_int(&n) { vec!["Int", "UInt"] } else if is_float(&n) { vec!["Float"] } else if is_slice(&t) { Vec::new() } else { vec![n.as_str()] };
-        kinds.iter().flat_map(|k| self.prelude(k, name)).filter(|i| self.is_inherent(*i) && !self.gives_way(*i, &t)).collect()
+        let mut kinds = if is_int(&n) { vec!["Int", "UInt"] } else if is_float(&n) { vec!["Float"] } else if is_slice(&t) { Vec::new() } else { vec![n.as_str()] };
+        kinds.extend(filed_under(&n, name).filter(|_| !is_slice(&t)));
+        // (`Vec::last` is not a slice's `last`: no path goes on to what the type leads to.)
+        let slices = ["Vec", "Array"].contains(&n.as_str()) && !is_slice(&t) && !OWN_TO_VEC.contains(&name);
+        kinds.iter().flat_map(|k| self.prelude(k, name)).filter(|i| self.is_inherent(*i) && !self.gives_way(*i, &t) && !(slices && self.sigs[*i].owner == "Vec")).collect()
     }
 
     pub fn iterates(&self, t: &Ty) -> bool {
@@ -1324,7 +1504,9 @@ impl Cx {
             "AsRef", "AsMut", "Into", "TryInto", "Clone", "PartialEq", "PartialOrd", "Ord", "Iterator", "IntoIterator", "Extend", "ToOwned", "ToString",
             "ExactSizeIterator", "DoubleEndedIterator",
         ];
-        EVERYWHERE.contains(&tr) || self.traits_here().contains(tr)
+        // The prelude has TryInto since 2021, that of the crate, whoever wrote the call.
+        let since = tr != "TryInto" || self.names.crates[self.names.list[self.scope_of.home].krate].edition >= 2021;
+        EVERYWHERE.contains(&tr) && since || self.traits_here().contains(tr)
     }
 
     // Does this type of std's have this trait? `fits` says yes to whatever nobody has asked about.
@@ -1348,12 +1530,14 @@ impl Cx {
             (_, "ToOwned") => self.implements(t, "Clone") || is_slice(t) || texts.contains(&n),
             (_, "IntoIterator") => LISTS.contains(&n) || ["Option", "Result", "Receiver"].contains(&n) || self.iterates(t) || self.item_of(t).is_some(),
             (_, "Extend") => n == "String" || LISTS.contains(&n) && n != "Array" && !is_slice(t),
+            (_, "Index" | "IndexMut") if is_own(t) => false,
             (_, "Index") if !self.is_user(&n) => ["Vec", "Array", "VecDeque", "HashMap", "BTreeMap", "String", "str", "OsString"].contains(&n),
             (_, "IndexMut") if !self.is_user(&n) => ["Vec", "Array", "VecDeque", "String", "str"].contains(&n),
             (_, "ExactSizeIterator") if is_range(t) => {
                 let most: &[&str] = if n == "Range" { &["u8", "i8", "u16", "i16", "u32", "i32", "usize", "isize"] } else { &["u8", "i8", "u16", "i16"] };
                 n != "RangeFrom" && self.item_of(t).is_some_and(|x| most.contains(&con_name(&x).as_str()))
             }
+            (_, "ExactSizeIterator" | "DoubleEndedIterator") if self.is_user(&con_name(&strip(t))) => self.has_impl(&strip(t), tr),
             (_, "ExactSizeIterator" | "DoubleEndedIterator") if n == "Iter" => {
                 let kind = payload(t).get(2).map(con_name).unwrap_or_default();
                 let (of, which) = kind.split_once("::").unwrap_or_default();
@@ -1368,6 +1552,9 @@ impl Cx {
                     _ => true,
                 }
             }
+            (Ty::RefMut(_), _) if OPERATORS.contains(&tr) => self.has_impl(t, tr), // (`&i32` can be added to, and `&mut i32` not)
+            (Ty::Ref(x), _) if OPERATORS.contains(&tr) && self.usual_number(x).map_or(is_float(&con_name(&self.shallow(x))), |n| is_con(&n, "f64")) => self.implements(&con("f64"), tr),
+            (Ty::Ref(x), _) if OPERATORS.contains(&tr) && (is_borrow(&self.shallow(x)) || is_own(&self.raw(x)) || self.is_user(&con_name(&self.shallow(x)))) => self.has_impl(t, tr),
             (_, _) if is_own(t) && OPERATORS.contains(&tr) => false,
             (_, "Into" | "TryInto" | "Borrow" | "BorrowMut" | "Any") => true,
             _ => self.implements(t, tr),
@@ -1377,9 +1564,40 @@ impl Cx {
     // The program's methods called `name` for exactly this type, inherent ones first; None if std has one, too.
     // If it is `contested`, std's are among them.
     pub(super) fn ours(&self, t: &Ty, name: &str) -> Option<Vec<usize>> {
+        let of = if self.given.is_empty() || self.unsealed.get() || !matches!(self.stem(t), Ty::Ref(_) | Ty::RefMut(_)) { None } else { self.sealed_in(t).map(|x| self.seal_of(x)) };
+        if of.is_none() {
+            return self.ours_now(t, name, false);
+        }
+        // In a `&T` there is a T, whatever that is: only what every reference has, or this one was promised.
+        let outer = self.sealing.replace(of);
+        let found = self.ours_now(t, name, true);
+        self.sealing.replace(outer);
+        found
+    }
+
+    fn ours_now(&self, t: &Ty, name: &str, sealed: bool) -> Option<Vec<usize>> {
         let own = self.root(t);
         let mut out = Vec::new();
         let contested = self.contested.get();
+        if !self.given.is_empty() && self.is_written_as_param(t) {
+            // Of a T there is what was promised, and what is there for everybody; not what the type at hand has.
+            if let Some((id, _, _)) = self.by_bound(t, name) {
+                return Some(vec![id]);
+            }
+            let any = !contested && self.under("Any", name).iter().chain(&self.under("Iter", name)).next().is_some();
+            if any || self.has_promised(t, name) {
+                return None;
+            }
+            let mut ids = self.lookup_all(&self.shallow(t), name);
+            ids.retain(|i| self.is_for_all(*i) && self.can_call(&self.sigs[*i].trait_name));
+            ids.truncate(1);
+            return Some(ids);
+        }
+        if sealed {
+            if let Some((id, _, _)) = self.by_bound(t, name) {
+                return Some(vec![id]);
+            }
+        }
         if is_own(&own) {
             out = self.own_ones(&own, name, true);
             if contested {
@@ -1394,6 +1612,9 @@ impl Cx {
             }
             let mut elsewhere = Vec::new();
             for id in self.lookup_all(&cur, name) {
+                if sealed && !self.may_be_promised(id, &key_of(&cur)) {
+                    continue;
+                }
                 let s = &self.sigs[id];
                 let by_std = !s.trait_name.is_empty() && !self.own_trait(&s.trait_name) && !is_lib(&s.trait_name);
                 // (A `NonZero<u8>` has no more than a u8.)
@@ -1416,7 +1637,9 @@ impl Cx {
                     out.push(id);
                 }
             }
-            if contested {
+            // (A `&T` has a `clone` whatever T is. But an `add` or `max` it has only if that was promised, and not because T is an i32 this time.)
+            let promised = |t: &Ty| self.std_promise(t, name, SelfKind::Value).is_some();
+            if contested && (!sealed || ["clone", "to_owned", "deref", "deref_mut"].contains(&name) || promised(t) || self.sealed_in(t).is_some_and(promised)) {
                 out.extend(self.theirs(&cur, name));
             }
         }
@@ -1428,6 +1651,46 @@ impl Cx {
         Some(out)
     }
 
+    // What takes the place that a search has got to without more ado: if it came there from a `&T`, that is `&self`.
+    fn lent_by(&self, chain: &[Ty]) -> SelfKind {
+        match chain.iter().rev().nth(1).map(|t| self.root(t)) {
+            Some(Ty::Ref(_)) => SelfKind::Shared,
+            Some(Ty::RefMut(_)) => SelfKind::Mut,
+            _ => SelfKind::Value,
+        }
+    }
+
+    // `impl<T: Shape> Shown for T`
+    fn is_for_all(&self, id: usize) -> bool {
+        let s = &self.sigs[id];
+        let all = |t: &Ty| matches!(t, Ty::Param(_));
+        !s.user || all(&s.self_ty) && !s.in_trait || s.in_trait && self.impls.get(&s.trait_name).is_some_and(|l| l.iter().any(|i| all(&i.self_ty)))
+    }
+
+    // `impl<U: Show> Name for &U`, in a `&T` that a search has got to: whatever that T is, if it has what U needs.
+    fn is_for_refs(&self, id: usize, key: &str) -> bool {
+        let sealing = self.sealing.borrow();
+        let Some((of, tag)) = sealing.as_ref() else { return false };
+        let Some(outside) = of.iter().find_map(|n| key.strip_suffix(n.as_str())).filter(|o| !o.is_empty()) else { return false };
+        let s = &self.sigs[id];
+        let promises = self.promises(tag);
+        let fits = |t: &Ty, bounds: &Vec<Generic>| {
+            let (mut t, mut left) = (t, outside);
+            loop {
+                (t, left) = match (t, left.strip_prefix("&mut "), left.strip_prefix('&')) {
+                    (Ty::RefMut(x), Some(rest), _) | (Ty::Ref(x), None, Some(rest)) => (&**x, rest),
+                    _ => break,
+                };
+            }
+            let has = |b: &Ty| {
+                let n = con_name(b);
+                n.ends_with("Sized") || promises.iter().any(|p| con_name(p) == n) || !left.is_empty() && !self.own_trait(&n)
+            };
+            left.len() < outside.len() && matches!(t, Ty::Param(_)) && crate::select::bounds_in(bounds).iter().all(|(of, b)| of != t || has(b))
+        };
+        if s.in_trait { self.impls.get(&s.trait_name).is_some_and(|l| l.iter().any(|i| fits(&i.self_ty, &i.bounds))) } else { fits(&s.self_ty, &s.bounds) }
+    }
+
     fn is_inherent(&self, id: usize) -> bool {
         let s = &self.sigs[id];
         s.trait_name.is_empty() && (s.user || ["", "?"].contains(&trait_behind(s)))
@@ -1437,6 +1700,7 @@ impl Cx {
     // found here, or else `std_first` says that it is std's. If that is not clear, the search goes on without this.
     fn search_contested(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr) && self.can_call(tr)));
+        let mine = mine || !self.in_lib && self.after_std.contains(name);
         if !mine || !self.known_to_std(name) {
             return None;
         }
@@ -1487,6 +1751,7 @@ impl Cx {
                     break;
                 }
                 Step::Found(id, recv, inside, bound) => {
+                    self.settle_number(&cur, &recv);
                     if inside {
                         chain.push(self.deref_step(&self.tagged(&place)).filter(|_| bound.is_some()).unwrap_or(recv.clone()));
                     }
@@ -1523,10 +1788,13 @@ impl Cx {
         if elsewhere || self.is_written_as_param(t) {
             return Step::Unsure;
         }
+        let holds = !self.given.is_empty() && !self.unsealed.get() && self.sealed_in(t).is_none() && has_tag(&self.filled(t));
+        let holding = self.holding.replace(holds);
         let outer = self.sealed.replace(true);
         // Methods are filed by what a type is called, down to what it is a reference to.
         let found = if has_var(t) { self.by_rule_now(&self.filled(t), name) } else { self.by_rule_now(t, name) };
         self.sealed.set(outer);
+        self.holding.set(holding);
         found
     }
 
@@ -1543,10 +1811,54 @@ impl Cx {
         }
     }
 
+    fn is_same_trait(&self, one: usize, other: usize) -> bool {
+        let (s, o) = (&self.sigs[one], &self.sigs[other]);
+        s.self_kind == o.self_kind && if s.user { o.user && s.trait_name == o.trait_name } else { !o.user }
+    }
+
+    // `2.5.sort()`, where two traits have a `sort` for floats: what comes first for any of them.
+    fn by_every_number(&self, number: &Ty, usual: &Ty, name: &str) -> Step {
+        let mut best: Option<(usize, usize, Ty, Ty)> = None;
+        for n in [con_name(usual).as_str()].iter().chain(other_numbers(usual)) {
+            match self.by_rule_now(&con(n), name) {
+                Step::Nothing => {}
+                Step::Found(id, recv, false, None) => {
+                    let first = rank(self.sigs[id].self_kind) + is_borrow(&recv) as usize * 3;
+                    if best.as_ref().is_none_or(|b| first < b.0) {
+                        best = Some((first, id, recv, con(n)));
+                    }
+                }
+                _ => return Step::Unsure,
+            }
+        }
+        let Some((_, id, recv, n)) = best else { return Step::Nothing };
+        // If only one kind of number has it, that is what this one is. `settle_number` says so to the others.
+        let tr = &self.sigs[id].trait_name;
+        let single = self.sigs[id].user && self.own_trait(tr) && [con_name(usual).as_str()].iter().chain(other_numbers(usual)).filter(|n| self.implements(&con(n), tr)).count() == 1;
+        let number = if single { n } else { number.clone() };
+        let recv = match recv {
+            Ty::Ref(_) => ref_to(number),
+            Ty::RefMut(_) => mut_to(number),
+            _ => number,
+        };
+        Step::Found(id, recv, false, None)
+    }
+
+    fn settle_number(&mut self, number: &Ty, recv: &Ty) {
+        if let (Ty::Var(v), Ty::Con(n, _)) = (number, unborrowed(recv)) {
+            if self.kinds[*v] != 'a' && (is_int(n) || is_float(n)) {
+                self.unify(number, &con(n));
+            }
+        }
+    }
+
     fn by_rule_now(&self, t: &Ty, name: &str) -> Step {
         let cur = if is_own(&self.raw(t)) { self.raw(t) } else { self.shallow(t) };
         if !self.contested.get() && is_range(&self.unreferenced(t)) && !self.prelude("Range", name).is_empty() {
             return Step::Unsure; // std.rsi has it once for all kinds of range
+        }
+        if let (Ty::Var(_), Some(usual)) = (&cur, self.usual_number(&cur)) {
+            return self.by_every_number(&cur, &usual, name);
         }
         let Some(here) = self.ours(&cur, name) else { return Step::Unsure };
         let of = |list: &Vec<usize>, kind: SelfKind| list.iter().copied().find(|i| self.sigs[*i].self_kind == kind && !self.sigs[*i].boxed);
@@ -1568,9 +1880,10 @@ impl Cx {
             let kind = if let Ty::Ref(_) = &cur { SelfKind::Shared } else { SelfKind::Mut };
             if self.is_written_as_param(x) {
                 self.sealed.set(false);
-                let promised = self.by_bound(x, name);
+                let promised = self.by_bound_to(x, name, kind);
                 self.sealed.set(true);
-                if let Some((id, recv, bound)) = promised.filter(|(id, _, _)| self.sigs[*id].self_kind == kind && whole.is_none()) {
+                // (Before what there is for all references, as `into`: to rustc it is T's own.)
+                if let Some((id, recv, bound)) = promised.filter(|(id, _, _)| self.sigs[*id].self_kind == kind) {
                     let plain = matches!(recv, Ty::Ref(_) | Ty::RefMut(_)) == matches!(self.shallow(x), Ty::Ref(_) | Ty::RefMut(_));
                     return if plain && self.sigs[id].user { Step::Found(id, recv, true, Some(bound)) } else { Step::Unsure };
                 }
@@ -1579,9 +1892,9 @@ impl Cx {
             let number = self.usual_number(x);
             let Some(inner) = self.ours(number.as_ref().unwrap_or(x), name) else { return Step::Unsure };
             if let Some(usual) = &number {
-                let all: &[&str] = if is_con(usual, "f64") { &["f32"] } else { &["i64", "u8", "usize", "u32", "u64", "isize", "i8", "u16", "i16", "i128", "u128"] };
-                let has = |n: &str| self.ours(&con(n), name).is_none_or(|l| of(&l, kind).is_some());
-                if of(&inner, kind).is_some() || all.iter().any(|n| has(n)) {
+                let one = of(&inner, kind);
+                let same = |i: usize| one.is_some_and(|one| self.is_same_trait(one, i));
+                if other_numbers(usual).iter().any(|n| self.ours(&con(n), name).is_none_or(|l| of(&l, kind).is_some_and(|i| !same(i)))) {
                     return Step::Unsure;
                 }
             }
@@ -1644,8 +1957,7 @@ impl Cx {
         let by_value = !is_borrow(&self.shallow(t)) && !own.iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
         by_value && match name {
             "into" => true,
-            // The prelude has TryInto since 2021, that of the crate, whoever wrote the call.
-            "try_into" => self.names.crates[self.names.list[self.scope_of.home].krate].edition >= 2021 || self.traits_here().contains("TryInto"),
+            "try_into" => self.std_in_scope("TryInto"),
             "into_iter" => self.implements(&of, "IntoIterator") || self.implements(&of, "Iterator"),
             "into_future" => self.implements(&of, "Future"),
             "clamp" => self.implements(&of, "Ord"),
@@ -1762,7 +2074,7 @@ impl Cx {
     }
 
     // `x.name()` for an x of a type parameter that has no such method, but leads to something that was promised to have one: the way there.
-    fn way_by_promises(&mut self, place: &Ty, name: &str) -> Option<Vec<Ty>> {
+    pub(super) fn way_by_promises(&mut self, place: &Ty, name: &str) -> Option<Vec<Ty>> {
         let mut at = place.clone();
         let mut way = Vec::new();
         while way.len() < 100 { // (`T: Deref<Target = T>` leads nowhere)
@@ -1777,7 +2089,7 @@ impl Cx {
                     // A method that only the type itself has, whichever it is, is not what a T has.
                     let own = self.shallow(&at);
                     let of_std = match name { "clone" => "Clone", "to_string" => "Display", _ => "" };
-                    let has = |cx: &Cx, t: &Ty| !cx.lookup(t, name).is_empty() || !of_std.is_empty() && !cx.lacks(t, of_std);
+                    let has = |cx: &Cx, t: &Ty| !cx.lookup(t, name).is_empty() || !cx.under("Iter", name).is_empty() && cx.has_impl(t, "Iterator") || !of_std.is_empty() && !cx.lacks(t, of_std);
                     if self.tag_of(&next).is_none() && self.is_user(&con_name(&own)) && has(self, &own) && has(self, &self.own(&next)) {
                         way.push(at);
                         way.push(next);
@@ -1801,13 +2113,26 @@ impl Cx {
         None
     }
 
-    fn has_promised(&self, t: &Ty, name: &str) -> bool {
-        if self.by_bound(t, name).is_some() || self.promised_by_std(t, name).is_some() {
+    pub(super) fn has_promised(&self, t: &Ty, name: &str) -> bool {
+        if self.by_bound(t, name).is_some() || self.promised_by_std(t, name).is_some() || self.std_promise(t, name, SelfKind::Value).is_some() {
             return true;
         }
         let Some(tag) = self.tag_of(t) else { return false };
         let tr = if name == "clone" { "Clone" } else { std_trait_with(name) };
-        self.promises(&strip_tag(&tag)).iter().any(|b| is_con(b, tr) || con_name(b).ends_with("Iterator") && (name != "len" || is_con(b, "ExactSizeIterator")) && !self.under("Iter", name).is_empty())
+        self.promises(&strip_tag(&tag)).iter().any(|b| is_con(b, tr) || name == "clone" && is_con(b, "Copy") || iterator_has(&con_name(b), name) && !self.under("Iter", name).is_empty())
+    }
+
+    // The next step from this place, which is known to be a `cur`. A T leads to what was promised, and a `&T` to a T.
+    fn step_on(&mut self, place: &Ty, cur: &Ty, sealed: bool) -> Option<Ty> {
+        if sealed {
+            return self.promised_target(place);
+        }
+        if !self.given.is_empty() && self.sealed_in(place).is_some() {
+            if let Ty::Ref(x) | Ty::RefMut(x) = self.stem(place) {
+                return Some(self.tagged(x));
+            }
+        }
+        self.next_step(cur)
     }
 
     // What a search looks at after `t`: what it leads to; and a slice comes after an array, though none leads to it.
@@ -1862,7 +2187,8 @@ impl Cx {
 
     // `T: AsRef<OsStr>` where T is a str, and the program has an `AsRef` of its own for that: the one
     // that was promised is std's.
-    pub(super) fn promised_as_ref(&mut self, ty: &Ty) -> Option<Res> {
+    pub(super) fn promised_as_ref(&mut self, ty: &Ty, name: &str) -> Option<Res> {
+        let tr = if name == "as_ref" { "AsRef" } else { "AsMut" };
         let mut chain = vec![self.tagged(ty)];
         while let Ty::Ref(x) | Ty::RefMut(x) = self.shallow(&chain[chain.len() - 1]) {
             let next = self.tagged(&x);
@@ -1870,22 +2196,23 @@ impl Cx {
         }
         let want = chain.iter().filter_map(|t| self.tag_of(t)).find_map(|tag| {
             self.promises(&strip_tag(&tag)).into_iter().find_map(|b| match b {
-                Ty::Con(n, a) if n == "AsRef" && a.len() == 1 => Some(a),
+                Ty::Con(n, a) if n == tr && a.len() == 1 => Some(a),
                 _ => None,
             })
         })?;
         let last = chain[chain.len() - 1].clone();
         let t = self.shallow(&last);
-        let ours = self.impls.get("AsRef")?.iter().any(|i| {
+        let contested = self.trait_methods.contains_key(name);
+        let none = Vec::new();
+        let ours = self.impls.get(tr).or(Some(&none).filter(|_| contested))?.iter().any(|i| {
             let mut map = HashMap::new();
-            self.matches(&i.self_ty, &t, &mut map) && self.args_fit("AsRef", &i.args, &want, &t, &mut map)
+            self.matches(&i.self_ty, &t, &mut map) && self.args_fit(tr, &i.args, &want, &t, &mut map)
         });
-        if ours {
-            return None;
-        }
         let chain: Vec<Ty> = chain.iter().map(|t| self.shallow(t)).collect();
-        let id = self.under("Any", "as_ref")[0];
-        Some(self.found(id, t, chain, false))
+        let id = if ours { self.select(&t, tr, &want, name)? } else { self.under("Any", name)[0] };
+        let mut res = self.found(id, t, chain, false);
+        res.bound = if ours { Some(Ty::Con(tr.to_string(), want)) } else { None };
+        Some(res)
     }
 
     // `K: Borrow<Q>` where K and Q are one type: everything lends itself, whatever else it has a `Borrow` for.
@@ -1927,7 +2254,7 @@ impl Cx {
         match &t {
             Ty::Con(n, a) if ["Box", "Rc", "Arc", "Cow"][..all].contains(&n.as_str()) && !self.is_user(n) => {
                 let user = !pinned && self.impls.get(tr).is_some_and(|l| l.iter().any(|i| self.matches(&i.self_ty, &t, &mut HashMap::new())));
-                if user { None } else { Some((chain, self.own(&a[0]))) }
+                if user { None } else { Some((chain, if matches!(self.stem(&a[0]), Ty::Tag(_, _)) { self.tagged(&a[0]) } else { self.own(&a[0]) })) }
             }
             _ => None,
         }
@@ -2035,6 +2362,85 @@ impl Cx {
     }
 
     pub(super) fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
+        let outer = (self.sealing.take(), self.holding.replace(false));
+        let mut found = self.search_for(ty, name, line);
+        if found.is_none() && !self.given.is_empty() && !self.unsealed.replace(true) {
+            // What was promised may say more than is known here.
+            found = self.search_for(ty, name, line);
+            self.unsealed.set(false);
+            // But not that a T has a method of the program's: which one is meant is not known then.
+            found = found.filter(|r| {
+                let s = &self.sigs[r.callee.sig];
+                self.in_lib || !s.user || !s.trait_name.is_empty() && !self.own_trait(&s.trait_name)
+            });
+        }
+        self.sealing.replace(outer.0);
+        self.holding.set(outer.1);
+        found
+    }
+
+    // Is this place a T, of which there is only what was promised? Then what the type at hand has besides is not to be found (see `under`).
+    fn seal(&self, place: &Ty) -> bool {
+        let sealed = if self.unsealed.get() { None } else { self.sealed_in(place) };
+        self.sealing.replace(sealed.map(|t| self.seal_of(t)));
+        self.holding.set(sealed.is_none() && !self.unsealed.get() && !self.given.is_empty() && has_tag(&self.filled(place)));
+        sealed.is_some() && !matches!(self.stem(place), Ty::Ref(_) | Ty::RefMut(_))
+    }
+
+    fn seal_of(&self, t: &Ty) -> ([String; 2], String) {
+        ([key_of(&self.raw(t)), key_of(&self.shallow(t))], self.tag_of(t).unwrap_or_default())
+    }
+
+    // `r.read(buf)` with an `R: Read` that is a `&mut File`: the File is what can read (see `forwards`).
+    fn by_forwarding(&self, place: &Ty, name: &str) -> Option<(usize, Vec<Ty>, Ty)> {
+        let bounds = self.promises(&self.tag_of(place)?);
+        let bound = bounds.into_iter().find(|b| !self.under(&con_name(b), name).is_empty() && self.forwards(place, &con_name(b)))?;
+        let mut inside = Vec::new();
+        let mut t = self.own(place);
+        while let (Ty::RefMut(x), true) = (&t, self.forwards(&t, &con_name(&bound))) {
+            inside.push(self.tagged(x));
+            t = self.own(x);
+        }
+        let last = self.shallow(&inside[inside.len() - 1]);
+        let id = self.select(&last, &con_name(&bound), &payload(&bound), name)?;
+        Some((id, inside, bound))
+    }
+
+    // Is this method there for a `t`? In a `Box<T>` or `Vec<T>` there is a T, whatever that is: an impl for a `Box<Card>` is not for that.
+    fn matches_here(&self, s: &Sig, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
+        if !s.user || !self.holding.get() {
+            return self.matches(&s.self_ty, t, map);
+        }
+        let outer = self.sealed.replace(true);
+        let fits = self.matches(&s.self_ty, t, map);
+        self.sealed.set(outer);
+        fits
+    }
+
+    fn implements_here(&self, t: &Ty, tr: &str) -> bool {
+        if !self.holding.get() || is_dyn(&strip(&self.shallow(t))) {
+            return true;
+        }
+        let outer = self.sealed.replace(true);
+        let has = self.impls.get(tr).is_some_and(|l| l.iter().any(|i| self.matches(&i.self_ty, t, &mut HashMap::new())));
+        self.sealed.set(outer);
+        has
+    }
+
+    // The T in `T` or `&T`.
+    pub(super) fn sealed_in<'a>(&'a self, place: &'a Ty) -> Option<&'a Ty> {
+        let mut t = self.stem(place);
+        while let Ty::Ref(x) | Ty::RefMut(x) = t {
+            t = self.stem(x);
+        }
+        Some(t).filter(|t| match t {
+            Ty::Tag(n, _) if n.contains("::") => !n.contains('~') || n.starts_with("impl~"),
+            Ty::Tag(_, _) => self.is_only_bounds(t),
+            _ => false,
+        })
+    }
+
+    fn search_for(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         if let Some(mut way) = if self.given.is_empty() || !self.known(&strip_ref(&self.shallow(ty))) { None } else { self.way_by_promises(ty, name) } {
             let last = way.pop()?;
             let mut res = self.search_method(&last, name, line)?;
@@ -2107,15 +2513,47 @@ impl Cx {
         // (An `impl Clone for Box<dyn Tr>` is a method like any other.)
         let place = self.raw(ty);
         let whole = self.raw(unborrowed(&place));
-        let cloned_by_own = name == "clone" && is_mark(&whole, "Box") && self.impls.contains_key("Clone") && !self.lookup_own(&whole, name).is_empty();
-        if (name == "clone" || name == "to_owned") && !cloned_by_own {
+        let cloned_by_own = name == "clone" && is_mark(&whole, "Box") && self.impls.contains_key("Clone") && self.lookup_own(&whole, name).iter().any(|i| self.sigs[*i].trait_name == "Clone");
+        let known = if self.given.is_empty() { None } else { self.known_as(&strip_ref(&self.tagged(ty))) };
+        // (A `Box<T>` has no Clone if the T has none. Then a trait's `clone` of the T is the next to be found.)
+        let of_boxed = known.is_none() && !self.given.is_empty() && name == "clone" && is_mark(&whole, "Box") && {
+            let mut inside = peel_one(&whole);
+            while is_mark(&self.raw(&inside), "Box") && self.tag_of(&inside).is_none() {
+                inside = peel_one(&self.raw(&inside));
+            }
+            self.is_written_as_param(&inside) && self.std_promise(&inside, name, SelfKind::Value).is_none() && self.by_bound(&inside, name).is_some()
+        };
+        // Nor has a `Ref<T>` one.
+        let of_guarded = !of_boxed && known.is_none() && !self.given.is_empty() && !matches!(place, Ty::Ref(_)) && is_guard(&con_name(&whole)) && {
+            let inside = self.deref_step(&self.tagged(unborrowed(&place)));
+            inside.is_some_and(|x| self.is_written_as_param(&x) && self.by_bound(&x, name).is_some())
+        };
+        let of_boxed = of_boxed || of_guarded;
+        // (A `&T` can be cloned itself. A `&mut T` cannot, and what T has comes next.)
+        let promised = known.is_some() && {
+            let mut at = self.tagged(ty);
+            while let (Ty::RefMut(x), false) = (self.shallow(&at), self.is_written_as_param(&at)) {
+                at = self.tagged(&x);
+            }
+            self.by_bound(ty, name).is_some() || self.by_bound(&at, name).is_some()
+        };
+        if (name == "clone" || name == "to_owned") && !cloned_by_own && !of_boxed && !promised {
             // `x.clone()` copies one level of reference, no more; the reference itself if what it leads to has
             // no Clone, or if all that is known about x is that it is a T.
             let mut chain = vec![start.clone()];
             let itself = |x: &Ty| {
+                if !self.given.is_empty() && self.is_written_as_param(x) && self.std_promise(x, "clone", SelfKind::Value).is_none() {
+                    return true;
+                }
                 let whole = self.raw(x);
                 let boxed = is_mark(&whole, "Box") || is_mark(&whole, "Pin") && is_mark(&peel_one(&whole), "Box");
                 let x = self.shallow(x);
+                if let (Ty::Ref(_), false) = (&x, boxed) {
+                    return self.known_as(ty).is_some_and(|t| !t.starts_with('&') && !t.starts_with('='));
+                }
+                if let (Ty::RefMut(_), false) = (&x, boxed) {
+                    return true;
+                }
                 let n = con_name(&x);
                 // (A `Box<[T]>` has a Clone, a `[T]` has none.)
                 is_mark(&whole, "AssertUnwindSafe") || !boxed && (["str", "std::OsStr", "std::Path"].contains(&n.as_str()) || is_slice(&x)) || (n.starts_with("dyn ") || self.is_user(&n) && !self.implements(&x, "Clone")) && !self.clones_as_box(&whole)
@@ -2149,11 +2587,29 @@ impl Cx {
             }
             // The `to_owned` of a `Box<str>` gives a `Box<str>`.
             let of = chain.len() - 1;
-            let whole = if name == "to_owned" { self.raw(if of == 0 { ty } else { unborrowed(&place) }) } else { unit() };
-            if of < 2 && is_mark(&whole, "Box") {
-                return Some(self.found(self.under("Any", name)[0], whole, chain, false));
+            let kept = if name == "to_owned" { self.raw(if of == 0 { ty } else { unborrowed(&place) }) } else { unit() };
+            if of < 2 && is_mark(&kept, "Box") {
+                return Some(self.found(self.under("Any", name)[0], kept, chain, false));
             }
-            let ids = self.lookup(&t, name);
+            let mut ids = self.lookup(&t, name);
+            if known.is_some() {
+                ids.retain(|i| ["", "Clone", "ToOwned"].contains(&self.sigs[*i].trait_name.as_str()) && !(self.sigs[*i].user && self.sigs[*i].trait_name.is_empty()));
+            }
+            if name == "clone" && is_mark(&whole, "Box") && ids.iter().any(|i| self.sigs[*i].user && self.sigs[*i].trait_name != "Clone") && self.implements(&t, "Clone") {
+                // The Box's own Clone comes before a `clone` that is not Clone's of what is in it.
+                ids.retain(|i| {
+                    let s = &self.sigs[*i];
+                    !s.user || !s.trait_name.is_empty() && !(self.own_trait(&s.trait_name) && s.self_kind != SelfKind::Value)
+                });
+            }
+            if known.is_none() && !self.given.is_empty() && has_tag(&self.filled(&whole)) {
+                let outer = self.holding.replace(true);
+                ids.retain(|i| {
+                    let s = &self.sigs[*i];
+                    !self.own_trait(&s.trait_name) || if s.in_trait { self.implements_here(&whole, &s.trait_name) } else { self.matches_here(s, &whole, &mut HashMap::new()) }
+                });
+                self.holding.set(outer);
+            }
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
             return Some(self.found(sig, t, chain, false));
         }
@@ -2162,12 +2618,21 @@ impl Cx {
                 return Some(res);
             }
         }
-        if name == "as_ref" {
-            if let Some(res) = self.promised_as_ref(ty) {
+        // `T: AsRef<str> + Shown`, where Shown has an `as_ref(self)`: that is the one of a T, and not of a `&T`.
+        let of_param = !self.given.is_empty() && (name == "as_ref" || name == "as_mut") && self.trait_methods.contains_key(name) && {
+            let (mut at, mut first) = (self.tagged(ty), SelfKind::Value);
+            while let Ty::Ref(x) | Ty::RefMut(x) = &at {
+                first = if let Ty::Ref(_) = &at { SelfKind::Shared } else { SelfKind::Mut };
+                at = self.tagged(x);
+            }
+            self.is_written_as_param(&at) && self.by_bound_to(&at, name, first).is_some_and(|(id, _, _)| self.own_trait(&self.sigs[id].trait_name))
+        };
+        if !of_param && (name == "as_ref" || name == "as_mut" && !self.given.is_empty()) {
+            if let Some(res) = self.promised_as_ref(ty, name) {
                 return Some(res);
             }
         }
-        if name == "as_ref" || name == "as_mut" {
+        if !of_param && (name == "as_ref" || name == "as_mut") {
             if let Some((mut chain, inner)) = self.pointed_at(ty, name) {
                 let inner = self.shallow(&inner);
                 if name == "as_ref" {
@@ -2244,7 +2709,7 @@ impl Cx {
                     self.unify(&cur, &con(NEVER));
                 }
                 let place = chain[chain.len() - 1].clone();
-                if let (false, Some((id, recv, bound))) = (self.known(&cur), self.by_bound(&place, name)) {
+                if let (false, Some((id, recv, bound))) = (self.known(&cur), self.by_bound_to(&place, name, self.lent_by(&chain))) {
                     let mut res = self.found(id, recv, chain, false);
                     res.bound = Some(bound);
                     return Some(res);
@@ -2284,7 +2749,8 @@ impl Cx {
                 if let Ty::Ref(x) | Ty::RefMut(x) = &cur {
                     let inner = self.shallow(x);
                     let builtin = ["Vec", "Array", "VecDeque", "LinkedList", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "Option"];
-                    if name == "into_iter" && builtin.contains(&con_name(&inner).as_str()) && self.deref_step(&inner).is_none() {
+                    let promised = !self.given.is_empty() && matches!(self.tagged(&chain[chain.len() - 1]), Ty::Ref(x) | Ty::RefMut(x) if self.by_bound_to(&x, name, SelfKind::Shared).is_some());
+                    if !promised && name == "into_iter" && builtin.contains(&con_name(&inner).as_str()) && self.deref_step(&inner).is_none() {
                         let is_mut = self.is_mut(&cur);
                         let ids = self.lookup(&inner, if is_mut { "iter_mut" } else { "iter" });
                         chain.push(inner.clone());
@@ -2293,6 +2759,15 @@ impl Cx {
                 }
             }
             let place = chain[chain.len() - 1].clone();
+            let sealed = !self.given.is_empty() && self.seal(&place);
+            if sealed && is_borrow(&cur) {
+                if let Some((id, inside, bound)) = self.by_forwarding(&place, name) {
+                    chain.extend(inside);
+                    let mut res = self.found(id, self.shallow(&chain[chain.len() - 1]), chain, false);
+                    res.bound = Some(bound);
+                    return Some(res);
+                }
+            }
             if self.steps_past_pin(&mut chain, name, &mut in_pin) {
                 continue;
             }
@@ -2303,13 +2778,14 @@ impl Cx {
             }
             let step = if doubt { Step::Unsure } else { self.by_rule(&place, name) };
             if let Step::Nothing = step {
-                if let Some(next) = self.next_step(&cur) {
+                if let Some(next) = self.step_on(&place, &cur, sealed) {
                     skipped = true;
                     chain.push(next);
                     continue;
                 }
             }
             if let Step::Found(id, recv, inside, bound) = step {
+                self.settle_number(&cur, &recv);
                 if inside {
                     // (With its tag, if it is a type parameter's.)
                     chain.push(self.deref_step(&self.tagged(&place)).filter(|_| bound.is_some()).unwrap_or(recv.clone()));
@@ -2319,6 +2795,7 @@ impl Cx {
                 return Some(res);
             }
             if let Some(kind) = match &cur {
+                _ if sealed => None, // (a T, whatever it is)
                 Ty::Ref(_) => Some(SelfKind::Shared),
                 Ty::RefMut(_) => Some(SelfKind::Mut),
                 _ => None,
@@ -2345,7 +2822,7 @@ impl Cx {
                     }
                 }
             }
-            if let Some((id, recv, bound)) = self.by_bound(&place, name) {
+            if let Some((id, recv, bound)) = if self.given.is_empty() { None } else { self.by_bound_to(&place, name, self.lent_by(&chain)) } {
                 let mut res = self.found(id, recv, chain, false);
                 res.bound = Some(bound);
                 return Some(res);
@@ -2357,7 +2834,10 @@ impl Cx {
                 around = "Box"; // `self: Pin<Box<Self>>`
             }
             while is_own(&own) {
-                let ids = self.with_self(self.lookup_own(&own, name), around);
+                let mut ids = self.with_self(self.lookup_own(&own, name), around);
+                if sealed {
+                    ids.retain(|i| self.may_be_promised(*i, ""));
+                }
                 if !ids.is_empty() {
                     return Some(self.found(ids[0], own, chain, false));
                 }
@@ -2383,7 +2863,7 @@ impl Cx {
                 // `(&x).f()` where both X and &X have an `f(&self)`: X's needs no further borrow.
                 // And X's own `f(&self)` comes before a trait's `f(self)` for &X.
                 let by_value = self.sigs[*id].self_kind == SelfKind::Value;
-                if self.sigs[*id].user && (!by_value || !self.sigs[*id].trait_name.is_empty()) && !nearer_than {
+                if self.sigs[*id].user && (!by_value || !self.sigs[*id].trait_name.is_empty()) && !nearer_than && !sealed {
                     let nearer = match self.by_bound(x, name) {
                         Some((id, _, _)) => Some(id),
                         None => self.with_self(self.lookup(x, name), "").first().copied(),
@@ -2441,7 +2921,9 @@ impl Cx {
                         }
                     }
                     let iterable = (is_range(&cur) && self.item_of(&cur).is_some()) || self.has_impl(&cur, "Iterator") || con_name(&cur).starts_with("dyn ") && self.item_of(&cur).is_some() || is_con(&cur, "Receiver") && name == "into_iter";
-                    if iterable && !self.prelude("Iter", name).is_empty() {
+                    // `r.max(&w)` and `r.eq(&w)`, where `r` is a `&W`: an iterator would have to be W itself, or a `&mut W`.
+                    let compares = !of_order(name).is_empty() && self.lent_by(&chain) == SelfKind::Shared && self.is_user(&con_name(&cur)) && !self.lacks(&cur, of_order(name));
+                    if iterable && !compares && !(self.is_user(&con_name(&cur)) && not_every_iterators(name)) && !self.prelude("Iter", name).is_empty() {
                         self.wrapped_items(&cur); // `Either::Right(iter::empty())` has the items of the left
                         if name == "into_iter" && self.iterates_itself(&cur) {
                             // (`(&mut it).into_iter()` is the `&mut`.)
@@ -2456,7 +2938,7 @@ impl Cx {
                     }
                 }
             }
-            match self.next_step(&cur) {
+            match self.step_on(&place, &cur, sealed) {
                 Some(next) => chain.push(next),
                 None if skipped => {
                     (skipped, doubt) = (false, true);
@@ -2466,7 +2948,9 @@ impl Cx {
             }
         }
         let raw = self.under("PtrTo", name);
-        if self.is_mut(&start) && !raw.is_empty() {
+        // (`r.add(1)`, where `r` is a `&mut i32` and Add in scope, adds to the number.)
+        let adds = !op_trait(name).is_empty() && !is_mark(&self.raw(ty), "*ptr") && self.traits_here().contains(op_trait(name));
+        if self.is_mut(&start) && !raw.is_empty() && !adds {
             return Some(self.found(raw[0], start.clone(), vec![start], false));
         }
         let any = self.under("Any", name);
@@ -2483,14 +2967,19 @@ impl Cx {
             // What the type itself cannot do, what it points to might.
             let needs = match name {
                 "to_string" => "Display",
-                "cmp" | "max" | "min" | "clamp" => "Ord",
-                "partial_cmp" | "lt" | "le" | "gt" | "ge" => "PartialOrd",
-                "eq" | "ne" => "PartialEq",
                 "hash" => "Hash",
-                _ => "",
+                _ => of_order(name),
             };
             let mut t = t;
-            while !needs.is_empty() && self.lacks(&t, needs) {
+            // (There is an `add` for `&i32`, and none for `&mut i32` or an `Rc<i32>`.)
+            let holds = |t: &Ty| matches!(t, Ty::Con(n, _) if is_guard(n) || ["Rc", "Lazy", "ManuallyDrop"].contains(&n.as_str()));
+            let op = op_trait(name);
+            let passes = |cx: &Cx, t: &Ty| !op.is_empty() && !cx.has_impl(t, op) && match t {
+                Ty::RefMut(_) => true,
+                Ty::Ref(x) => is_borrow(&cx.shallow(x)) || is_own(&cx.raw(x)) || holds(&cx.shallow(x)) || cx.lacks(&cx.shallow(x), op),
+                t => holds(t) || cx.lacks(t, op),
+            };
+            while !needs.is_empty() && self.lacks(&t, needs) || needs.is_empty() && passes(self, &t) {
                 let Some(next) = self.deref_step(&t) else { break };
                 t = self.shallow(&next);
                 chain.push(t.clone());
@@ -2506,6 +2995,9 @@ impl Cx {
         let single = is_guard(&n) || ["Lazy", "Mutex", "RwLock", "Condvar", "Barrier", "Once", "UnsafeCell", "JoinHandle", "Receiver"].contains(&n.as_str());
         if trait_name == "Clone" && !self.is_user(&n) && !is_own(&self.raw(t)) && (single || n.starts_with("Atomic")) {
             return true;
+        }
+        if is_guard(&n) && ["Ord", "PartialOrd", "PartialEq", "Hash"].contains(&trait_name) {
+            return true; // `cell.borrow().max(3)` is about what is in there
         }
         self.is_user(&con_name(t)) && !is_own(&self.raw(t)) && !self.implements(t, trait_name)
     }

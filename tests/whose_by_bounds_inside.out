@@ -1,0 +1,89 @@
+a
+V.go whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+1
+1
+V.go whose_by_bounds_inside::A
+V.go &str
+V.go &str
+1
+1
+V.go &str
+V.go i32
+V.go i32
+1
+1
+V.go i32
+b
+V.go whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+V.name whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+V.nth whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::C<i32>
+V.go whose_by_bounds_inside::C<i32>
+V.name whose_by_bounds_inside::C<i32>
+V.go whose_by_bounds_inside::C<i32>
+V.nth whose_by_bounds_inside::C<i32>
+V.go i32
+V.go i32
+V.name i32
+V.go i32
+V.nth i32
+c
+V.go whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+V.go i32
+V.go i32
+d
+V.go i32
+V.name i32
+V.first i32
+V.nth i32
+V.go i32
+V.go whose_by_bounds_inside::A
+V.name whose_by_bounds_inside::A
+V.first whose_by_bounds_inside::A
+V.nth whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+V.go &str
+V.name &str
+V.first &str
+V.nth &str
+V.go &str
+V.go alloc::boxed::Box<whose_by_bounds_inside::A>
+V.name alloc::boxed::Box<whose_by_bounds_inside::A>
+V.first alloc::boxed::Box<whose_by_bounds_inside::A>
+V.nth alloc::boxed::Box<whose_by_bounds_inside::A>
+V.go alloc::boxed::Box<whose_by_bounds_inside::A>
+e
+V.go i32
+V.go i32
+V.last i32
+V.name i32
+V.go whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+V.last whose_by_bounds_inside::A
+V.name whose_by_bounds_inside::A
+V.go &str
+V.go &str
+V.last &str
+V.name &str
+V.go alloc::boxed::Box<whose_by_bounds_inside::A>
+V.go alloc::boxed::Box<whose_by_bounds_inside::A>
+V.last alloc::boxed::Box<whose_by_bounds_inside::A>
+V.name alloc::boxed::Box<whose_by_bounds_inside::A>
+f
+P(1)
+P(1)
+1
+P("x")
+P("x")
+"x"
+g
+V.go whose_by_bounds_inside::A
+V.go whose_by_bounds_inside::A
+V.nth whose_by_bounds_inside::A
+V.go i32
+V.go i32
+V.nth i32

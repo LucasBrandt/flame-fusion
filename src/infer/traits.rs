@@ -13,7 +13,7 @@ impl Cx {
                 }
             }
         }
-        let sealed = self.sealed.get() && matches!(self.stem(t), Ty::Tag(n, _) if !n.contains("::"));
+        let sealed = self.sealed.get() && matches!(self.stem(t), Ty::Tag(n, _) if self.is_sealed_tag(n));
         if sealed && match p {
             Ty::Con(n, _) => n != "_",
             Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _) => true,
@@ -316,6 +316,11 @@ impl Cx {
         holds
     }
 
+    // While `sealed`: may only what was promised count for what has this tag? (What a `T::Out` is may be known, except where a `P<T::Out>` is asked: see `Cx::seal`.)
+    fn is_sealed_tag(&self, tag: &str) -> bool {
+        !tag.contains("::") || self.holding.get() && (!tag.contains('~') || tag.starts_with("impl~"))
+    }
+
     // Does `t` implement `trait_name<args>`? No arguments: with any.
     pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         // Cheap answers first: this is asked all the time. A parameter only shows up here while
@@ -329,7 +334,7 @@ impl Cx {
             return self.fits_inner(t, trait_name, args);
         }
         if let (true, Ty::Tag(n, _)) = (self.sealed.get(), self.stem(t)) {
-            if !n.contains("::") {
+            if self.is_sealed_tag(n) {
                 return self.is_promised(n, t, trait_name);
             }
         }
@@ -343,7 +348,7 @@ impl Cx {
             }
         }
         // What is still open is the same question until something becomes known.
-        let so_far = if open { format!("{:?}: {}<{:?}>", t, trait_name, args) } else { String::new() };
+        let so_far = if open { format!("{:?}{} {}<{:?}>", t, if self.holding.get() { ";" } else { ":" }, trait_name, args) } else { String::new() };
         if let (true, Some(known)) = (open, self.proved_so_far.borrow().get(&so_far)) {
             return *known;
         }
@@ -370,7 +375,7 @@ impl Cx {
     }
 
     // `T: Shape`, by a bound, by what a bound brings with it, or by an `impl<T: Named> Shape for T`.
-    fn is_promised(&self, tag: &str, t: &Ty, trait_name: &str) -> bool {
+    pub(super) fn is_promised(&self, tag: &str, t: &Ty, trait_name: &str) -> bool {
         let brings = |b: &str| match b {
             "Copy" => trait_name == "Clone",
             "Ord" => ["Eq", "PartialEq", "PartialOrd"].contains(&trait_name),
@@ -982,9 +987,21 @@ impl Cx {
     pub fn item_of(&self, t: &Ty) -> Option<Ty> {
         let item = self.item_in(t)?;
         Some(match self.tag_of(t) {
-            Some(tag) => self.with_tag(&tag, "Item", item),
+            Some(tag) => self.item_for(&tag, item),
             None => item,
         })
+    }
+
+    pub(super) fn item_for(&self, tag: &str, item: Ty) -> Ty {
+        if !tag.starts_with('&') {
+            return self.with_tag(tag, "Item", item);
+        }
+        // `where &'a T: IntoIterator<Item = &'a U>`
+        let said = self.promises(tag).into_iter().find_map(|b| match b {
+            Ty::Con(n, args) if args.len() == 1 && std_assoc(&n, "Item") => Some(args[0].clone()),
+            _ => None,
+        });
+        said.filter(|x| self.full_own(x) == self.full_own(&item)).unwrap_or(item)
     }
 
     // `Pair::<u8, _> { a, .. }`
@@ -1020,6 +1037,18 @@ impl Cx {
             return t;
         }
         self.tagging.set(deep + 1);
+        if !self.given.is_empty() && name != "Item" {
+            // `T: Has<Part = U>` or `T: Has<Part = u8>`: then that is what it is.
+            let part = format!("={}", name);
+            let said = self.promises(tag).into_iter().find_map(|b| match b {
+                Ty::Con(_, args) => args.into_iter().find(|a| is_con(a, &part)).map(|a| payload(&a)[0].clone()),
+                _ => None,
+            });
+            if let Some(said) = said.filter(|x| self.full_own(x) == self.full_own(&t)) {
+                self.tagging.set(deep);
+                return said;
+            }
+        }
         let bare = self.promises(&key).is_empty();
         self.tagging.set(deep);
         if bare { t } else { Ty::Tag(key, Box::new(t)) }

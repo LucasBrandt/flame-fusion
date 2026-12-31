@@ -32,23 +32,63 @@ impl Cx {
                 }
             }
         }
-        if self.given.is_empty() { t } else { self.still_promised(recv, name, t) }
+        if self.given.is_empty() { t } else { self.still_promised(e, recv, name, t) }
     }
 
     // What `x.clone()` and `x.deref()` give, for an x of a type parameter.
-    fn still_promised(&mut self, recv: &Expr, name: &str, t: Ty) -> Ty {
+    fn still_promised(&mut self, e: &Expr, recv: &Expr, name: &str, t: Ty) -> Ty {
+        let tr = match name {
+            "as_ref" => "AsRef",
+            "as_mut" => "AsMut",
+            "borrow" => "Borrow",
+            "borrow_mut" => "BorrowMut",
+            "into" => "Into",
+            _ => "",
+        };
+        if !tr.is_empty() {
+            // For a `T: AsRef<U>`, what there is of a U.
+            let Some(tag) = self.tag_of(&self.types[recv.id]) else { return t };
+            let to = self.promises(&strip_tag(&tag)).into_iter().find_map(|b| match b {
+                Ty::Con(n, a) if (n == tr || tr == "Borrow" && n == "BorrowMut") && a.len() == 1 => Some(self.tagged(&a[0])),
+                _ => None,
+            });
+            let Some(to) = to.filter(|to| matches!(to, Ty::Tag(_, _))) else { return t };
+            return match self.raw(&t) {
+                Ty::Ref(x) if name != "into" && self.full_own(&x) == self.full_own(&to) => ref_to(to),
+                Ty::RefMut(x) if name != "into" && self.full_own(&x) == self.full_own(&to) => mut_to(to),
+                _ if name == "into" && self.full_own(&t) == self.full_own(&to) => to,
+                _ => t,
+            };
+        }
+        if let ("index" | "index_mut", Ty::Ref(x) | Ty::RefMut(x)) = (name, &t) {
+            // `T: Index<usize, Output = U>` gives a `&U`.
+            let of = self.promised_output(recv, "Index", (**x).clone());
+            return if let Ty::Ref(_) = &t { ref_to(of) } else { mut_to(of) };
+        }
         let copies = ["clone", "to_owned", "max", "min", "clamp"].contains(&name);
         if !copies && name != "deref" && name != "deref_mut" {
             return if op_trait(name).is_empty() { t } else { self.promised_output(recv, op_trait(name), t) };
         }
-        let mut of = self.tagged(&self.types[recv.id]);
-        while let Ty::Ref(x) | Ty::RefMut(x) = &of {
-            of = self.tagged(x);
+        // (A `clone` of the program's may give a String that has nothing to do with the T, even if that is a String.)
+        if copies && self.res.get(&e.id).is_some_and(|r| self.gives_another(&self.sigs[r.callee.sig])) {
+            return t;
+        }
+        let mut of = self.lent_param(&self.types[recv.id]);
+        let mut led = false;
+        if copies && matches!(of, Ty::Tag(_, _)) {
+            // (A T that has none itself leads to something that has.)
+            if let Some(to) = self.way_by_promises(&of, name).and_then(|mut way| way.pop()) {
+                (of, led) = (to, true);
+            }
         }
         if copies {
             // A copy of a T is a T, or the larger one of two, also if the T has a `clone` that the program wrote.
             return match &of {
-                Ty::Tag(n, _) if matches!(t, Ty::Con(_, _)) && self.full_own(&of) == self.full_own(&t) => Ty::Tag(n.clone(), Box::new(t)),
+                // (which has made it a T by now)
+                Ty::Tag(_, _) if led && matches!(self.raw(&t), Ty::Con(_, _) | Ty::Ref(_)) && self.full_own(&of) == self.full_own(&t) => of,
+                Ty::Tag(n, _) if !matches!(self.stem(&t), Ty::Tag(_, _)) && !matches!(self.raw(&t), Ty::Var(_)) && self.full_own(&of) == self.full_own(&t) => Ty::Tag(n.clone(), Box::new(t)),
+                // (`max` of two Boxes said what is in them.)
+                Ty::Tag(_, _) if (led || name != "clone" && name != "to_owned") && matches!(self.raw(&t), Ty::Con(_, _)) && self.full(&of) == self.full(&t) => of,
                 _ => t,
             };
         }
@@ -58,6 +98,11 @@ impl Cx {
             (Ty::RefMut(_), Some(to)) => mut_to(to),
             _ => t,
         }
+    }
+
+    // Has a trait of the program's a `clone` or `max` that gives something else than a Self?
+    fn gives_another(&self, s: &Sig) -> bool {
+        s.user && self.own_trait(&s.trait_name) && !gives_self(&s.ret) && !names_self(&s.ret)
     }
 
     // Is there a `Self` in what this method of a trait gives, or a `Self::Item`? An `impl Deref<Target = Self::Item>` counts.
@@ -137,10 +182,11 @@ impl Cx {
         if name == "unwrap_or_default" || name == "map_err" || !self.pending.is_empty() && has_var(&self.resolved(&rt)) {
             self.solve_pending();
         }
-        let own = strip(&self.shallow(&rt));
+        let own = self.shallow(&strip(&self.shallow(&rt)));
         // (What follows about a name of std's is not about a method of the program's.)
         let (mine, theirs) = self.is_contested_by(&rt, name, e.line);
-        if !mine && args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && (theirs || self.by_bound(&rt, name).is_none() && self.is_plain_index(&own, name, &args[0])) {
+        let lent = if self.given.is_empty() || !name.starts_with("index") { rt.clone() } else { self.lent_param(&rt) };
+        if !mine && args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && (theirs || self.by_bound(&lent, name).is_none() && (self.has_promised(&lent, name) || self.is_plain_index(&own, name, &args[0]))) {
             // `list.index(i)`, with the trait in scope, is `&list[i]`.
             self.types.push(unit());
             let place = Expr { id: self.types.len() - 1, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
@@ -150,13 +196,13 @@ impl Cx {
             self.derefs.insert(e.id, place);
             return if name == "index" { ref_to(t) } else { mut_to(t) };
         }
-        if !mine && args.is_empty() && (name == "deref" || name == "deref_mut") {
+        if !mine && args.is_empty() && (name == "deref" || name == "deref_mut") && (self.given.is_empty() || theirs || !self.by_bound(&rt, name).is_some_and(|(i, _, _)| self.own_trait(&self.sigs[i].trait_name))) {
             if !self.known(&own) && !self.reveal_with_usual(&own, e.line) {
                 if let Some(t) = self.promised_target(&own) {
                     return if name == "deref" { ref_to(t) } else { mut_to(t) }; // (see `reveal`: nobody will write this)
                 }
             }
-            if let Some(stars) = self.stars(&rt, name == "deref_mut") {
+            if let Some(stars) = self.stars(&rt, name == "deref_mut", theirs) {
                 let mut place = recv.clone();
                 for t in stars {
                     self.types.push(t);
@@ -209,6 +255,7 @@ impl Cx {
         if let Some(target) = &target {
             // `T: AsRef<[u8]>`: a String gives its bytes, whatever its own `as_ref` would.
             let own = con_name(&strip(&self.shallow(&rt)));
+            let target = &self.shallow(target);
             let text = (own == "str" || own == "String") && is_con(target, "Vec");
             if text || (own == "String" && is_con(target, "str")) {
                 let id = self.under("str", if text { "as_bytes" } else { "as_str" });
@@ -219,13 +266,17 @@ impl Cx {
                 }
             }
         }
-        if res.bound.is_none() && self.sigs[res.callee.sig].name == name {
+        // (Of a T, it is std's if it was not promised. Whatever else the type at hand has by that name was not meant.)
+        let settled = !self.given.is_empty() && !self.sigs[res.callee.sig].user && self.sealed_in(&rt).is_some_and(|t| self.shallow(t) == res.recv);
+        if res.bound.is_none() && self.sigs[res.callee.sig].name == name && !settled {
             let mut ids = self.lookup(&res.recv, name);
             ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].self_kind != SelfKind::Static);
             let s = self.sigs[res.callee.sig].clone();
             if s.user {
                 // Which trait it is of has been decided; which of the impls has not.
                 ids.retain(|i| self.sigs[*i].trait_name == s.trait_name && self.sigs[*i].self_kind == s.self_kind);
+            } else {
+                ids.retain(|i| !self.sigs[*i].user || !self.own_trait(&self.sigs[*i].trait_name));
             }
             if (ids.len() > 1 || ids.len() == 1 && self.std_way(&res.recv, &ids).is_some()) && !args.is_empty() {
                 let t = self.infer(&args[0]);
@@ -258,7 +309,8 @@ impl Cx {
                 }
             }
         }
-        if args.is_empty() && (name == "into" || name == "try_into") && self.sigs[res.callee.sig].user {
+        let once = self.traits.get(&self.sigs[res.callee.sig].trait_name).is_some_and(|t| t.generics.is_empty()); // (`trait Mine { fn into(&self) }`)
+        if args.is_empty() && (name == "into" || name == "try_into") && self.sigs[res.callee.sig].user && !once {
             // `impl TryInto<Circle> for Shape` and `impl TryInto<Square> for Shape`: what is wanted decides, now or later.
             let of = self.sigs[res.callee.sig].trait_name.clone();
             let mut ids = self.lookup_all(&res.recv, name);
@@ -341,7 +393,7 @@ impl Cx {
         if let (Ty::Con(n, args), Some(tag), "into_iter") = (self.shallow(&i.ret), self.tag_of(&rt), name) {
             if n == "Iter" {
                 let mut args = args;
-                args[0] = self.with_tag(&tag, "Item", args[0].clone());
+                args[0] = self.item_for(&tag, args[0].clone());
                 i.ret = Ty::Con(n, args);
             }
         }
@@ -407,14 +459,16 @@ impl Cx {
         let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, if name == "into_iter" { &by } else { &res.recv }, r) } else { r };
         let r = if self.shots && sig.user { self.of_whom(&res.callee, r) } else { r };
         self.res.insert(e.id, res);
-        if name == "clone" && args.is_empty() && !mine {
+        if name == "clone" && args.is_empty() && !mine && !self.gives_another(&sig) {
             // A copy of a T is a T. (If that is a `&Box<X>`, only the reference is copied: so says what was found.)
             let own = match self.raw(&rt) {
                 Ty::Ref(_) if self.full_own(&r) == self.full_own(&rt) => unit(),
                 Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
                 other => other,
             };
-            if is_own(&own) || is_mark(&own, "Pin") {
+            // (An `impl Deref<Target = T>` has no Clone, also if it is a Box: that was a copy of what it leads to.)
+            let led = !self.given.is_empty() && self.is_written_as_param(&rt) && self.std_promise(&rt, name, SelfKind::Value).is_none();
+            if (is_own(&own) || is_mark(&own, "Pin")) && !led {
                 return own;
             }
         }

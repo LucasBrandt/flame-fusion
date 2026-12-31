@@ -635,6 +635,24 @@ impl Cx {
     }
 
     pub(super) fn index(&mut self, e: &Expr, base: &Expr, idx: &Expr) -> Ty {
+        let t = self.index_now(e, base, idx);
+        if self.given.is_empty() {
+            return t;
+        }
+        // `T: Index<usize, Output = U>`: what is in there is a U.
+        let mut of = self.lent_param(&self.types[base.id]);
+        for _ in 0..100 {
+            let promises = self.tag_of(&of).map(|tag| self.promises(&tag)).unwrap_or_default();
+            if let Some(tr) = ["Index", "IndexMut"].into_iter().find(|tr| promises.iter().any(|b| is_mark(b, tr))) {
+                return self.output_of(&of, tr, t);
+            }
+            let Some(next) = (if is_mark(&of, "Box") { unmark(&of) } else { self.promised_target(&of) }) else { break };
+            of = self.lent_param(&next);
+        }
+        t
+    }
+
+    fn index_now(&mut self, e: &Expr, base: &Expr, idx: &Expr) -> Ty {
         let bt = self.infer(base);
         let it = self.infer(idx);
         if !self.known(&bt) {
@@ -807,7 +825,11 @@ impl Cx {
 
     // `(x + y).abs()`, where all that is known of x is a `T: Real + Add<Output = T>`: the sum is a T as well, and has Real's `abs`.
     pub(super) fn promised_output(&self, x: &Expr, tr: &str, made: Ty) -> Ty {
-        let Some(tag) = self.tag_of(&self.types[x.id]).filter(|_| !tr.is_empty()) else { return made };
+        self.output_of(&self.types[x.id], tr, made)
+    }
+
+    fn output_of(&self, x: &Ty, tr: &str, made: Ty) -> Ty {
+        let Some(tag) = self.tag_of(x).filter(|_| !tr.is_empty()) else { return made };
         let Some(Ty::Con(_, args)) = self.promises(&tag).into_iter().find(|b| is_mark(b, tr)) else { return made };
         match args.iter().find(|a| is_con(a, "=Output")).map(|a| payload(a)[0].clone()) {
             Some(Ty::Param(n)) if n == "Self" => Ty::Tag(tag, Box::new(made)),

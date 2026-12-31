@@ -7474,6 +7474,8 @@ module Rust
     # The second is compared with the first, as in std, for those who listen.
     def max(a, b) = order(b, a) < 0 ? a : b
     def min(a, b) = order(b, a) < 0 ? b : a
+    # For what has no `clamp` of its own.
+    def clamp(x, lo, hi) = order(lo, hi) > 0 ? panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max") : order(x, lo) < 0 ? lo : order(x, hi) > 0 ? hi : x
 
     # What std finds with partial_cmp, `<`, `<=` and `>=`. Nearly always that is what cmp says; if a
     # program may tell them apart, runtime/orders.rb does.

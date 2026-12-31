@@ -123,6 +123,22 @@ impl Gen {
         format!("Rust::TypeId.new({:?}{})", shown, doubt)
     }
 
+    // The same where a value says whose it is: that value is still made.
+    pub(super) fn id_after(&self, made: &str, t: &Ty) -> String {
+        let id = self.type_id(t);
+        if made.contains(['(', '[', ' ']) { format!("({}; {})", made, id) } else { id }
+    }
+
+    // `<A as Any>::type_id(&a)` and `Any::type_id(&a)`, with what is given.
+    fn id_by_path(&self, c: &Callee, recv: &str, given: &Ty) -> String {
+        let t = match given {
+            _ if !is_con(&c.self_ty, "Any") => c.self_ty.clone(),
+            Ty::Ref(x) | Ty::RefMut(x) => (**x).clone(),
+            _ => given.clone(),
+        };
+        if is_dyn(&t) { format!("{}.type_id", atom(recv)) } else { self.id_after(recv, &t) }
+    }
+
     // What a type is called where programs compare types.
     pub fn known_by(&self, t: &Ty) -> String {
         if is_vague(t, &self.cx.homes) {
@@ -273,7 +289,13 @@ impl Gen {
                 if !(sig.user && self.uses_me(&c)) && matches!(&from, Ty::Ref(x) if self.is_placed(x)) {
                     recv = self.step(recv, &from); // a reference that knows its place
                 }
-                if sig.name == "into" && !sig.user {
+                if sig.name == "type_id" && !sig.user {
+                    let given = match self.cx.exact(&self.cx.types[e.id]) {
+                        Ty::Fn(ps, _) if !ps.is_empty() => ps[0].clone(),
+                        _ => from,
+                    };
+                    self.id_by_path(&c, &recv, &given)
+                } else if sig.name == "into" && !sig.user {
                     // Nobody has a str or a slice by itself.
                     let from = if con_name(&from) == "str" || is_slice(&from) { ref_to(from) } else { from };
                     self.convert(&recv, &from, &ret, e.line)
@@ -654,7 +676,7 @@ impl Gen {
                     format!("Rust.pick({}, {}, {}) {{ |a, b| Rust.{}(a, b) }}", x, rest[0], parts, sig.name)
                 };
             }
-            if sig.name == "clamp" && self.has_order(&t) {
+            if sig.name == "clamp" && (self.has_order(&t) || ["bool", "()"].contains(&con_name(&strip(&t)).as_str())) {
                 return format!("Rust.clamp({}, {})", x, rest.join(", "));
             }
         }
@@ -1441,7 +1463,7 @@ impl Gen {
                         };
                         return if sig.user { made } else { self.owning(made, &out) };
                     }
-                    let have = self.own_ty(&args[0]);
+                    let mut have = self.own_ty(&args[0]);
                     let twice = matches!(&have, Ty::RefMut(x) if matches!(&**x, Ty::RefMut(_)));
                     // `T::get(self)` in an `impl<T: Get> Get for &mut T`: more of a reference than the method wants.
                     let more = sig.user && layers(&self.cx.full(&have)) > layers(&self.cx.full(&c.self_ty)) + (sig.self_kind != SelfKind::Value) as usize;
@@ -1449,22 +1471,51 @@ impl Gen {
                     // The method is one of Integer's, and a reference to a number may be a cell here.
                     let bare = matches!(&have, Ty::Ref(x) if self.is_placed(x)) && !(sig.user && (self.takes_cell(&c) || !self.cell_types(&self.cx.exact(&c.self_ty)).is_empty()));
                     let recv = match &args[0].kind {
+                        // `Shape::name(&&mut shape)`: as many of them as are too many.
+                        _ if more && layers(&self.cx.full(&have)) > layers(&self.cx.full(&c.self_ty)) + 2 && matches!(have, Ty::Ref(_) | Ty::RefMut(_)) => {
+                            let mut arg = &args[0];
+                            let much = |t: &Ty, cx: &Cx| layers(&cx.full(t)) > layers(&cx.full(&c.self_ty)) + (sig.self_kind != SelfKind::Value) as usize;
+                            while let (ExprKind::Ref(_, inner), true) = (&arg.kind, much(&have, &self.cx)) {
+                                arg = inner;
+                                have = self.own_ty(arg);
+                            }
+                            let mut recv = self.val(arg);
+                            while let (Ty::Ref(x) | Ty::RefMut(x), true) = (&have, much(&have, &self.cx)) {
+                                recv = self.step(recv, &have);
+                                have = *x.clone();
+                            }
+                            if self.uses_me(&c) { recv } else { self.coerce(recv, &have, &c.self_ty) }
+                        }
                         // `Access::next(&mut map)`, where map is itself a `&mut Map`.
                         ExprKind::Ref(true, inner) if twice => self.val(inner),
                         _ if twice => format!("{}.v", atom(&self.val(&args[0]))),
                         _ if more && matches!(&have, Ty::Ref(x) if matches!(&**x, Ty::RefMut(_))) && !self.uses_me(&c) => {
                             let recv = self.val(&args[0]);
-                            self.coerce(recv, &strip_ref(&have), &c.self_ty)
+                            let recv = self.coerce(recv, &strip_ref(&have), &c.self_ty);
+                            have = ref_to(c.self_ty.clone());
+                            recv
                         }
                         ExprKind::Ref(false, inner) if bare => self.hold(inner),
                         _ if bare => format!("{}.v", atom(&self.val(&args[0]))),
                         _ => self.val(&args[0]),
                     };
+                    if !sig.user && sig.name == "type_id" {
+                        let given = self.cx.exact(&self.cx.types[args[0].id]);
+                        return self.id_by_path(&c, &recv, &given);
+                    }
                     if sig.user && sig.name == "by_ref" && sig.trait_name.starts_with("std::") && matches!(&have, Ty::RefMut(x) if is_boxed_dyn(x)) {
                         return recv;
                     }
                     let kept = |t: &Ty| is_con(&strip_ref(t), "ManuallyDrop") && !is_con(&c.self_ty, "ManuallyDrop");
                     let (recv, have) = if sig.user && kept(&have) { (format!("{}.v", atom(&recv)), peel(&payload(&strip_ref(&have))[0])) } else { (recv, have) };
+                    // `i32::set(&mut p)`, for a P that derefs to an i32: the place is that of the number.
+                    let led = match &have {
+                        Ty::RefMut(x) if sig.user && self.uses_me(&c) && !is_dyn(&c.self_ty) => {
+                            (is_held(x) && !is_held(&c.self_ty) || self.cx.is_user(&con_name(x))) && !matches!(**x, Ty::Ref(_) | Ty::RefMut(_)) && peel(x) != peel(&c.self_ty) && self.cx.deref_step(x).is_some()
+                        }
+                        _ => false,
+                    };
+                    let recv = if led { self.coerce(recv, &have, &mut_to(c.self_ty.clone())) } else { recv };
                     let mut vals = self.vals(&args[1..].to_vec());
                     if sig.user && self.uses_me(&c) && (!is_word(&recv) || self.nested_cells(&c)) {
                         let given = vals.join(" ");
@@ -1486,13 +1537,21 @@ impl Gen {
                     // `Shape::area(&held)` with a ManuallyDrop<Rc<Square>>.
                     // `Slice::len(&list)` with a list of the program's own that derefs to a Slice.
                     let own = con_name(&c.self_ty);
-                    let leads = self.cx.is_user(&holder) && self.cx.is_user(&own) && !is_dyn(&c.self_ty) && self.cx.deref_step(&strip_ref(&have)).is_some();
-                    let held = (leads || is_guard(&holder) || ["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && holder != own;
+                    // (Or a `P<P<u8>>`, where that of a `P<u8>` is meant.)
+                    let further = holder != own || sig.user && !self.arrived(&strip_ref(&have), &c.self_ty);
+                    let leads = self.cx.is_user(&holder) && !is_dyn(&c.self_ty) && self.cx.deref_step(&strip_ref(&have)).is_some();
+                    let held = (leads || is_guard(&holder) || ["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && further || is_held(&strip_ref(&have)) && !is_held(&c.self_ty);
+                    let (mut recv, mut from) = (recv, strip_ref(&have));
+                    while let (Ty::Ref(x) | Ty::RefMut(x), true) = (&from, sig.user && held && layers(&from) > layers(&c.self_ty)) {
+                        // `T::go(&same(&rc))`
+                        recv = self.step(recv, &from);
+                        from = *x.clone();
+                    }
                     // (`Hasher::write_u8(r, 1)` with a `&mut Box<dyn Hasher>`: the Box can be replaced, so that is a cell with the object in it.)
                     let in_cell = sig.self_kind == SelfKind::Mut && !twice && matches!(&have, Ty::RefMut(x) if is_dyn(&peel(x)) && is_boxed_dyn(x));
                     let recv = if sig.user && !held && in_cell {
                         self.step(recv, &have)
-                    } else if sig.user && !held { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
+                    } else if sig.user && !held { recv } else { self.coerce(recv, &from, &c.self_ty) };
                     return self.call_path(&c, &recv, &have, &vals, &out, e.line);
                 }
                 if let Some(c) = self.cx.value_ctor(&p.canon) {

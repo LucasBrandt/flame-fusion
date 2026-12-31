@@ -222,6 +222,7 @@ pub struct Cx {
     pub fine: bool, // `is_fine`, for those who ask often
     pub tells: bool, // FLAME_FUSION_UNSETTLED=1
     named: HashMap<String, usize>, // how many methods of the program have this name
+    after_std: HashSet<String>, // methods of the program's types themselves that take more than a `&self`, and std has one of that name for everybody's types
     for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
     for_pins: HashSet<String>, // those that an `impl Tr for Pin<P>` has, unless it leaves them to what is pinned
     pub pinned_traits: HashSet<String>, // the traits with such an impl
@@ -256,6 +257,9 @@ pub struct Cx {
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
+    holding: Cell<bool>, // it has got to a `Box<T>` or the like
+    unsealed: Cell<bool>, // that did not lead to anything
+    sealing: RefCell<Option<([String; 2], String)>>, // the T that a search has got to: what it is called (`key_of`) with its marks and without, and its tag. See `Cx::seal`
     pub vouched: RefCell<HashSet<String>>, // those that `R: io::Read` promises for the receiver at hand, imported or not
     pub in_lib: bool,              // the function being checked is std's own
     pub names: Rc<Modules>,
@@ -508,6 +512,17 @@ impl Cx {
         let same = untag(&own) == plain["Self"] || keep_own(&untag(&own)) == plain["Self"]; // (which has lost a `fnptr` on the way)
         self.env.insert("Self".to_string(), if same { own } else { plain["Self"].clone() });
         self.promise(&sig);
+        if sig.in_trait && sig.generics.is_empty() {
+            // `fn twice(&self) where Self: Clone` (With type parameters, `add_sig` has filed it under the last one.)
+            for w in &Rc::clone(&self.defs[c.sig]).wheres {
+                if let Ty::Con(_, w) = w {
+                    if con_name(&w[0]) == "Self" || w[0] == Ty::Param("Self".to_string()) {
+                        let bound = self.concrete(&self.lower(&w[1]));
+                        self.given.entry("Self".to_string()).or_insert_with(Vec::new).push(bound);
+                    }
+                }
+            }
+        }
         let def = &self.defs[c.sig];
         if sig.user && !is_lib_line(def.line) {
             self.unsized_tags = sig.bounds.iter().filter(|g| g.maybe_unsized && !g.bounds.iter().any(|b| self.asks_sized(&con_name(b)))).map(|g| g.name.clone()).collect();
@@ -793,7 +808,7 @@ impl Cx {
         }
         if let ("Borrow", Some(to)) = (name.as_str(), args.first()) {
             // Everything can be borrowed as itself, and only these as something else.
-            let more = ["String", "Vec", "Array", "Rc", "Cow", "std::OsString", "std::PathBuf", "std::CString"].contains(&con_name(&of).as_str()) || self.impls.contains_key("Borrow") && self.is_user(&con_name(&of));
+            let more = ["String", "Vec", "Array", "Rc", "Cow", "std::OsString", "std::PathBuf", "std::CString"].contains(&con_name(&of).as_str()) || self.impls.contains_key("Borrow") && self.is_user(&con_name(&of)) && self.lookup_all(&of, "borrow").into_iter().any(|i| self.sigs[i].user && self.sigs[i].trait_name == "Borrow");
             if matches!(to, Ty::Var(_)) && !more && !is_own(&self.own(whole)) {
                 self.unify(to, &of);
             }

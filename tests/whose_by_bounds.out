@@ -1,0 +1,192 @@
+a
+V.go whose_by_bounds::A
+V.go whose_by_bounds::A
+V.last whose_by_bounds::A
+V.last whose_by_bounds::A
+V.name whose_by_bounds::A
+V.nth whose_by_bounds::A
+V.first whose_by_bounds::A
+V.go whose_by_bounds::A
+V.max whose_by_bounds::A
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.last alloc::boxed::Box<whose_by_bounds::A>
+V.last alloc::boxed::Box<whose_by_bounds::A>
+V.name alloc::boxed::Box<whose_by_bounds::A>
+V.nth alloc::boxed::Box<whose_by_bounds::A>
+V.first alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.max alloc::boxed::Box<whose_by_bounds::A>
+V.go &str
+V.go &str
+V.last &str
+V.last &str
+V.name &str
+V.nth &str
+V.first &str
+V.go &str
+V.max &str
+V.go i32
+V.go i32
+V.last i32
+V.last i32
+V.name i32
+V.nth i32
+V.first i32
+V.go i32
+V.max i32
+b
+V.nth alloc::boxed::Box<whose_by_bounds::A>
+V.nth alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.nth bool
+V.nth bool
+V.go bool
+V.go bool
+V.nth &whose_by_bounds::A
+V.nth &whose_by_bounds::A
+V.go &whose_by_bounds::A
+V.go &whose_by_bounds::A
+c
+V.nth whose_by_bounds::A
+V.go whose_by_bounds::A
+V.go whose_by_bounds::A
+V.name whose_by_bounds::A
+V.nth alloc::vec::Vec<whose_by_bounds::A>
+V.go alloc::vec::Vec<whose_by_bounds::A>
+V.go alloc::vec::Vec<whose_by_bounds::A>
+V.name alloc::vec::Vec<whose_by_bounds::A>
+V.nth (whose_by_bounds::A, i32)
+V.go (whose_by_bounds::A, i32)
+V.go (whose_by_bounds::A, i32)
+V.name (whose_by_bounds::A, i32)
+V.nth &whose_by_bounds::A
+V.go &whose_by_bounds::A
+V.go &whose_by_bounds::A
+V.name &whose_by_bounds::A
+V.nth core::ops::range::Range<i32>
+V.go core::ops::range::Range<i32>
+V.go core::ops::range::Range<i32>
+V.name core::ops::range::Range<i32>
+d
+V.go whose_by_bounds::A
+V.go whose_by_bounds::A
+V.name whose_by_bounds::A
+V.go alloc::vec::Vec<whose_by_bounds::A>
+V.go alloc::vec::Vec<whose_by_bounds::A>
+V.name alloc::vec::Vec<whose_by_bounds::A>
+V.go &str
+V.go &str
+V.name &str
+V.go core::ops::range::Range<i32>
+V.go core::ops::range::Range<i32>
+V.name core::ops::range::Range<i32>
+e
+V.name whose_by_bounds::A
+V.name whose_by_bounds::A
+V.name whose_by_bounds::A
+V.go whose_by_bounds::A
+V.name &str
+V.name &str
+V.name &str
+V.go &str
+V.name whose_by_bounds::C<i32>
+V.name whose_by_bounds::C<i32>
+V.name whose_by_bounds::C<i32>
+V.go whose_by_bounds::C<i32>
+f
+V.max alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.nth alloc::boxed::Box<whose_by_bounds::A>
+V.max i32
+V.go i32
+V.go i32
+V.nth i32
+V.max &str
+V.go &str
+V.go &str
+V.nth &str
+g
+V.go whose_by_bounds::A
+V.go whose_by_bounds::A
+V.go whose_by_bounds::A
+V.go whose_by_bounds::A
+V.go core::ops::range::Range<i32>
+V.go core::ops::range::Range<i32>
+V.go core::ops::range::Range<i32>
+V.go core::ops::range::Range<i32>
+V.go bool
+V.go bool
+V.go bool
+V.go bool
+V.go &str
+V.go &str
+V.go &str
+V.go &str
+h
+V.go f64
+V.nth f64
+V.name f64
+V.name f64
+V.go &str
+V.nth &str
+V.name &str
+V.name &str
+V.go i32
+V.nth i32
+V.name i32
+V.name i32
+V.go whose_by_bounds::A
+V.nth whose_by_bounds::A
+V.name whose_by_bounds::A
+V.name whose_by_bounds::A
+i
+V.nth whose_by_bounds::A
+V.go whose_by_bounds::P<whose_by_bounds::A>
+V.go whose_by_bounds::P<whose_by_bounds::A>
+V.nth &str
+V.go whose_by_bounds::P<&str>
+V.go whose_by_bounds::P<&str>
+V.nth alloc::boxed::Box<whose_by_bounds::A>
+V.go whose_by_bounds::P<alloc::boxed::Box<whose_by_bounds::A>>
+V.go whose_by_bounds::P<alloc::boxed::Box<whose_by_bounds::A>>
+j
+V.go whose_by_bounds::C<i32>
+V.name whose_by_bounds::C<i32>
+V.go whose_by_bounds::C<i32>
+V.nth whose_by_bounds::C<i32>
+V.go whose_by_bounds::A
+V.name whose_by_bounds::A
+V.go whose_by_bounds::A
+V.nth whose_by_bounds::A
+k
+V.chars &str
+V.chars &str
+V.chars &str
+V.chars &str
+l
+6
+6
+m
+V.go whose_by_bounds::A
+V.name whose_by_bounds::A
+V.last whose_by_bounds::A
+V.nth whose_by_bounds::A
+V.go whose_by_bounds::A
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.name alloc::boxed::Box<whose_by_bounds::A>
+V.last alloc::boxed::Box<whose_by_bounds::A>
+V.nth alloc::boxed::Box<whose_by_bounds::A>
+V.go alloc::boxed::Box<whose_by_bounds::A>
+V.go bool
+V.name bool
+V.last bool
+V.nth bool
+V.go bool
+V.go &str
+V.name &str
+V.last &str
+V.nth &str
+V.go &str

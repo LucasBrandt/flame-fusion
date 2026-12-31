@@ -55,6 +55,16 @@ pub fn bounds_in(generics: &Vec<Generic>) -> Vec<(Ty, Ty)> {
     out
 }
 
+// How soon a method that takes its `self` like that is found, if the place at hand is a `first`.
+pub fn reach(kind: SelfKind, first: SelfKind) -> usize {
+    match kind {
+        k if k == first => 0,
+        SelfKind::Value => 2, // (1: see `std_promise`)
+        SelfKind::Shared => 3,
+        _ => 4,
+    }
+}
+
 impl Cx {
     // Writes down what the bounds of the function being checked promise.
     pub fn promise(&mut self, sig: &Sig) {
@@ -244,6 +254,15 @@ impl Cx {
 
     // The method that the bounds on `tag` give a value of type `t`, and the bound it came from.
     pub fn promised(&self, tag: &str, t: &Ty, name: &str) -> Option<(usize, Ty)> {
+        self.promised_to(tag, t, name, SelfKind::Value)
+    }
+
+    // The same where two traits have the name, one with `self` and one with `&self`, say: rustc takes the one that needs the least to be done.
+    // That is what takes the place as it is (`first`), then `self`, `&self`, `&mut self`.
+    pub fn promised_to(&self, tag: &str, t: &Ty, name: &str, first: SelfKind) -> Option<(usize, Ty)> {
+        let several = self.trait_methods.get(name).is_some_and(|l| l.len() > 1);
+        let far = |i: usize| reach(self.sigs[i].self_kind, first);
+        let mut best: Option<(usize, Ty)> = None;
         for b in self.promises(tag) {
             if let Ty::Con(tr, args) = &b {
                 let declared = !self.under(tr, name).is_empty();
@@ -256,12 +275,17 @@ impl Cx {
                         continue;
                     }
                     if declared || self.sigs[id].user {
-                        return Some((id, b.clone()));
+                        if !several {
+                            return Some((id, b.clone()));
+                        }
+                        if best.as_ref().is_none_or(|(i, _)| far(id) < far(*i)) {
+                            best = Some((id, b.clone()));
+                        }
                     }
                 }
             }
         }
-        None
+        best
     }
 
     // `T::Item` where T has several bounds: the trait that has an Item.

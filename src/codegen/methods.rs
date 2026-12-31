@@ -720,10 +720,21 @@ impl Gen {
                 return parts.map_or_else(|| format!("{}.deep_dup", atom(&r)), |parts| self.dup_text(&r, &parts, "deep_dup"));
             }
             if let Ty::Ref(_) = &recv_ty {
-                return self.hold(recv);
-            }
-            if let Ty::Ref(_) = self.cx.full(&res.recv) {
-                return self.hold(recv);
+                // What a `&mut &str` leads to now, and not the place.
+                let mut r = self.hold(recv);
+                let mut t = self.own_ty(recv);
+                if res.chain.len() > 1 && !is_borrow(&t) {
+                    // What a `P<&str>` leads to, if all that is known is that its Target has a Clone.
+                    return self.follow(r, recv, &res.chain);
+                }
+                while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+                    if t == recv_ty {
+                        break;
+                    }
+                    r = self.step(r, &t);
+                    t = *x.clone();
+                }
+                return r;
             }
             let of = strip(&self.own_ty(recv));
             if let Some(own) = self.own_to_owned(&of) {
@@ -1503,7 +1514,7 @@ impl Gen {
                 let whole = self.cx.exact(&self.cx.types[recv.id]);
                 let own = strip_ref(&whole);
                 let inside = (opened || is_borrow(&whole)) && is_dyn(&own) && unboxed(&own).is_none();
-                return if inside { format!("{}.type_id", atom(r)) } else { self.type_id(&own) };
+                return if inside { format!("{}.type_id", atom(r)) } else { self.id_after(r, &own) };
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
                 let mut kept = false;

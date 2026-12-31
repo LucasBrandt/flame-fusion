@@ -1,0 +1,10 @@
+true Some(Less) true
+false true
+true
+W(1) W(2) W(3) Less
+true
+W(2)
+true
+true
+[Some(Equal), Some(Greater)]
+Some(W(3))

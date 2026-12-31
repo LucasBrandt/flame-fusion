@@ -1,0 +1,30 @@
+A(1) A(1)
+A(1)
+"Q.to_owned"
+A(1)
+"a" "a"
+"a"
+"Q.to_owned"
+"a"
+2.5 2.5
+2.5
+"Q.to_owned"
+2.5
+"Q.to_owned"
+"Q.to_owned"
+"Q.to_owned"
+"Q.to_owned"
+"R.to_owned" "R.to_owned" "R.to_owned"
+"R.to_owned"
+"R.to_owned" "R.to_owned" "R.to_owned"
+"R.to_owned"
+"R.to_owned" "R.to_owned"
+"R.to_owned"
+"R.to_owned" "R.to_owned"
+"R.to_owned"
+A(1) "S.to_owned"
+3 "S.to_owned"
+3.5
+Some(3.5)
+"Q.borrow" 4
+A(1)

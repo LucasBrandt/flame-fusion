@@ -1,0 +1,23 @@
+P(1)
+true
+Equal
+"P1"
+Q(1)
+true
+P(1)
+true
+Equal
+"P1"
+P(2)
+false
+Less
+"P2"
+P(1)
+false
+Less
+"P1"
+"OWN"
+"OWN eq"
+P(1)
+P(1)
+P(P(1))

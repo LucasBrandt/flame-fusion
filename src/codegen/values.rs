@@ -184,6 +184,10 @@ impl Gen {
         let name = con_name(t);
         let args = payload(t);
         let class = self.class_ref(t);
+        let boxed = self.cx.impls.get("Default").is_some_and(|l| l.iter().any(|i| is_own(&i.self_ty) && con_name(&i.self_ty) == name));
+        if boxed && !self.cx.implements(t, "Default") {
+            die(self.line, &format!("`{}` has no Default: that of a Box with one in it is not found from here", show(t)));
+        }
         if let Some(s) = self.cx.structs.get(&name).cloned() {
             let mut made = Vec::new();
             for f in &s.fields {
@@ -361,6 +365,8 @@ impl Gen {
     // From an expression of type `start` along the chain that the checker found.
     pub(super) fn follow(&mut self, s: String, start: &Expr, chain: &Vec<Ty>) -> String {
         let mut s = s;
+        // Out of a Box: no step in Ruby. A chain through a T that is a `Box<P>` has both, and to a P they look the same.
+        let same = |g: &Self, i: usize, from: &Ty| unboxed(&g.cx.exact(&chain[i])).is_some() && *from == g.cx.full(&chain[i + 1]);
         if self.cx.holds_boxes {
             let at = self.stops(&self.own_ty(start), chain);
             for i in 0..chain.len() - 1 {
@@ -368,6 +374,9 @@ impl Gen {
                     s = format!("{}{}", atom(&s), ".v".repeat(at[i].1));
                 }
                 let mut from = self.cx.full(&chain[i]);
+                if same(self, i, &from) {
+                    continue;
+                }
                 while is_held(&from) {
                     from = unmark(&from).unwrap();
                 }
@@ -377,7 +386,9 @@ impl Gen {
         }
         for i in 0..chain.len() - 1 {
             let from = self.cx.full(&chain[i]);
-            s = self.step(s, &from);
+            if !same(self, i, &from) {
+                s = self.step(s, &from);
+            }
         }
         s
     }
@@ -696,6 +707,10 @@ impl Gen {
             if object == *have || matches!(have, Ty::Ref(_)) || is_guard(&con_name(&object)) {
                 s = self.as_held(s, &object, Some(have).filter(|h| **h != object));
             }
+            if object != *have && matches!(have, Ty::RefMut(_)) {
+                let k = self.vtable(&object, &object_trait(&target));
+                self.vtables[k].force = true; // a `&mut &str` is a cell
+            }
             return self.object(&s, &object, &target);
         }
         // std's `impl<W: Write> Write for &mut W` is W itself here, so the outer reference is one too many.
@@ -947,7 +962,7 @@ impl Gen {
             let extra = match (&h, want) {
                 (Ty::Ref(a) | Ty::RefMut(a), Ty::Ref(b) | Ty::RefMut(b)) => {
                     // (Or `&&str` for a `&str`, if the outer one knows its place.)
-                    holds_mut(a) && matches!(&**b, Ty::Con(_, _)) || matches!(**a, Ty::Ref(_)) && layers(a) > layers(b) && self.is_placed(a)
+                    holds_mut(a) && (matches!(&**b, Ty::Con(_, _)) || layers(a) > layers(b)) || matches!(**a, Ty::Ref(_)) && layers(a) > layers(b) && self.is_placed(a)
                 }
                 _ => false,
             };
@@ -959,7 +974,8 @@ impl Gen {
                 _ => true,
             };
             if done {
-                return s;
+                // (What `P<Box<i32>>` leads to first is the Box.)
+                return if rounds > 1 && is_held(&h) && matches!(want, Ty::Con(_, _)) && !is_held(want) { format!("{}.v", atom(&s)) } else { s };
             }
             let next = match self.cx.deref_step(&h) {
                 Some(n) => self.cx.full(&n),
@@ -974,6 +990,15 @@ impl Gen {
                         return format!("{}.cell", self.behind(s, &h, &next, &ty, false));
                     }
                     _ => {}
+                }
+            }
+            if let (Ty::Con(n, _), Ty::RefMut(b), Ty::Ref(_)) = (&h, want, &next) {
+                if **b == next && self.cx.is_user(n) {
+                    // `&mut p` for a `&mut &str`: the place that the `deref_mut` of it gives.
+                    let outer = std::mem::replace(&mut self.writing, true);
+                    let s = self.step(s, &h);
+                    self.writing = outer;
+                    return s.strip_suffix(".v").map(|c| c.to_string()).unwrap_or(s);
                 }
             }
             let outer = std::mem::replace(&mut self.writing, matches!(want, Ty::RefMut(_)));

@@ -270,7 +270,9 @@ pub fn is_low(toks: &[Tok]) -> bool {
 // `From::from` makes only shows in what becomes of it, just as with `into`.
 fn by_method(p: &Path) -> &'static [&'static str] {
     let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future", "pin", "borrow"].contains(&p.canon[0].as_str()));
-    if p.owner.is_some() || p.canon.len() != 2 + at || !p.owner_gens.is_empty() {
+    // (`<P as Iterator>::max(p)`: without its trait, `max` is Ord's, which takes two.)
+    let larger = p.canon.len() == 2 + at && p.canon[at] == "Iterator" && ["max", "min"].contains(&p.canon[at + 1].as_str());
+    if p.owner.is_some() && !larger || p.canon.len() != 2 + at || !p.owner_gens.is_empty() {
         return &[];
     }
     match (p.canon[at].as_str(), p.canon[at + 1].as_str()) {
@@ -3904,7 +3906,8 @@ impl Parser {
                 }
                 let named = self.pos;
                 let name = self.ident();
-                if name == "await" && !self.is("(") {
+                // (`g.await(4)` calls what came out. In the Rust of 2015 it is a method.)
+                if name == "await" && (!self.is("(") || self.edition(named) >= 2018) {
                     e = self.mk(line, ExprKind::Await(boxed(e)));
                     continue;
                 }

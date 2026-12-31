@@ -1,0 +1,119 @@
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+["Q whose_by_bounds_of_items::A"]
+Some("Q whose_by_bounds_of_items::A")
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+["Q alloc::boxed::Box<whose_by_bounds_of_items::A>"]
+Some("Q alloc::boxed::Box<whose_by_bounds_of_items::A>")
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::string::String
+Q alloc::string::String
+Q alloc::string::String
+Q alloc::string::String
+["Q alloc::string::String"]
+Some("Q alloc::string::String")
+Q alloc::string::String
+Q alloc::string::String
+Q i32
+Q i32
+Q i32
+Q i32
+["Q i32"]
+Some("Q i32")
+Q i32
+Q i32
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+["Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>"]
+Some("Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>")
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Some("Q whose_by_bounds_of_items::A")
+"Q whose_by_bounds_of_items::A"
+"Q whose_by_bounds_of_items::A"
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Some("Q alloc::boxed::Box<whose_by_bounds_of_items::A>")
+"Q alloc::boxed::Box<whose_by_bounds_of_items::A>"
+"Q alloc::boxed::Box<whose_by_bounds_of_items::A>"
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Some("Q i32")
+"Q i32"
+"Q i32"
+Q i32
+Q i32
+Q i32
+Q i32
+Some("Q alloc::string::String")
+"Q alloc::string::String"
+"Q alloc::string::String"
+Q alloc::string::String
+Q alloc::string::String
+Q alloc::string::String
+Q alloc::string::String
+"Z.who"
+"Z.who"
+7
+Z.who
+Y.who
+Y.who
+"P1 whose_by_bounds_of_items::A"
+"P1 whose_by_bounds_of_items::A"
+P3
+"P1 alloc::boxed::Box<whose_by_bounds_of_items::A>"
+"P1 alloc::boxed::Box<whose_by_bounds_of_items::A>"
+P3
+"P1 i32"
+"P1 i32"
+P3
+"P3"
+"P3"
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+["Q whose_by_bounds_of_items::A"]
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+Q alloc::boxed::Box<whose_by_bounds_of_items::A>
+["Q alloc::boxed::Box<whose_by_bounds_of_items::A>"]
+Q alloc::string::String
+Q alloc::string::String
+Q alloc::string::String
+Q alloc::string::String
+["Q alloc::string::String"]
+Q [u8; 3]
+Q [u8; 3]
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A
+Q alloc::vec::Vec<u8>
+Q alloc::vec::Vec<u8>
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Q alloc::rcs::rc::Rc<whose_by_bounds_of_items::A>
+Q core::option::Option<i32>
+Q core::option::Option<i32>
+["Q alloc::boxed::Box<whose_by_bounds_of_items::A>"]
+["Q whose_by_bounds_of_items::A"]
+Q whose_by_bounds_of_items::A
+Q core::option::Option<i32>
+Q core::option::Option<i32>
+Q alloc::string::String
+Q alloc::string::String
+Q whose_by_bounds_of_items::A
+Q whose_by_bounds_of_items::A

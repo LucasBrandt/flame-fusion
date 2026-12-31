@@ -129,6 +129,7 @@ pub struct Gen {
     pub rnames: HashMap<String, Vec<usize>>,
     pub unnamed: HashMap<String, (usize, String, bool, bool)>, // see `tell_apart`: how many of these get names of their own, and what they share
     pub clashes: HashSet<String>,
+    pub iterators: HashSet<String>, // the types of the program's own that are one
     comparing: usize, // one more than the number of the call of `eq` for two iterators that is being written, if their items are of two types
     pub eq_by_ref: bool, // the program compares some `&T` with something in a way of its own
     pub for_refs: HashMap<String, Vec<(&'static str, Ty)>>, // by type: which of what Ruby asks for by name a `&` or a Box of it has instead, see `is_lent`

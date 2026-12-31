@@ -1,0 +1,17 @@
+Box u8 | by &Box u8 | Box u8
+Box &u8 | by &Box &u8 | Box &u8
+&u8 | by &&u8 | &u8
+&Box u8 | by &&Box u8 | &Box u8
+&mut Box u8 | m &mut Box u8 | by &mut Box u8
+&mut Box &u8 | m &mut Box &u8 | by &mut Box &u8
+&mut &mut u8 | m &mut &mut u8 | by &mut &mut u8
+&mut u8 | m &mut u8 | by &mut u8
+Box Box u8 | by Box Box u8
+Box &u8 | by Box &u8
+Box u8 | by Box u8
+Box Box u8 | by &Box Box u8
+Box &u8 | by &Box &u8
+Box u8 | by &Box u8
+by &mut Box Box u8 | by &mut Box u8
+by &mut Box &u8 | by &mut &u8
+by &mut Box u8 | by &mut u8

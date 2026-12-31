@@ -80,7 +80,7 @@ pub struct Slot {
 // calls it for types of std's.
 const PENDING: [char; 3] = ['\u{1}', '\u{3}', '\u{5}']; // what `resolve` fills in
 const ITSELF: &str = "="; // what a slot has in `native` if the object inside is one that has the same slot
-
+const ASKED_OF_ITERATORS: [&str; 5] = ["size_hint", "nth", "next_back", "nth_back", "len"];
 const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
 
 // What hands a method that takes the cell of its `self` both.
@@ -409,6 +409,18 @@ impl Gen {
                 }
             }
         }
+        // What std's Iterator asks a type for by these names is no method of another trait, nor one of the type's own.
+        let named = |tr: &str| p.impls.iter().filter(|im| im.trait_ty.as_ref().is_some_and(|t| is_con(t, tr))).map(|im| con_name(&im.self_ty)).collect::<HashSet<String>>();
+        self.iterators = named("Iterator");
+        if !self.iterators.is_empty() {
+            for im in &p.impls {
+                let Some(t) = im.trait_ty.as_ref().map(con_name).filter(|t| self.cx.own_trait(t)) else { continue };
+                let name = con_name(&im.self_ty);
+                if self.iterators.contains(&name) || im.generics.iter().any(|g| g.name == name) {
+                    self.clashes.extend(ASKED_OF_ITERATORS.iter().filter(|f| seen.contains_key(**f)).map(|f| format!("{}::{}", t, f)));
+                }
+            }
+        }
         // A default method comes from a module, and the reader of a field `id` would hide its `id`.
         let mut fields: HashMap<&str, HashSet<&str>> = HashMap::new();
         for s in &p.structs {
@@ -512,6 +524,8 @@ impl Gen {
                     op.to_string()
                 } else if self.cx.traits.contains_key(trait_name) {
                     self.slot_name(trait_name, &f.name)
+                } else if trait_name.is_empty() && ASKED_OF_ITERATORS.contains(&f.name.as_str()) && self.iterators.contains(owner) {
+                    format!("own_{}", f.name)
                 } else if on_user {
                     method_ident(&f.name)
                 } else {

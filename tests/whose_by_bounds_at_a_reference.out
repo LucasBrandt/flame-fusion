@@ -1,0 +1,120 @@
+a
+Q.go A(0)
+Q.go A(0)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.go M(9)
+Q.go M(9)
+Q.iter whose_by_bounds_at_a_reference::M
+b
+Q.iter whose_by_bounds_at_a_reference::A
+Q.go A(1)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter &str
+Q.go "z"
+Q.iter &str
+c
+Q.us A(1)
+Q.go A(1)
+Q.go A(1)
+Q.us A(1)
+Q.us A(1)
+Q.go A(1)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.us 2
+Q.go 2
+Q.go 2
+Q.us 2
+Q.us 2
+Q.go 2
+Q.iter i32
+Q.us "x"
+Q.go "x"
+Q.go "x"
+Q.us "x"
+Q.us "x"
+Q.go "x"
+Q.iter &str
+Q.us "y"
+Q.go "y"
+Q.go "y"
+Q.us "y"
+Q.us "y"
+Q.go "y"
+Q.iter alloc::string::String
+Q.us true
+Q.go true
+Q.go true
+Q.us true
+Q.us true
+Q.go true
+Q.iter bool
+d
+Q.us A(1)
+Q.go A(1)
+Q.go A(1)
+Q.go A(1)
+e
+Q.go A(1)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter whose_by_bounds_at_a_reference::A
+Q.go "x"
+Q.iter &str
+Q.iter &str
+Q.iter &str
+Q.iter &str
+Q.go A(1)
+Q.iter alloc::boxed::Box<whose_by_bounds_at_a_reference::A>
+Q.iter alloc::boxed::Box<whose_by_bounds_at_a_reference::A>
+Q.iter alloc::boxed::Box<whose_by_bounds_at_a_reference::A>
+Q.iter alloc::boxed::Box<whose_by_bounds_at_a_reference::A>
+f
+Q.swap whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.go A(1)
+Q.swap i32
+Q.swap i32
+Q.swap i32
+Q.go 3
+Q.swap &str
+Q.swap &str
+Q.swap &str
+Q.go "x"
+Q.swap whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.go A(3)
+g
+Q.go A(1)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.go A(1)
+Q.go A(1)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.go A(1)
+Q.go A(1)
+Q.iter whose_by_bounds_at_a_reference::A
+Q.iter whose_by_bounds_at_a_reference::A
+Q.swap whose_by_bounds_at_a_reference::A
+Q.go A(1)
+Q.go 4
+Q.iter i32
+Q.iter i32
+Q.swap i32
+Q.go 4
+h
+h
+h
+h
+new
+i
+7
+7
+9
+9
+9

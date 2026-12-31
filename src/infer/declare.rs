@@ -208,6 +208,9 @@ impl Cx {
                     self.for_pins.insert(f.name.clone());
                 }
                 *self.named.entry(f.name.clone()).or_insert(0) += 1;
+                if trait_name.is_empty() && matches!(f.self_kind, SelfKind::Value | SelfKind::Mut) && (std_may_have(&f.name) || self.methods.contains_key(&format!("Iter::{}", f.name))) {
+                    self.after_std.insert(f.name.clone());
+                }
             }
         }
         id

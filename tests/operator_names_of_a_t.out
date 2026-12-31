@@ -1,0 +1,26 @@
+Q.add 1 Q.neg
+Q.add 2
+Q.add 1 Q.neg
+Q.add 2
+Q.add 1 Q.neg
+Q.add 2
+Q.add 1 Q.neg
+Q.add 2
+Q.shl 1
+Q.shl 2 Q.add 3 Q.neg
+Q.bitand 4
+Q.add 5 Q.bitand 6
+Q.shl 1
+Q.shl 2 Q.add 3 Q.neg
+Q.bitand 4
+Q.add 5 Q.bitand 6
+Q.shl 1
+Q.shl 2 Q.add 3 Q.neg
+Q.bitand 4
+Q.add 5 Q.bitand 6
+Q.shl 1
+16
+7
+true
+Q.add 1 Q.shl 1
+Q.shl 4
