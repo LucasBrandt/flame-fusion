@@ -29,6 +29,7 @@ module Rust
     def most = @size || Float::INFINITY
     def deep_dup = self
     def in_place? = false
+    def enums? = false # Is there an enum in it that has something in it, not counting what it only points at?
     def whole = false # is it a plain number of so many bits?
     # All of its bytes as one String, if it is nothing but such numbers and that is quickly done.
     def image(_value) = nil
@@ -289,6 +290,7 @@ module Rust
     def told_size = @item.told_size * @count
     def loose? = @item.loose?
     def in_place? = true
+    def enums? = @item.enums?
     def plain? = @item.plain?
     def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
     def met(v) = v.empty? ? nil : @item.met(v[0])
@@ -452,6 +454,7 @@ module Rust
   class TupleType < Type
     def initialize(name, size, align, *items) = (super(name, size, align); @items = items)
     def in_place? = true
+    def enums? = @items.any? { |_, type| type.enums? }
     def plain? = @items.all? { |_, type| type.plain? }
     def parts(_) = @items.each_with_index.map { |(at, type), i| [at, type, i] }
     def sub(v, i) = v.ref_at(i)
@@ -509,6 +512,7 @@ module Rust
     end
 
     def in_place? = true
+    def enums? = @enums.nil? ? @enums = @fields.any? { |_, type, _| type.enums? } : @enums
     # The number that is all there is in a `struct Tag(u8)`.
     def sole = @sole.nil? ? @sole = @fields.size == 1 && @fields[0][1].instance_of?(ScalarType) && @fields[0][1].size == size && @fields[0][1] : @sole
     def number_in(v) = v.instance_variable_get(@fields[0][2]).then { |x| x if x.is_a?(::Integer) || x.is_a?(::Float) }
@@ -596,6 +600,7 @@ module Rust
     def parts(v) = v.is_a?(Garbled) ? [] : variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
     def tag_of(v) = v.is_a?(Garbled) || !(number = variant(v)[0]) ? [] : Array.new(@tag[1]) { |i| [@tag[0] + i, (number >> (8 * i)) & 0xff] }
     def handle? = false
+    def enums? = !numbered?
 
     # A number written where others of its values say which variant it is may make it another one: `None` is a 0 in an
     # `Option<NonZeroU16>`.
@@ -664,6 +669,7 @@ module Rust
   class WrapType < Type
     def initialize(name, inner, klass) = (super(name, inner.sized? ? inner.size : nil, inner.align); @inner, @klass = inner, klass)
     def in_place? = true
+    def enums? = @inner.enums?
     # Is this the thing itself, and not an UnsafeCell with it inside?
     def wraps?(x) = x.is_a?(@klass) || !x.v.is_a?(@klass)
     def loose? = @inner.loose?
@@ -1040,6 +1046,14 @@ module Rust
       new
     end
 
+    # The same for the enums in something that stays where it is and gets new contents.
+    def self.follow_in(new, old, type)
+      return follow(new, old, type) if type.is_a?(EnumType)
+      return if new.nil? || old.nil? || old.equal?(new)
+      return old.each_with_index { |x, i| follow_in(new[i], x, type.item) } if type.is_a?(ArrayType)
+      type.parts(old).each { |_, t, key| follow_in(part_of(new, key), part_of(old, key), t) if t.enums? }
+    end
+
     # Has somebody pointed to a part of any?
     class << self
       attr_accessor :into_enums
@@ -1051,7 +1065,7 @@ module Rust
 
     # The same for whatever lies in there itself.
     def self.into(new, old, type)
-      return follow(new, old, type) if type.is_a?(EnumType) && new
+      return follow(new, old, type) if type.is_a?(EnumType)
       return if !type.in_place? || old.nil? || old.frozen? || old.equal?(new)
       new = nil unless old.instance_of?(new.class)
       lead(old, new)
@@ -1069,7 +1083,7 @@ module Rust
         next unless mem.is_a?(Mem) && mem.owner.equal?(old)
         case iv
         when :@Mems then mem.by_key&.each { |key, m| m.lies_in(new, new && IndexRef.new(new, key)) }
-        when :@Mem, :@Mem_in, :@buffer then mem.lies_in(new, new && Cell.new(new))
+        when :@Mem, :@Mem_in, :@buffer then mem.lies_in(new, new && (mem.slots[0]&.last.equal?(old) ? new : Cell.new(new))) # (a Cell of the program's is itself what it is in)
         else mem.lies_in(new, new && FieldRef.new(new, :"@#{iv[5..]}"))
         end
         mem.owner = new if new
@@ -1344,9 +1358,11 @@ module Rust
 
     def put(cell, type, x)
       if type.in_place? && (cell.is_a?(Window) || (@owner && !cell.is_a?(IndexRef) && !cell.is_a?(FieldRef)))
-        cell.v.replace(x) unless cell.v.equal?(x)
+        return if cell.v.equal?(x)
+        Mem.follow_in(x, cell.v, type) if type.enums?
+        cell.v.replace(x)
       else
-        cell.v = x
+        cell.v = type.instance_of?(EnumType) ? Mem.follow(x, cell.v, type) : x
       end
       nil
     end

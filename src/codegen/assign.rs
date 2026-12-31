@@ -140,17 +140,18 @@ impl Gen {
         // one is in place all the same.
         let waiting = v.strip_prefix("Rust.moved(").and_then(|v| v.split_once(", ")).map(|(tmp, _)| tmp.to_string()).filter(|tmp| self.operands.contains(tmp));
         // Who points into an enum here wants to see what comes.
-        let follows = self.cx.low && self.whole.contains(&target.id) && self.has_parts(&t) && match &target.kind {
+        let follows = self.cx.low && (self.whole.contains(&target.id) || matches!(&target.kind, ExprKind::Field(base, _) if self.through_raw(base))) && self.has_parts(&t) && match &target.kind {
             ExprKind::Path(_) => self.seen_at.contains(&target.id),
-            ExprKind::Field(base, _) => self.repeatable(base),
-            ExprKind::Unary(_, inner) => self.repeatable(inner),
+            ExprKind::Field(base, _) => self.repeatable(base) || self.has_cells(&t),
+            ExprKind::Unary(_, inner) => !is_con(&self.own_ty(inner), "*ptr") && self.repeatable(inner), // (`Mem#put` does it for a pointer)
             _ => false,
         };
         if follows {
             self.poke(&self.exact_ty(target));
         }
-        // (Of what is not in a variable only the numbers in it are looked after: that takes no layout.)
-        let layout = if follows && matches!(target.kind, ExprKind::Path(_)) { format!(", {}", self.type_ref(&self.exact_ty(target))) } else { String::new() };
+        // (Of what is not in a variable only the numbers in it are looked after, which takes no layout. A pointer to anything else in it
+        // may only be used if that is in a Cell.)
+        let layout = if follows && (matches!(target.kind, ExprKind::Path(_)) || self.has_cells(&t)) { format!(", {}", self.type_ref(&self.exact_ty(target))) } else { String::new() };
         let over = |old: &str, place: &str| if follows && !drops {
             format!("Rust::Mem.follow({}, {}{})", v, old, layout)
         } else if drops {
@@ -236,7 +237,7 @@ impl Gen {
                 self.live = self.through_raw(base);
                 let mut s = self.base(base, target.id);
                 let mut again = s.clone();
-                if drops && !self.repeatable(base) {
+                if (drops || follows) && !self.repeatable(base) {
                     again = self.temp();
                     s = format!("({} = {})", again, s);
                 }
