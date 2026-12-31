@@ -137,11 +137,15 @@ pub mod aarch64 {
         uint32x4_t [u32; 4] "L<4" u128 plain uint32x4_t [u32] vdupq_n_u32 vmovq_n_u32 vld1q_u32 vst1q_u32 vgetq_lane_u32 vsetq_lane_u32 vaddq_u32 vsubq_u32 vandq_u32 vorrq_u32 veorq_u32 vbicq_u32 vornq_u32 vceqq_u32 vcgtq_u32 vcgeq_u32 vcltq_u32 vcleq_u32 vtstq_u32;
         uint64x2_t [u64; 2] "Q<2" u128 plain uint64x2_t [u64] vdupq_n_u64 vmovq_n_u64 vld1q_u64 vst1q_u64 vgetq_lane_u64 vsetq_lane_u64 vaddq_u64 vsubq_u64 vandq_u64 vorrq_u64 veorq_u64 vbicq_u64 vornq_u64 vceqq_u64 vcgtq_u64 vcgeq_u64 vcltq_u64 vcleq_u64 vtstq_u64;
         int8x16_t [i8; 16] "c16" u128 signed uint8x16_t [u8] vdupq_n_s8 vmovq_n_s8 vld1q_s8 vst1q_s8 vgetq_lane_s8 vsetq_lane_s8 vaddq_s8 vsubq_s8 vandq_s8 vorrq_s8 veorq_s8 vbicq_s8 vornq_s8 vceqq_s8 vcgtq_s8 vcgeq_s8 vcltq_s8 vcleq_s8 vtstq_s8;
+        int16x8_t [i16; 8] "s<8" u128 signed uint16x8_t [u16] vdupq_n_s16 vmovq_n_s16 vld1q_s16 vst1q_s16 vgetq_lane_s16 vsetq_lane_s16 vaddq_s16 vsubq_s16 vandq_s16 vorrq_s16 veorq_s16 vbicq_s16 vornq_s16 vceqq_s16 vcgtq_s16 vcgeq_s16 vcltq_s16 vcleq_s16 vtstq_s16;
+        int32x4_t [i32; 4] "l<4" u128 signed uint32x4_t [u32] vdupq_n_s32 vmovq_n_s32 vld1q_s32 vst1q_s32 vgetq_lane_s32 vsetq_lane_s32 vaddq_s32 vsubq_s32 vandq_s32 vorrq_s32 veorq_s32 vbicq_s32 vornq_s32 vceqq_s32 vcgtq_s32 vcgeq_s32 vcltq_s32 vcleq_s32 vtstq_s32;
         uint8x8_t [u8; 8] "C8" u64 plain uint8x8_t [u8] vdup_n_u8 vmov_n_u8 vld1_u8 vst1_u8 vget_lane_u8 vset_lane_u8 vadd_u8 vsub_u8 vand_u8 vorr_u8 veor_u8 vbic_u8 vorn_u8 vceq_u8 vcgt_u8 vcge_u8 vclt_u8 vcle_u8 vtst_u8;
         uint16x4_t [u16; 4] "S<4" u64 plain uint16x4_t [u16] vdup_n_u16 vmov_n_u16 vld1_u16 vst1_u16 vget_lane_u16 vset_lane_u16 vadd_u16 vsub_u16 vand_u16 vorr_u16 veor_u16 vbic_u16 vorn_u16 vceq_u16 vcgt_u16 vcge_u16 vclt_u16 vcle_u16 vtst_u16;
         uint32x2_t [u32; 2] "L<2" u64 plain uint32x2_t [u32] vdup_n_u32 vmov_n_u32 vld1_u32 vst1_u32 vget_lane_u32 vset_lane_u32 vadd_u32 vsub_u32 vand_u32 vorr_u32 veor_u32 vbic_u32 vorn_u32 vceq_u32 vcgt_u32 vcge_u32 vclt_u32 vcle_u32 vtst_u32;
         uint64x1_t [u64; 1] "Q<1" u64 plain uint64x1_t [u64] vdup_n_u64 vmov_n_u64 vld1_u64 vst1_u64 vget_lane_u64 vset_lane_u64 vadd_u64 vsub_u64 vand_u64 vorr_u64 veor_u64 vbic_u64 vorn_u64 vceq_u64 vcgt_u64 vcge_u64 vclt_u64 vcle_u64 vtst_u64;
         int8x8_t [i8; 8] "c8" u64 signed uint8x8_t [u8] vdup_n_s8 vmov_n_s8 vld1_s8 vst1_s8 vget_lane_s8 vset_lane_s8 vadd_s8 vsub_s8 vand_s8 vorr_s8 veor_s8 vbic_s8 vorn_s8 vceq_s8 vcgt_s8 vcge_s8 vclt_s8 vcle_s8 vtst_s8;
+        int16x4_t [i16; 4] "s<4" u64 signed uint16x4_t [u16] vdup_n_s16 vmov_n_s16 vld1_s16 vst1_s16 vget_lane_s16 vset_lane_s16 vadd_s16 vsub_s16 vand_s16 vorr_s16 veor_s16 vbic_s16 vorn_s16 vceq_s16 vcgt_s16 vcge_s16 vclt_s16 vcle_s16 vtst_s16;
+        int32x2_t [i32; 2] "l<2" u64 signed uint32x2_t [u32] vdup_n_s32 vmov_n_s32 vld1_s32 vst1_s32 vget_lane_s32 vset_lane_s32 vadd_s32 vsub_s32 vand_s32 vorr_s32 veor_s32 vbic_s32 vorn_s32 vceq_s32 vcgt_s32 vcge_s32 vclt_s32 vcle_s32 vtst_s32;
     }
 
     // The larger ones, wherever they are.
@@ -225,6 +229,9 @@ pub mod aarch64 {
         vpadd_u8 uint8x8_t [u8; 8] |x, y| x.wrapping_add(y);
         vpadd_u16 uint16x4_t [u16; 4] |x, y| x.wrapping_add(y);
         vpadd_u32 uint32x2_t [u32; 2] |x, y| x.wrapping_add(y);
+        vpadd_s8 int8x8_t [i8; 8] |x, y| x.wrapping_add(y);
+        vpadd_s16 int16x4_t [i16; 4] |x, y| x.wrapping_add(y);
+        vpadd_s32 int32x2_t [i32; 2] |x, y| x.wrapping_add(y);
         vpmax_u8 uint8x8_t [u8; 8] |x, y| if x > y { x } else { y };
         vpmin_u8 uint8x8_t [u8; 8] |x, y| if x < y { x } else { y };
         vuzp1q_u8 uint8x16_t [u8; 16] |x, _y| x;
@@ -276,6 +283,44 @@ pub mod aarch64 {
     pub fn vqtbl1q_u8(table: uint8x16_t, at: uint8x16_t) -> uint8x16_t { uint8x16_t::of(looked_up(table.lanes(), at.lanes())) }
     #[rb("$2.map { |i| $1[i] || 0 }")]
     fn looked_up(table: [u8; 16], at: [u8; 16]) -> [u8; 16];
+
+    macro_rules! tables {
+        ($($r:ident: $one:ident; $($name:ident $table:ident ($($i:tt)+);)*)*) => { $($(
+            #[allow(non_camel_case_types)]
+            #[derive(Clone, Copy, Debug)]
+            #[repr(C)]
+            pub struct $table($(pub tables!(@ $i $r)),+);
+            pub fn $name(table: $table, at: $one) -> $one { $one::of(looked_up_in([$(table.$i.lanes()),+], at.lanes())) }
+        )*)* };
+        (@ $i:tt $r:ident) => { $r };
+    }
+    tables! {
+        uint8x16_t: uint8x16_t; vqtbl2q_u8 uint8x16x2_t (0 1); vqtbl3q_u8 uint8x16x3_t (0 1 2); vqtbl4q_u8 uint8x16x4_t (0 1 2 3);
+        uint8x8_t: uint8x8_t; vtbl2_u8 uint8x8x2_t (0 1); vtbl3_u8 uint8x8x3_t (0 1 2); vtbl4_u8 uint8x8x4_t (0 1 2 3);
+    }
+    pub fn vtbl1_u8(table: uint8x8_t, at: uint8x8_t) -> uint8x8_t { uint8x8_t::of(looked_up_in([table.lanes()], at.lanes())) }
+    #[rb("$1.flatten.then { |all| $2.map { |i| all[i] || 0 } }")]
+    fn looked_up_in<T, L>(tables: T, at: L) -> L;
+
+    // The upper halves of products, doubled. Only the lowest number squared does not fit.
+    macro_rules! doubled {
+        ($($name:ident $by:ident $dup:ident $r:ident [$t:ident; $n:literal] $wide:ident;)*) => { $(
+            pub fn $name(a: $r, b: $r) -> $r {
+                let (mut out, b) = (a.lanes(), b.lanes());
+                let mut i = 0;
+                while i < $n {
+                    out[i] = (out[i] as $wide * b[i] as $wide >> ($t::BITS - 1)).min($t::MAX as $wide) as $t;
+                    i += 1;
+                }
+                $r::of(out)
+            }
+            pub fn $by(a: $r, b: $t) -> $r { $name(a, $dup(b)) }
+        )* };
+    }
+    doubled! {
+        vqdmulh_s16 vqdmulh_n_s16 vdup_n_s16 int16x4_t [i16; 4] i32; vqdmulhq_s16 vqdmulhq_n_s16 vdupq_n_s16 int16x8_t [i16; 8] i32;
+        vqdmulh_s32 vqdmulh_n_s32 vdup_n_s32 int32x2_t [i32; 2] i64; vqdmulhq_s32 vqdmulhq_n_s32 vdupq_n_s32 int32x4_t [i32; 4] i64;
+    }
 
     // From lane n of `a` on, and on into `b`.
     #[rb("($1 >> $3) | (($2 << ($4 - $3)) & $5)")]
@@ -361,6 +406,22 @@ pub mod aarch64 {
         vaddw_u32 vaddl_u32 vmull_u32 vmlal_u32 vmovl_u32 vpaddlq_u32 vpadalq_u32 uint32x2_t uint32x4_t uint64x2_t [u64; 2];
     }
 
+    macro_rules! paired {
+        ($($name:ident $r:ident $w:ident [$t:ident; $n:literal];)*) => { $(
+            pub fn $name(x: $r) -> $w {
+                let x = x.lanes();
+                let mut out = [0 as $t; $n];
+                let mut i = 0;
+                while i < $n {
+                    out[i] = x[2 * i] as $t + x[2 * i + 1] as $t;
+                    i += 1;
+                }
+                $w::of(out)
+            }
+        )* };
+    }
+    paired! { vpaddl_u8 uint8x8_t uint16x4_t [u16; 4]; vpaddl_u16 uint16x4_t uint32x2_t [u32; 2]; vpaddl_u32 uint32x2_t uint64x1_t [u64; 1]; }
+
     // Checksums: the polynomial of zip and Ethernet, and Castagnoli's.
     const fn sums(polynomial: u32) -> [u32; 256] {
         let mut out = [0; 256];
@@ -401,9 +462,20 @@ pub mod aarch64 {
     #[allow(non_camel_case_types)]
     pub type p128 = u128;
     #[allow(non_camel_case_types)]
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy)]
     #[repr(C, align(16))]
     pub struct poly64x2_t(u128);
+    impl std::fmt::Debug for poly64x2_t {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_tuple("poly64x2_t").field(&(self.0 as u64)).field(&((self.0 >> 64) as u64)).finish()
+        }
+    }
+    #[allow(non_camel_case_types)]
+    #[derive(Clone, Copy, Debug)]
+    #[repr(C, align(8))]
+    pub struct poly64x1_t(u64);
+    pub fn vcreate_p64(x: u64) -> poly64x1_t { poly64x1_t(x) }
+    pub fn vcombine_p64(low: poly64x1_t, high: poly64x1_t) -> poly64x2_t { poly64x2_t(low.0 as u128 | (high.0 as u128) << 64) }
     pub fn vmull_p64(a: p64, b: p64) -> p128 {
         let mut out = 0;
         let mut i = 0;
