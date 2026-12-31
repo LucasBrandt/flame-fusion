@@ -126,7 +126,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   chain before `.rev()` its types (`wrapped_by`), for the adapters that `iter_ty` lists. `touch_all` makes no `poll` for types with more than two `&` around
   an argument, or an `Either` of pins would get one `&mut` more each time, without end: whoever calls it, or makes an object of it, has it made.
   A type of the program's that leads to a Pin or a Box gives what those have (`search_method`), and `is_pins` is the same for programs with a trait that has such a name.
-- `Ref`, `RefMut`, `PeekMut` and the guards of locks are types of their own (`is_guard`), with impls of their own, and one class in Ruby, `Rust::Guard`. It has a
+- `Ref`, `RefMut`, `PeekMut` and the guards of locks are types of their own (`is_guard`), with impls of their own, and one class in Ruby, `Rust::Guard`. A pointer to one is to the guard
+  or to what it leads to, and to a lock or what is in it: `Ptr.itself?` compares what is in what with the type's name. It has a
   `v` as a cell has, so a trait object of the guard itself is put in a cell first (`VTable::is_guard`), and `Rust.on`, which looks for the innermost
   thing, is `Rust.within` for their methods. In a program where nothing but guards is dropped, one that goes into a trait object, a closure, an iterator or an Rc says so
   (`Gen::keep_guard`), or nobody would give it back. A `dyn Deref` is one of those, an Rc or so; what the program has of that kind is refused.
@@ -247,6 +248,12 @@ Comparisons:
 - `impl PartialEq for &Dog`: Dog has none of its own then (rustc sees to that), so Dog's `==` in Ruby is this one, and lists, Options and derives find it.
   The same goes for PartialOrd, Ord, Hash, Display and Debug, for `&mut Dog`, `Box<Dog>` and `dyn Shape` (`Gen::is_lent`, `for_refs`). Refused is what one object cannot
   tell: two such impls, for `&Dog` and `&mut Dog`, say; one for a `&mut` to an enum; one for a `&E` where such a reference is a place with an address.
+- `Gen::note_order` finds types whose Ord and PartialOrd may disagree, or can be heard: only `Some(self.cmp(other))`, or a `cmp` that unwraps a
+  `partial_cmp` which always has an answer, makes them one. Then `runtime/orders.rb` goes std's way. A PartialOrd that is derived together with
+  Ord, or after it, asks `cmp` (`BY_CMP`, `Rust::OneOrder`); one derived before it, or on a type with type parameters, goes through the fields.
+  A LinkedList asks `eq` of its items and all other lists `ne`; inside of something else that cannot be told, and is refused if somebody wrote a `ne`.
+- `ptr::eq(self, other)` in the `eq` of an enum: `==` on two that are somewhere passes the place on as `me` (`Gen::eq_in_place`). What compares them for
+  the program (`contains`, a list's `==`, a derived one) has only the enums, and stops if both are the same object and nothing else tells.
 - Items of two types, `[&Dog] == [Dog]`, are compared by a closure that asks the program's impl: `Gen::differ`, which has to see the references.
 - Ruby keeps a frozen copy of a String that becomes a key of a Hash or a member of a Set. Whatever leaves one for good
   goes through `thaw`: `into_iter`, `into_keys`, `drain_all`, `remove_entry`, `take_item`, not `iter` and `keys`.
@@ -625,6 +632,11 @@ Each with a program that shows it. Take one out when it is fixed.
 - An iterator that is used up drops its closures and itself in another order where one of them owns something with a destructor, if the
   closure is the one that `for_each`, `reduce` or `fold` got, or if there is a `chain`, `flatten`, `peekable` or `fuse` in between:
   `it.map(f).for_each(g)` drops g, f and it with rustc, and f, it, g here.
+- How often a HashMap asks the `hash` and `eq` of its keys, if those can be heard (they print or count). std hashes once for each call, and all keys that
+  are there when the table grows: 1 + 3 for the 4th key, 1 + 7 for the 8th, 1 + 14 for the 15th. Here `insert` takes 2 (3 if the key is there),
+  `entry(k).or_insert(..)` 4 or 5, `clone` one for each key (std: none), and Ruby's table hashes all of them again at the 9th key instead. A HashSet
+  asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
+- `iter.reduce(Ord::max)` on references to a type with a `max` of its own calls that, in rustc the `max` of references, which goes by `<`.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
   blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).
