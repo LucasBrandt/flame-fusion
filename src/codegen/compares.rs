@@ -294,6 +294,11 @@ impl Gen {
         }
     }
 
+    // `impl Ord for &Dog`, asked about a `&Dog`.
+    pub fn has_for_ref(&self, t: &Ty, tr: &str) -> bool {
+        self.for_refs.get(&con_name(t)).is_some_and(|l| l.iter().any(|(of, by)| *of == tr && self.cx.matches(by, t, &mut HashMap::new())))
+    }
+
     pub(super) fn has_loud_order(&mut self, t: &Ty) -> bool {
         self.compares_oddly(t, &|n| self.loud_orders.contains(n))
     }
@@ -302,6 +307,11 @@ impl Gen {
     pub(super) fn hash_into(&mut self, s: &str, t: &Ty, h: &str, ht: &Ty) -> String {
         if let Ty::Ref(x) | Ty::RefMut(x) = t {
             // Where somebody takes addresses, a reference to a number is a place.
+            if self.has_for_ref(t, "Hash") {
+                if let Some(c) = self.cx.callee(t, "hash", &vec![Ty::RefMut(Box::new(ht.clone()))]) {
+                    return format!("{}.{}({})", atom(s), self.name_ref(&c), h);
+                }
+            }
             let inner = if self.wants_cell(t) { format!("Rust.deref({})", strip_parens(s)) } else { s.to_string() };
             return self.hash_into(&inner, x, h, ht);
         }

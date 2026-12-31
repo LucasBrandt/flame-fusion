@@ -1356,6 +1356,23 @@ module Rust
     def downcast(tag) = @tag == tag ? Ok[v] : Err[self]
   end
 
+  # For a trait object with an Ord or a Hash of its own (`impl Ord for dyn Shape`): what Ruby asks for when it sorts, or looks up a key.
+  module Keyed
+    def <=>(other)
+      return cmp(other).discr if respond_to?(:cmp)
+      respond_to?(:partial_cmp) ? Rust.option_to_i(partial_cmp(other)) : super
+    end
+
+    def eql?(other) = self == other
+
+    def hash
+      return super unless respond_to?(:hash_into)
+      h = DefaultHasher.new
+      hash_into(h)
+      h.finish
+    end
+  end
+
   # A `dyn Any`, which keeps to itself what it is.
   # See `Rust.unsize`.
   module Seen
@@ -1695,13 +1712,14 @@ module Rust
     end
 
     # Where lengths can be trusted, different ones are all it takes.
-    def eq(other)
-      return compare(other) { |x, y| Rust.eq(x, y) ? 0 : 1 } == 0 unless trusted? && other.trusted? && hint[1] != other.hint[1]
+    # `same` is there if the items are of two types, and says what the program makes of that.
+    def eq(other, same = nil)
+      return compare(other) { |x, y| (same ? same.(x, y) : Rust.eq(x, y)) ? 0 : 1 } == 0 unless trusted? && other.trusted? && hint[1] != other.hint[1]
       Rust.in_spite([other, self], &:release)
       false
     end
 
-    def ne(other) = !eq(other)
+    def ne(other, same = nil) = !eq(other, same)
     def cmp(other) = Ordering.of(compare(other) { |x, y| x <=> y })
     def partial_cmp(other) = (c = compare(other) { |x, y| Rust.order(x, y) }) ? Some[Ordering.of(c)] : None
     def ordered?(op, other) = (c = compare(other) { |x, y| Rust.order(x, y) }) ? c.public_send(op, 0) : false

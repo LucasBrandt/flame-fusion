@@ -593,7 +593,7 @@ impl Gen {
         if let ("max" | "min" | "clamp" | "max_by" | "min_by" | "max_by_key" | "min_by_key" | "select_unpredictable", true) = (sig.name.as_str(), picks) {
             // The type may have its own idea of this.
             let (t, x, rest) = if sig.owner == "Any" { (callee.self_ty.clone(), recv, &args[..]) } else { (callee.args[0].clone(), args[0].as_str(), &args[1..]) };
-            if self.own_max.contains(&con_name(&t)) && matches!(t, Ty::Con(_, _)) {
+            if self.own_max.contains(&con_name(&t)) && (matches!(t, Ty::Con(_, _)) || self.has_for_ref(&t, "Ord")) {
                 if let Some(c) = self.cx.callee(&t, &sig.name, &Vec::new()) {
                     return format!("{}.{}({})", atom(x), self.name_ref(&c), rest.join(", "));
                 }

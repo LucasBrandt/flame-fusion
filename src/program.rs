@@ -91,6 +91,29 @@ const RUNTIME_TRAITS: [&str; 14] = [
     "Pointer", "DoubleEndedIterator", "ExactSizeIterator",
 ];
 
+// What Ruby and the runtime ask an object for, whichever reference led there.
+const BY_NAME: [&str; 6] = ["PartialEq", "PartialOrd", "Ord", "Hash", "Display", "Debug"];
+
+// What leads to `t` as `by` leads to a type like it: `&t` for a `&Dog`.
+fn held_by(by: &Ty, t: &Ty) -> Ty {
+    match by {
+        Ty::Ref(x) => ref_to(held_by(x, t)),
+        Ty::RefMut(x) => mut_to(held_by(x, t)),
+        Ty::Con(n, args) if unmark(by).is_some() => Ty::Con(n.clone(), std::iter::once(held_by(&args[0], t)).chain(args[1..].iter().cloned()).collect()),
+        _ => t.clone(),
+    }
+}
+
+// Can both be one type, whatever their parameters are?
+fn may_meet(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Con(n, x), Ty::Con(m, y)) => n == m && x.len() == y.len() && x.iter().zip(y).all(|(x, y)| may_meet(x, y)),
+        (Ty::Ref(x), Ty::Ref(y)) | (Ty::RefMut(x), Ty::RefMut(y)) => may_meet(x, y),
+        (Ty::Ref(_) | Ty::RefMut(_), Ty::Con(_, _)) | (Ty::Con(_, _), Ty::Ref(_) | Ty::RefMut(_)) | (Ty::Ref(_), Ty::RefMut(_)) | (Ty::RefMut(_), Ty::Ref(_)) => false,
+        _ => true,
+    }
+}
+
 // Writes `Name` as `::Name` for these names, wherever they are code and not text.
 fn unhide(text: &str, names: &Vec<String>) -> String {
     let chars: Vec<char> = text.chars().collect();
@@ -396,18 +419,49 @@ impl Gen {
         }
     }
 
+    // `impl PartialEq for &Dog` (or Box<Dog>): then Dog has none of its own, or it would have two with what std has for every `&T`.
+    // So what Ruby asks the Dog for by name, wherever it is, can be this one: it is the same object. But only if there is one for all
+    // that lead to it, and not if the `&mut` leads to something that needs a cell for that.
+    fn is_lent(&mut self, id: usize, trait_name: &str, line: usize) -> bool {
+        let t = &self.cx.sigs[id].self_ty;
+        if !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && unmark(t).is_none() {
+            return false;
+        }
+        let t = t.clone();
+        let bare = strip(&t);
+        let n = con_name(&bare);
+        if !self.cx.is_user(&n) && !is_dyn(&bare) {
+            return false;
+        }
+        let other = |i: &&ImplInfo| i.user && i.self_ty != t && con_name(&i.self_ty) == n && i.args.iter().all(|a| *a == i.self_ty) && may_meet(&strip(&i.self_ty), &bare);
+        if let Some(i) = self.cx.impls.get(trait_name).and_then(|l| l.iter().find(other)) {
+            die(line, &format!("`{}` for `{}` and another for `{}` are not supported: here both are the same object", trait_name, show(&t), show(&i.self_ty)));
+        }
+        if self.cx.derives(&n, trait_name) {
+            die(line, &format!("`{}` for `{}` next to a derived one is not supported", trait_name, show(&t)));
+        }
+        if matches!(behind_refs(&t), Ty::RefMut(_)) && self.kind(&bare) == Kind::Value {
+            die(line, &format!("`{}` for `{}` is not supported, where that is a cell", trait_name, show(&t)));
+        }
+        let name = BY_NAME.iter().find(|x| **x == trait_name).unwrap();
+        self.for_refs.entry(n).or_insert_with(Vec::new).push((name, t));
+        true
+    }
+
     fn name_method(&mut self, id: usize, f: &FnDef, owner: &str, trait_name: &str, im: &ImplDef) {
         let with_itself = im.trait_ty.as_ref().is_some_and(|t| payload(t).iter().all(|a| con_name(a) == "Self" || show(a) == show(&im.self_ty)));
-        if self.cx.sigs[id].user && with_itself && ["PartialEq", "PartialOrd", "Ord"].contains(&trait_name) && matches!(im.self_ty, Ty::Ref(_) | Ty::RefMut(_)) {
-            die(im.line, &format!("`{}` for a reference, and not for what is behind it, is not supported", trait_name));
-        }
+        let lent = with_itself && BY_NAME.contains(&trait_name) && !is_lib_line(im.line) && self.is_lent(id, trait_name, im.line);
         if owner.trim_start_matches("&mut ").trim_start_matches('&').starts_with("dyn ") {
             // The class is Object, so the name has to say whose method it is.
             self.cx.rnames[id] = format!("{}_on_{}", method_ident(&f.name), label(owner));
             return;
         }
         let by_ref = owner.starts_with('&');
-        let on_user = self.cx.is_user(owner);
+        if trait_name.starts_with("Partial") && !is_lib_line(im.line) {
+            let borrowed = |t: &Ty| matches!(t, Ty::Ref(_) | Ty::RefMut(_));
+            self.eq_by_ref = self.eq_by_ref || borrowed(&self.cx.sigs[id].self_ty) || self.cx.sigs[id].trait_args.iter().any(borrowed);
+        }
+        let on_user = self.cx.is_user(owner) || lent && !["Display", "Debug", "Hash"].contains(&trait_name);
         let op = if on_user { operator(trait_name) } else { "" };
         let base = match (trait_name, f.name.as_str()) {
             ("Display", _) => "fmt".to_string(),
@@ -616,6 +670,10 @@ impl Gen {
             rname
         };
         let in_cell = if self.cx.low && sig.self_kind != SelfKind::Static { self.cell_types(&self.cx.exact(&c.self_ty)) } else { Vec::new() };
+        if !in_cell.is_empty() && self.has_for_ref(&c.self_ty, &sig.trait_name) && (!["fmt", "fmt_debug", "hash_into"].contains(&base.as_str()) || self.instances.iter().any(|x| x.home == "Rust::Cellular" && x.base == base && x.self_args != show(&own))) {
+            // All cells have one `==`, that of what is in them, and it could not say where that is. Nor can two types have a `fmt` there.
+            die(self.line, &format!("`{}` for `{}` is not supported in a program that asks where a `{}` is", sig.trait_name, show(&sig.self_ty), name));
+        }
         // Not what a bare number has by that name: both can be asked of a number, see `on_cells`.
         let base = if in_cell.is_empty() || !sig.user || RUNTIME_TRAITS.contains(&sig.trait_name.as_str()) || !base.ends_with(in_name) {
             base
@@ -826,6 +884,9 @@ impl Gen {
             }
             self.runtime_methods(tr, t);
         }
+        for (tr, by) in self.for_refs.get(&con_name(t)).cloned().unwrap_or_default() {
+            self.runtime_methods(tr, &held_by(&by, t));
+        }
         if self.cx.only_by_mut(&mut_to(t.clone())) {
             self.runtime_methods("Iterator", &mut_to(t.clone()));
         }
@@ -930,9 +991,15 @@ impl Gen {
         let mut own = false;
         for (tr, method, base) in [("Display", "fmt", "fmt"), ("Debug", "fmt", "fmt_debug"), ("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("Ord", "cmp", "cmp"), ("Hash", "hash", "hash_into")] {
             let found = if self.cx.has_impl(object, tr) { self.cx.select(object, tr, &Vec::new(), method) } else { None };
-            if let Some(id) = found {
+            let mut found = found.map(|id| (id, object.clone()));
+            for (_, by) in self.for_refs.get(&con_name(object)).into_iter().flatten().filter(|(of, _)| *of == tr) {
+                let t = held_by(by, object);
+                let with = if tr.starts_with("Partial") { vec![t.clone()] } else { Vec::new() };
+                found = found.or_else(|| self.cx.select(&t, tr, &with, method).map(|id| (id, t)));
+            }
+            if let Some((id, object)) = found {
                 let free = self.cx.sigs[id].generics.iter().map(|_| con("DefaultHasher")).collect();
-                let instance = self.instance(&Callee { sig: id, args: free, self_ty: object.clone() });
+                let instance = self.instance(&Callee { sig: id, args: free, self_ty: object });
                 slots.push(Slot { base: base.to_string(), instance, native: "", how: ":self" });
                 own = true;
             }
@@ -1495,6 +1562,8 @@ impl Gen {
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         // What is compiled for the object itself, like `bytes(self)` of a `&mut dyn Read`, lives with the trait.
         let modules: String = v.traits.iter().filter(|t| self.for_objects.contains(*t)).map(|t| format!(", {}", type_name(t))).collect();
+        let sorts = v.slots.iter().any(|s| s.how == ":self" && ["partial_cmp", "cmp", "hash_into"].contains(&s.base.as_str()));
+        let modules = if sorts { format!(", Rust::Keyed{}", modules) } else { modules };
         if parts.is_empty() && modules.is_empty() {
             return format!("{}.new({}, \"{}\")", class, x, v.tag);
         }

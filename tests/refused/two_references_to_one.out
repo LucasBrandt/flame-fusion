@@ -1,0 +1,6 @@
+ref 1 Ref1
+mut 1
+Mut1
+Some(Ref1)
+Some(Mut1)
+[Box1]

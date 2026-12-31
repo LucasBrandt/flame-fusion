@@ -923,10 +923,30 @@ impl Gen {
     // the same type, which Ruby's own `==` is for.
     pub(super) fn items_eq(&mut self, a: &Ty, b: &Ty) -> Option<String> {
         let item = |t: &Ty| match strip(t) {
-            Ty::Con(n, args) if ["Vec", "Array", "VecDeque"].contains(&n.as_str()) => Some(strip(&args[0])),
+            Ty::Con(n, args) if ["Vec", "Array", "VecDeque"].contains(&n.as_str()) => Some(args[0].clone()),
             _ => None,
         };
         let (x, y) = (item(a)?, item(b)?);
+        self.differ(&x, &y)
+    }
+
+    // If only the program knows how to compare an `x` with a `y`: a closure that asks it.
+    pub(super) fn differ(&mut self, x: &Ty, y: &Ty) -> Option<String> {
+        if self.eq_by_ref {
+            let (x, y) = (self.cx.full(x), self.cx.full(y));
+            if show(&x) == show(&y) {
+                return None;
+            }
+            // `impl PartialEq<Dog> for &Dog`, or what std has: a `&A` is compared with a `&B` as an A is with a B.
+            if self.cx.select(&x, "PartialEq", &vec![y.clone()], "eq").is_some_and(|i| self.cx.sigs[i].user) {
+                let c = self.cx.callee_in(&x, &con1("PartialEq", y), "eq")?;
+                return Some(format!("->(a, b) {{ {} }}", self.call_sig(&c, "a", &vec!["b".to_string()], &con("bool"))));
+            }
+            if let (Ty::Ref(x) | Ty::RefMut(x), Ty::Ref(y) | Ty::RefMut(y)) = (&x, &y) {
+                return self.differ(x, y);
+            }
+        }
+        let (x, y) = (strip(x), strip(y));
         if show(&x) == show(&y) {
             return None;
         }

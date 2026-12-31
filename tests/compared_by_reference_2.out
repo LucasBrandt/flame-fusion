@@ -1,0 +1,54 @@
+<eq 1 1><ne>true false
+<eq NaN NaN><eq NaN NaN>false false
+<ne><ne>false true
+<eq 1 1><ne>true true
+<eq 1 1><eq 1 2>true true
+<eq 1 1><eq 1 2>false false
+<lt><cmp>true true
+<cmp><cmp>true false
+<val><val>true
+<mut>true
+<eq 1 2><eq 1 2><eq NaN NaN>false false
+<eq 1 1>true
+<eq 1 1><eq 1 1>true true
+<ne>true
+<eq 1 2>false
+<eq 1 1>true
+<eq 1 1><eq 2 2>true
+<ne>true
+<eq 1 1>true
+<cmp>Some(Less)
+<eq 1 1><eq 2 1>2
+<ne><ne>1
+<eq 1 1><eq 3 3>true true
+<eq 1 1><eq 1 2><eq 1 1>
+<eq 1 1><eq 1 1>true true
+20
+true false true
+true false
+Some(1) 2
+<max>2 2
+<max>2 Greater
+Less
+<max><max>3
+[1, 2, 3]
+[3, 2, 1] true
+Ok(2) Err(0)
+1 2
+Some(1) a
+Greater true
+2
+[true, false, true]
+[("c", 1), ("a", 0)]
+2 1
+true true
+Greater true
+2 b
+true true
+true true
+false
+true false
+true false
+true
+true
+same

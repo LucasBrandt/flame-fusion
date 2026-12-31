@@ -698,9 +698,21 @@ impl Gen {
         if sig.owner == "Iter" && ["eq", "ne", "partial_cmp", "lt", "le", "gt", "ge"].contains(&name) && args.len() == 1 {
             let (mine, theirs) = (self.cx.item_of(&recv_ty), self.cx.item_of(&self.own_ty(&args[0])));
             if let (Some(a), Some(b)) = (mine, theirs) {
-                let (a, b) = (strip(&self.cx.full(&a)), strip(&self.cx.full(&b)));
-                if show(&a) != show(&b) && self.cx.is_user(&con_name(&a)) {
-                    die(e.line, &format!("comparing iterators over `{}` and `{}` is not supported", show(&a), show(&b)));
+                let (whole_a, whole_b) = (self.cx.full(&a), self.cx.full(&b));
+                let (a, b) = (strip(&whole_a), strip(&whole_b));
+                if show(&a) != show(&b) && self.cx.is_user(&con_name(&a)) || self.eq_by_ref && show(&whole_a) != show(&whole_b) && self.differ(&whole_a, &whole_b).is_some() {
+                    let same = if name == "eq" || name == "ne" { self.differ(&whole_a, &whole_b) } else { None };
+                    if let (Some(same), false) = (&same, self.comparing == e.id + 1) {
+                        let outer = std::mem::replace(&mut self.comparing, e.id + 1);
+                        let call = self.method_call(e, recv, name, args, elide);
+                        self.comparing = outer;
+                        if let Some(call) = call.strip_suffix(')') {
+                            return format!("{}, {})", call, same);
+                        }
+                    }
+                    if same.is_none() || self.comparing != e.id + 1 {
+                        die(e.line, &format!("comparing iterators over `{}` and `{}` is not supported", show(&a), show(&b)));
+                    }
                 }
             }
         }
@@ -947,6 +959,11 @@ impl Gen {
                 return if name == "ne" { format!("!{}", s) } else if op.is_empty() { s } else { format!("Rust.holds?({}, :{})", s, op) };
             }
         }
+        if (name == "eq" || name == "ne") && !sig.user && args.len() == 1 && sig.owner != "Iter" {
+            if let Some(eq) = self.items_eq(&recv_ty, &self.own_ty(&args[0])) {
+                return format!("{}Rust.same_items?({}, {}, {})", if name == "ne" { "!" } else { "" }, strip_parens(r), self.rv(&args[0]), eq);
+            }
+        }
         if (!op.is_empty() || name == "ne") && sig.owner == "Any" {
             let with = strip(&self.own_ty(&args[0]));
             if con_name(&with) != con_name(&strip(&recv_ty)) {
@@ -976,8 +993,8 @@ impl Gen {
         if name == "max" || name == "min" {
             // Of owned items, these ask the items themselves.
             let item = payload(&recv_ty).first().cloned();
-            if let (Some(t @ Ty::Con(_, _)), "Iter") = (&item, sig.owner.as_str()) {
-                if self.own_max.contains(&con_name(t)) {
+            if let (Some(t), "Iter") = (&item, sig.owner.as_str()) {
+                if self.own_max.contains(&con_name(t)) && (matches!(t, Ty::Con(_, _)) || self.has_for_ref(t, "Ord")) {
                     if let Some(c) = self.cx.callee(t, name, &Vec::new()) {
                         return format!("{}.reduce {{ |a, b| a.{}(b) }}", atom(r), self.name_ref(&c));
                     }

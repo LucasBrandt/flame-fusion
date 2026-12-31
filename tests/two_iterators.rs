@@ -1,4 +1,3 @@
-// refused: comparing iterators over
 #[derive(PartialEq)]
 struct A(i32);
 impl PartialEq<i32> for A {

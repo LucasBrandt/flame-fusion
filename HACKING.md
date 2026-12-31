@@ -235,6 +235,10 @@ Order of evaluation, and who drops what:
 
 Comparisons:
 
+- `impl PartialEq for &Dog`: Dog has none of its own then (rustc sees to that), so Dog's `==` in Ruby is this one, and lists, Options and derives find it.
+  The same goes for PartialOrd, Ord, Hash, Display and Debug, for `&mut Dog`, `Box<Dog>` and `dyn Shape` (`Gen::is_lent`, `for_refs`). Refused is what one object cannot
+  tell: two such impls, for `&Dog` and `&mut Dog`, say; one for a `&mut` to an enum; one for a `&E` where such a reference is a place with an address.
+- Items of two types, `[&Dog] == [Dog]`, are compared by a closure that asks the program's impl: `Gen::differ`, which has to see the references.
 - Ruby keeps a frozen copy of a String that becomes a key of a Hash or a member of a Set. Whatever leaves one for good
   goes through `thaw`: `into_iter`, `into_keys`, `drain_all`, `remove_entry`, `take_item`, not `iter` and `keys`.
 - `sort_by(|a, b| a.partial_cmp(b).unwrap_or(Equal))` with a NaN, or an Ord written like that, is no order, and what std

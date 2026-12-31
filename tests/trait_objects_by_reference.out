@@ -1,0 +1,24 @@
+true false true
+true false
+true true
+false false false
+[Ref2, Ref1, Ref1, Ref1]
+[Ref2, Ref1] ref 2
+ref 1
+2
+2
+{Ref2, Ref1}
+2 true
+[2, 1]
+[2, 1, 1, 1]
+[2, 1]
+[1]
+true
+2
+Box3 box 3
+Some(Box3) Box3
+box 3 L { b: Box3 }
+[Box1]
+true false
+true false
+true
