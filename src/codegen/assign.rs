@@ -139,7 +139,22 @@ impl Gen {
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
         // one is in place all the same.
         let waiting = v.strip_prefix("Rust.moved(").and_then(|v| v.split_once(", ")).map(|(tmp, _)| tmp.to_string()).filter(|tmp| self.operands.contains(tmp));
-        let over = |old: &str, place: &str| if drops {
+        // Who points into an enum here wants to see what comes.
+        let follows = self.cx.low && self.whole.contains(&target.id) && self.has_parts(&t) && match &target.kind {
+            ExprKind::Path(_) => self.seen_at.contains(&target.id),
+            ExprKind::Field(base, _) => self.repeatable(base),
+            ExprKind::Unary(_, inner) => self.repeatable(inner),
+            _ => false,
+        };
+        if follows {
+            self.poke(&self.exact_ty(target));
+        }
+        // (Of what is not in a variable only the numbers in it are looked after: that takes no layout.)
+        let layout = if follows && matches!(target.kind, ExprKind::Path(_)) { format!(", {}", self.type_ref(&self.exact_ty(target))) } else { String::new() };
+        let over = |old: &str, place: &str| if follows && !drops {
+            format!("Rust::Mem.follow({}, {}{})", v, old, layout)
+        } else if drops {
+            let v = &if follows { format!("Rust::Mem.follow({}, {}{})", v, old, layout) } else { v.to_string() };
             let old = &if cuts.is_empty() { old.to_string() } else { format!("({}{})", cuts, old) };
             let new = free_name("new", place);
             // Working out the old one may panic, and the new one is still ours then.
@@ -182,8 +197,8 @@ impl Gen {
                         }
                         let s = self.hold(inner);
                         match self.kind(t) {
-                            Kind::Value if drops => format!("Rust.reset({}, {})", s, v),
-                            Kind::Value => format!("{}.v = {}", atom(&s), v),
+                            Kind::Value if drops && !follows => format!("Rust.reset({}, {})", s, v),
+                            Kind::Value => format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)), &format!("{}.v", atom(&s)))),
                             Kind::InPlace => self.move_in(&s, v, t),
                         }
                     }
@@ -310,6 +325,12 @@ impl Gen {
     fn stays_put(&self, t: &Ty) -> bool {
         let name = con_name(t);
         self.kind(t) == Kind::InPlace && !is_mark(t, "Box") && (["tuple", "Array", "Vec", "String"].contains(&name.as_str()) || self.cx.structs.contains_key(&name) && self.cx.is_user(&name))
+    }
+
+    // Is this an enum that has something in it?
+    fn has_parts(&self, t: &Ty) -> bool {
+        let name = con_name(t);
+        !is_borrow(t) && (["Option", "Result", "Poll", "Bound", "ControlFlow"].contains(&name.as_str()) || self.cx.enums.get(&name).is_some_and(|e| e.variants.iter().any(|v| !v.fields.is_empty())))
     }
 
     // Can what is in a variable of this type go, and leave the place behind for something else?

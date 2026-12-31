@@ -1,0 +1,16 @@
+6 Some(6)
+3 A(3, 4)
+Some(7) Some(7)
+Some(8)
+yy Some("yy")
+1 3 Some((1, 2)) Some((3, 4))
+Some(1) 1
+Some((3, 4)) 1
+five (5, "five") Some((6, "six"))
+2 2 2 2
+2 In { x: 2, l: [2, 2] }
+2
+3 3 4 2
+4 In { x: 3, l: [3, 3] }
+5
+Out { i: In { x: 3, l: [3, 3] }, o: Some(5), t: (4, In { x: 4, l: [4, 4] }), s: "2" }

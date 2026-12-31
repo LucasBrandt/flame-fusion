@@ -377,7 +377,10 @@ module Rust
   class Struct
     # What was in the other one is here now, but this one stays where it is.
     def replace(other)
-      return other.__fill(self) if other.instance_of?(self.class) # (then it is no Through)
+      if other.instance_of?(self.class) # (then it is no Through)
+        Mem.each_enum(self, other) { |old, new| Mem.follow(new, old) } if Mem.into_enums
+        return other.__fill(self)
+      end
       other = other.deep_dup if other.frozen? && other.is_a?(Through)
       other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@Mem) || iv.equal?(:@Part) }
       self
@@ -1028,6 +1031,57 @@ module Rust
       mem.slots[0] = [mem.slots[0][0], Cell.new(list)]
     end
 
+    # An enum is another object for everything that it ever is. Who points to a part of it has a part of the new one now.
+    def self.follow(new, old, type = nil)
+      return new if !(type || into_enums) || old.equal?(new) || old.frozen? || !old.is_a?(Enum)
+      same = old.instance_of?(new.class) && !new.frozen?
+      lead(old, same ? new : nil, false)
+      type&.parts(old)&.each { |_, t, key| into(same ? new.instance_variable_get(key) : nil, old.instance_variable_get(key), t) }
+      new
+    end
+
+    # Has somebody pointed to a part of any?
+    class << self
+      attr_accessor :into_enums
+    end
+
+    def self.each_enum(a, b)
+      a.instance_variables.each { |iv| (x = a.instance_variable_get(iv)).is_a?(Enum) && yield(x, b.instance_variable_get(iv)) }
+    end
+
+    # The same for whatever lies in there itself.
+    def self.into(new, old, type)
+      return follow(new, old, type) if type.is_a?(EnumType) && new
+      return if !type.in_place? || old.nil? || old.frozen? || old.equal?(new)
+      new = nil unless old.instance_of?(new.class)
+      lead(old, new)
+      return old.each_with_index { |x, i| into(new && new[i], x, type.item) } if type.is_a?(ArrayType) && type.item.in_place?
+      type.parts(old).each { |_, t, key| into(new && part_of(new, key), part_of(old, key), t) } if type.instance_of?(StructType) || type.is_a?(TupleType)
+    end
+
+    def self.part_of(x, key) = key.is_a?(::Symbol) ? x.instance_variable_get(key) : x[key]
+
+    # Whoever points at this, or at one of its parts, points at that from now on.
+    def self.lead(old, new, whole = true)
+      old.instance_variables.each do |iv|
+        next unless iv.start_with?(whole ? "@Mem" : "@Mem_") || iv == :@buffer
+        mem = old.instance_variable_get(iv)
+        next unless mem.is_a?(Mem) && mem.owner.equal?(old)
+        case iv
+        when :@Mems then mem.by_key&.each { |key, m| m.lies_in(new, new && IndexRef.new(new, key)) }
+        when :@Mem, :@Mem_in, :@buffer then mem.lies_in(new, new && Cell.new(new))
+        else mem.lies_in(new, new && FieldRef.new(new, :"@#{iv[5..]}"))
+        end
+        mem.owner = new if new
+        new&.instance_variable_set(iv, mem)
+      end
+    end
+
+    def lies_in(new, cell)
+      @slots[0] = [@slots[0][0], cell || GONE] if @slots[0]
+      @owner = new if new
+    end
+
     def self.buffer_of(list) = (mem = list.instance_variable_get(:@buffer)) && mem.owner.equal?(list) ? mem : nil
     attr_writer :owner
 
@@ -1211,13 +1265,15 @@ module Rust
 
     # Stands where a number was, before something else was written over it.
     class Stale < BasicObject
-      def method_missing(*) = ::Kernel.raise(::Rust::Unsupported, "these bytes are in use as something else, through a pointer")
+      def initialize(why) = @why = why
+      def method_missing(*) = ::Kernel.raise(::Rust::Unsupported, @why)
       def respond_to_missing?(*) = false
       def nil? = false
       def is_a?(_) = false
       def ==(_) = method_missing
     end
-    STALE = Stale.new
+    STALE = Stale.new("these bytes are in use as something else, through a pointer")
+    BEYOND = Stale.new("a pointer is used outside of the memory that it came from")
 
     # Can this range be given to something else? Not if it is a part of what has no bytes, or belongs to somebody.
     def free?(at, size)
@@ -1477,7 +1533,24 @@ module Rust
     def slice(at, size, align) = Bytes.new(bytes(at, size)).slice(0, size, align)
   end
 
+  # Memory that ends before what a pointer says is there, as in `(*p).0` for a p that says more than there is.
+  class Torn
+    def initialize(mem) = @mem = mem
+    def load(at, type)
+      return @mem.load(at, type) if at >= 0 && at + type.size <= @mem.extent
+      type.is_a?(ArrayType) || type.is_a?(TupleType) || type.instance_of?(StructType) ? type.build(self, at).freeze : Mem::BEYOND
+    end
+  end
+
   NOTHING = Mem.new(0, 1)
+
+  # Where a part of an enum was that is another variant by now.
+  GONE = Object.new.tap do |x|
+    def x.v = raise(Unsupported, "a pointer into an enum that has become another variant")
+    def x.v=(_)
+      v
+    end
+  end
 
   class Mem
     # How much of this memory there is to show to C.
@@ -1661,6 +1734,7 @@ module Rust
       when FieldRef
         obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
         return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
+        Mem.into_enums ||= obj.is_a?(Enum)
         mem = Mem.of(obj, :"@Mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }
         # What a variant or a struct holds is part of it, and that may know where it is.
         if mem.home.nil? && obj.is_a?(Value) && (whole = obj.instance_variable_get(:@Mem)) && whole.owner.equal?(obj) && [EnumType, StructType].include?(whole.slots[0]&.first.class)
@@ -1798,7 +1872,7 @@ module Rust
       return @type.build(NOTHING, 0) if @mem.nil? && @type.sized? && @type.size == 0
       return elsewhere.v if @mem.nil?
       return @extra.call(@mem.load(@at, @extra.type)) if @extra.is_a?(Unsize)
-      return elsewhere.v if outside?
+      return elsewhere(true)&.v || Torn.new(@mem).load(@at, @type) if outside?
       @mem.load(@at, @type)
     end
 
@@ -1809,10 +1883,13 @@ module Rust
     end
 
     # A pointer that was a number once may go from one piece of memory to another.
-    def elsewhere
+    def elsewhere(torn = false)
       mem, at = @mem ? place : Mem.at(@at) || nowhere!
       mem, at = Mem.at(mem.addr + at) if at < 0 || at >= mem.extent
-      raise Unsupported, "a pointer is used outside of the memory that it came from" if mem.nil? || at == mem.extent || mem.equal?(@mem) && at == @at
+      if mem.nil? || at == mem.extent || mem.equal?(@mem) && at == @at
+        return if torn && mem && at.between?(0, mem.extent - 1) && !@type.is_a?(ScalarType)
+        raise Unsupported, "a pointer is used outside of the memory that it came from"
+      end
       Ptr.new(mem, at, @type, @extra)
     end
 
@@ -1885,6 +1962,7 @@ module Rust
     def live
       return text_mut if wide? && @type.str?
       return v if unsized? || @mem.nil? || @extra
+      return elsewhere(true)&.live || Torn.new(@mem).load(@at, @type) if @type.sized? && outside?
       x = @mem.load(@at, @type, true)
       return x unless x.nil? && @type.is_a?(RawType)
       # `(*p).write(x)` where a Vec has room, but nothing yet: a MaybeUninit is there all the same.
@@ -2071,6 +2149,7 @@ module Rust
     # References to values of enums that somebody has been given without their places: `list.iter().map(|(x, _)| x)`.
     # What has a text or a struct inside is never shared between copies, so one object is in one place. nil: cannot tell.
     def one_object?(o)
+      return if [self, o].any? { |p| p.mem.nil? || p.outside? }
       x, y = v, o.v
       return unless x.is_a?(Enum) && y.is_a?(Enum)
       return lost? || o.lost? ? false : nil unless x.equal?(y)
