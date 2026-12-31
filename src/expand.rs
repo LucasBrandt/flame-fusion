@@ -103,6 +103,28 @@ fn strip_brackets(args: &Vec<Tok>) -> Vec<Tok> {
     if args.len() > 2 { args[1..args.len() - 1].to_vec() } else { Vec::new() }
 }
 
+// The type that these tokens begin with, without its attributes: what a derive goes by. All types without fields are the same to it.
+fn shape_of(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> Option<Vec<String>> {
+    let toks = configured(toks, cfgs);
+    let at = visibility(&toks, macro_attrs(&toks, 0).0).1;
+    let it = item_at(&toks, at).filter(|it| ["struct", "enum", "union"].contains(&it.kind.as_str()))?;
+    let mut out = Vec::new();
+    let mut i = at;
+    while i < it.end {
+        if is(&toks, i, "#") && is(&toks, i + 1, "[") {
+            i = group_end(&toks, i + 1);
+            continue;
+        }
+        out.push(toks[i].text.clone());
+        i += 1;
+    }
+    let none = [&["(", ")", ";"][..], &["{", "}"], &[";"]].into_iter().find(|n| it.kind == "struct" && out.ends_with(&n.iter().map(|s| s.to_string()).collect::<Vec<_>>()));
+    if let Some(none) = none {
+        out.truncate(out.len() - none.len());
+    }
+    Some(out)
+}
+
 // A type as a derive macro gets to see it: without what a cfg turned off.
 fn configured(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> Vec<Tok> {
     if !toks.iter().any(|t| t.kind == T::Ident && (t.text == "cfg" || t.text == "cfg_attr")) {
@@ -296,10 +318,11 @@ impl Parser {
                 continue;
             };
             let mut rest = Vec::new();
-            // `#[test]` is a macro like any other, and has had its turn if it came first.
-            let had: Vec<&Attr> = attrs.list[..k].iter().filter(|a| a.name == "test").collect();
+            // `#[test]` and `#[derive(Clone)]` are macros like any other, and have had their turn if they came first.
+            let early = |a: &Attr| a.name == "test" || a.name == "derive";
+            let had: Vec<&Attr> = attrs.list[..k].iter().filter(|a| early(a)).collect();
             for (n, other) in attrs.list.iter().enumerate() {
-                if n != k && !(n < k && other.name == "test") {
+                if n != k && !(n < k && early(other)) {
                     let at = rest.len();
                     written(other, line, &mut rest);
                     rest[at].raw = other.args.first().map_or(String::new(), |t| t.raw.clone()); // still a comment
@@ -310,11 +333,17 @@ impl Parser {
             if !a.args.is_empty() && a.args[0].text == "=" {
                 die(self.call.line, "key-value macro attributes are not supported");
             }
+            let derived = had.iter().any(|a| a.name == "derive");
+            let before = if derived { shape_of(&toks[start..end].to_vec(), &cfgs) } else { None };
             let mut made = Vec::new();
             for t in had {
                 written(t, line, &mut made);
             }
-            made.extend(self.run_proc(id, Some(strip_brackets(&a.args)), rest));
+            let out = self.run_proc(id, Some(strip_brackets(&a.args)), rest);
+            if derived && (before.is_none() || shape_of(&out, &cfgs) != before) {
+                die(line, "a derive above a macro that changes the item is not supported; put it below");
+            }
+            made.extend(out);
             return Ran::Made(made, end);
         }
         if later { Ran::Later } else { Ran::Nothing }
@@ -689,7 +718,14 @@ impl Parser {
                     self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), vis);
                     self.lift_used(toks, it.name, it.end);
                 }
-                "fn" | "impl" if self.rich_fns => {
+                // `extern "C" { functions!(); }`
+                "extern" if (it.name..it.end).any(|i| is(toks, i, "!")) => {
+                    out.push(Part::Kept(at, it.name + 1));
+                    self.walk_in(toks, it.name + 1, it.end - 1, place, out);
+                    out.push(Part::Kept(it.end - 1, it.end));
+                    continue;
+                }
+                "fn" | "impl" | "const" if self.rich_fns => {
                     self.walk_body(toks, at, it.end, place, out);
                     continue;
                 }

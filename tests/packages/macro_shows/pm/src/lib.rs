@@ -28,3 +28,11 @@ pub fn sees(want: proc_macro::TokenStream, item: proc_macro::TokenStream) -> pro
     assert_eq!(want.to_string(), have);
     item
 }
+
+// Fails if there is any derive left, and gives a type without fields other brackets.
+#[proc_macro_attribute]
+pub fn no_derive(ends: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let text = item.to_string();
+    assert!(!text.contains("derive"), "{text}");
+    if ends.is_empty() { item } else { format!("{}{}", text.trim_end_matches(';'), ends).parse().unwrap() }
+}

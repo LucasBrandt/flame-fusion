@@ -13,6 +13,7 @@ fn main() {
         gamma 12u8) { println!("{p}"); }
     let (x, y) = via!(1 + 2 * 3, Vec<i32>, name, Some(_), -5, a b+ (c) , "d"); for p in x.iter().chain(y) { println!("{p}"); }
     println!("{}", apart::said());
+    println!("{}", derived());
     for p in ATTR.iter().chain(DERIVE) { println!("{p}"); }
 }
 // A derive that is done is gone, one that is still to come is there.
@@ -24,6 +25,24 @@ mod apart {
     #[derive(Clone)]
     pub struct Two;
     pub fn said() -> String { DERIVE.join("\n") }
+}
+
+// So is `#[derive(..)]`.
+#[derive(Debug, Default)]
+#[pm::no_derive({})]
+struct Braced;
+#[derive(Clone, Debug, Default)]
+#[pm::no_derive]
+#[allow(dead_code)]
+struct Same {
+    #[allow(unused)]
+    a: u8,
+}
+#[pm::no_derive(();)]
+#[allow(dead_code)]
+struct Tuple;
+fn derived() -> String {
+    format!("{:?} {:?}", Braced::default(), Same::default().clone())
 }
 
 // `#[test]` is an attribute that is gone once it had its turn, and the others are not.

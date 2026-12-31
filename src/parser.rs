@@ -3002,7 +3002,9 @@ impl Parser {
                 let ty = if self.eat(":") { Some(self.ty()) } else { None };
                 let init = if self.eat("=") { Some(self.expr()) } else { None };
                 let els = if self.eat("else") { Some(self.block()) } else { None };
-                self.expect(";");
+                if !self.is("}") {
+                    self.expect(";"); // the `$s:stmt` that was all of a block has none
+                }
                 stmts.push(Stmt::Let(pat, ty, init, els));
                 loose = false;
                 continue;
@@ -4299,8 +4301,15 @@ impl Parser {
                 };
             }
             "env" | "option_env" => {
-                let key = self.advance();
-                self.pos = end;
+                let key = match self.expr().kind {
+                    ExprKind::Str(s) => s,
+                    _ => die(line, &format!("{}! takes a string literal", name)),
+                };
+                if self.eat(",") && !self.is(close) {
+                    self.expr(); // what to say if there is none
+                    self.eat(",");
+                }
+                self.expect(close);
                 self.no_struct = saved;
                 let known = self.mods.crates[self.mods.krate].env.get(&key).cloned().or_else(|| read_env(&key));
                 let value = known.map(|v| self.mk(line, ExprKind::Str(v)));

@@ -724,7 +724,8 @@ impl Cx {
             }
         } else if let Some(e) = self.enums.get(n).cloned() {
             let mut variants = Vec::new();
-            let discrs = self.discriminants(n);
+            // `enum Thing { Only = size_of::<Thing>() as isize }`: with one variant, nothing hangs on its number.
+            let discrs = if e.variants.len() == 1 && e.repr.is_empty() { vec![0] } else { self.discriminants(n) };
             for v in &e.variants {
                 let types = self.fields_of(&e.generics, args, &v.fields);
                 variants.push(self.many(&types, busy)?);
