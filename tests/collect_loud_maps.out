@@ -1,0 +1,28 @@
+a map
+  drop 2a
+  drop 1a
+Ok({0: Loud(4, "a"), 1: Loud(3, "a")})
+  drop 4a
+  drop 3a
+a map that fails
+  drop 1b
+Err("bad 2")
+a hash map
+  drop 1c
+Some({1: Loud(3, "c")})
+sets
+  drop 4d
+Some({Loud(4, "d")})
+  drop 6e
+None
+both
+  drop 1f
+  drop 1g
+  drop 2g
+  drop 3g
+  drop 3f
+  drop 2f
+Ok((2, 3))
+end
+  drop 4d
+  drop 3c

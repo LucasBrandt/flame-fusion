@@ -32,19 +32,25 @@ impl Cx {
         Some(Ty::Con(last.clone(), p.gens.clone()))
     }
 
+    // `IResult::Err(x)`, `CapacityError::new(x)`: in an expression, a parameter's default means nothing.
+    fn wide(&self, name: &str) -> Ty {
+        let n = self.aliases.get(name).map(|a| a.generics.len()).or(self.structs.get(name).map(|s| s.generics.len()));
+        Ty::Con(name.to_string(), vec![con("_"); n.or(self.enums.get(name).map(|e| e.generics.len())).unwrap_or(0)])
+    }
+
     pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
         let mut last = canon[canon.len() - 1].clone();
         let mut owner = if canon.len() > 1 { canon[canon.len() - 2].clone() } else { String::new() };
         let mut given: Option<Ty> = None;
         if owner == "Self" || self.aliases.contains_key(&owner) {
-            let t = self.lower(&con(&owner));
+            let t = self.lower(&self.wide(&owner));
             owner = con_name(&t);
             given = Some(t);
         }
         // A variant may go by the name of an alias.
         let variant = self.enums.get(&owner).is_some_and(|e| e.variants.iter().any(|v| v.name == last));
         if !variant && (last == "Self" || self.aliases.contains_key(&last)) {
-            let t = self.lower(&con(&last));
+            let t = self.lower(&self.wide(&last));
             last = con_name(&t);
             given = Some(t);
         }
@@ -706,14 +712,7 @@ impl Cx {
             "Weak" if p.canon.contains(&"sync".to_string()) => "ArcWeak".to_string(),
             _ => name,
         };
-        let mut gens = p.owner_gens.clone();
-        if gens.is_empty() {
-            // `CapacityError::new(x)`: in an expression, a parameter's default means nothing.
-            let n = self.aliases.get(&name).map(|a| a.generics.len()).or(self.structs.get(&name).map(|s| s.generics.len()));
-            let n = n.or(self.enums.get(&name).map(|e| e.generics.len())).unwrap_or(0);
-            gens = vec![con("_"); n];
-        }
-        let low = self.lower(&Ty::Con(name.clone(), gens));
+        let low = self.lower(&if p.owner_gens.is_empty() { self.wide(&name) } else { Ty::Con(name.clone(), p.owner_gens.clone()) });
         let t = self.holes(&low);
         if let Ty::Con(n, args) = &t {
             if args.is_empty() {

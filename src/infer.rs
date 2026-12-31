@@ -811,7 +811,9 @@ impl Cx {
                 return !matches!(inner, Ty::Var(_));
             }
         }
-        if let ("Into", Some(to)) = (name.as_str(), args.first()) {
+        // (Unless there is an `impl Into<Result<i64, Error>> for Value`, which goes by the rule for all traits.)
+        let into = args.first().filter(|to| name == "Into" && (self.makes(&of, to) || self.impls_for(&of, &name, &args).is_empty()));
+        if let Some(to) = into {
             // `impl From<usize> for Options` is what makes a usize `Into<Options>`.
             if !self.is_user(&con_name(to)) {
                 // `impl Into<Vec<T>>`, given a list, has its items.

@@ -1724,6 +1724,10 @@ impl Gen {
         if let Some(add) = self.adder(t) {
             return format!("Rust::Filled.new({}) {{ |m, x| m{}([x]) }}", self.default_of(t), add);
         }
+        self.how_named(t, item, line)
+    }
+
+    fn how_named(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
         let s = self.collector(t, item, line);
         match s.find('(') {
             Some(at) => format!("[:{}, {}]", &s[..at], &s[at + 1..s.len() - 1]),
@@ -1737,7 +1741,7 @@ impl Gen {
             let class = self.class_ref(t);
             return format!("->(all) {{ {}.{}(all) }}", class, self.name_ref(&c));
         }
-        self.how(t, item, line)
+        self.how_named(t, item, line)
     }
 
     // A String of these, with the room that std gives it.
