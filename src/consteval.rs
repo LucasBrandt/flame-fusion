@@ -577,7 +577,8 @@ impl Cx {
                 let env = self.const_env(&at, &owner);
                 let v = self.const_vals.get(&at.key).ok_or(if at.in_trait { Stop::Unknown } else { Stop::Clever(e.line) })?;
                 // Once for each type: `T::NUM + 1` asks the types within the type, and whoever asks about one asks about the next.
-                let settled = !self.reading && !matches!(v.kind, ExprKind::Int(_, _)) && is_closed(&owner);
+                // (Not if it has a closure in it, or a future: how large one is may come out later.)
+                let settled = !self.reading && !matches!(v.kind, ExprKind::Int(_, _)) && is_closed(&owner) && !has_inside(&owner, &|x| is_mark(x, "closure") || is_mark(x, "Future"));
                 let question = if settled { format!("{}|{}{}", at.key, show(&owner), if at.in_trait { at.trait_args.iter().map(|a| format!("|{}", show(a))).collect() } else { String::new() }) } else { String::new() };
                 if let (true, Some(v)) = (settled, self.worked_out.borrow().get(&question)) {
                     return Ok(v.clone());

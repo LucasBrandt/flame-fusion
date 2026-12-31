@@ -1,4 +1,4 @@
-# 985 of 989 pass, 4 rejected, 0 wrong of rust-1.101.0
+# 986 of 989 pass, 3 rejected, 0 wrong of rust-1.101.0
 # compiled only: 2005 of 2020 pass, 14 rejected, 1 refused while running, 0 wrong
 anon-params/anon-params-edition-hygiene.rs reject: error: expected `:`, found `)`
 asm/asm-with-nested-closure.rs reject: error: there is no assembler in Ruby
@@ -8,7 +8,6 @@ asm/global-asm-isnt-really-a-mir-body.rs#emit_mir reject: error: there is no ass
 asm/global-asm-with-lifetimes.rs reject: error: there is no assembler in Ruby
 asm/naked-functions/ffi.rs reject: error: there is no assembler in Ruby
 asm/noreturn.rs reject: error: there is no assembler in Ruby
-associated-consts/issue-93775.rs#current reject: timeout
 consts/extra-const-ub/detect-extra-ub.rs#no_flag refuse: exit 1: /target/accepts/consts_extra-const-ub_detect-extra-ub.rs#no_flag.rb:in 'Rust::EnumType#build': these bytes are not a valid `PtrSized
 impl-trait/in-ctfe/array-len-size-of.rs reject: error: `returns_opaque` is not a constant
 impl-trait/method/resume-without-personality-issue-159980.rs reject: error: cannot infer the receiver type of `.method()`; add an annotation

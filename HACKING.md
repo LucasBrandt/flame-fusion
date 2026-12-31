@@ -169,6 +169,11 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - All crates of a program share one namespace of full names. The program's own items keep short
   names; a dependency's start with its crate's name, and are compiled only if something uses them.
 
+A type can be a thousand deep (`S<S<S<..>>>`), and then there are a thousand types. Whoever asks one of them something that it asks
+the type inside keeps the answer (`proved`, `projected`, `worked_out`, `drop_memo`, `layouts`), by what `show` makes of the type, if `is_closed` says that it
+is the same everywhere. Without that, work grows with the cube of the depth: tests/deep_types.rs has a kind of question each.
+Names made of types are cut after 120 letters and get a number (`Gen::label`).
+
 ## Values
 
 - `Kind::InPlace` types (structs, Vec, String) are mutated through the object itself. `Kind::Value`
