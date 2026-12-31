@@ -137,7 +137,7 @@ impl Cx {
                 let t = self.holes(&low);
                 match &t {
                     Ty::Fn(_, _) | Ty::RefMut(_) | Ty::Ref(_) => self.check(inner, &t),
-                    Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || n == "fnptr" || is_own(&t) => self.check(inner, &t),
+                    Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || n == "fnptr" || n == "std::BoxIn" || is_own(&t) => self.check(inner, &t),
                     Ty::Con(n, to) if n == "*ptr" => {
                         let from = self.infer(inner);
                         let mut same = false;

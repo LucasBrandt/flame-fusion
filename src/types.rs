@@ -1,6 +1,6 @@
 // Types as they are written down in `Ty`: marks on them, names, and what is somewhere inside.
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::ast::*;
 use crate::parser::is_binding;
@@ -102,6 +102,18 @@ pub fn finer(want: usize) {
     if FINE.load(Ordering::Relaxed) < want {
         std::panic::resume_unwind(Box::new(Finer(want)));
     }
+}
+
+// A `Vec<T, A>` in what works with any allocator A is taken for a plain Vec. If the program has an allocator of its own, all is read
+// again, and it is a `std::VecIn`.
+static ANY_MEMORY: AtomicBool = AtomicBool::new(false);
+
+pub fn any_memory() -> bool {
+    ANY_MEMORY.load(Ordering::Relaxed)
+}
+
+pub fn set_any_memory() {
+    ANY_MEMORY.store(true, Ordering::Relaxed);
 }
 
 // `*const T` or `*mut T`.

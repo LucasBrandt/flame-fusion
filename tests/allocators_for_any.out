@@ -1,0 +1,33 @@
+get 1 1
+1
+drop 1
+give 1 1
+get 8 2
+get 16 2
+give 8 2
+[1, 2, 3, 4, 5] 5
+[1, 2, 3, 4, 5] 5
+get 2 2
+24
+give 16 2
+give 2 2
+15
+get 1 1
+5
+5 3
+drop 3
+give 1 1
+get 1 1
+6
+8
+get 8 2
+get 16 2
+give 8 2
+get 10 2
+give 16 2
+5
+get 1 1
+8
+drop 8
+give 1 1
+give 10 2

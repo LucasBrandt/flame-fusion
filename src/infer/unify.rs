@@ -517,6 +517,8 @@ impl Cx {
                     self.has_as(&b, "Future");
                 } else if self.assumed > 0 && (is_int(n) && is_int(m) || is_float(n) && is_float(m)) {
                     die(self.assumed, &format!("cannot tell yet that this number is of type `{}` or `{}`; add an annotation", n, m));
+                } else if crate::types::any_memory() && [n, m].iter().any(|n| *n == "std::VecIn" || *n == "std::BoxIn") && !is_slice(&a) && !is_slice(&b) {
+                    die(0, "a Vec or Box of std's allocator goes to what works with any, in a program that has one of its own: that is not supported");
                 } else {
                     // `Box::new(vec![])` as a `Box<dyn Sink>`: the impl says what is in the list.
                     for (object, of, args) in [(n, &b, xs), (m, &a, ys)] {

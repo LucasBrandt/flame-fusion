@@ -261,7 +261,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   `&mut` has its fields where the bytes are (`StructType#through`). If it is numbers all through (`plain?`), a method of its own gets a copy, and what that
   changes is written back (`Through#on_copy`); what it lends of the copy becomes what is there instead (`lent`). The methods of any other are refused.
 - `Box<T, A>` and `Vec<T, A>` with an allocator of the program's are `std::BoxIn` and `std::VecIn` in `src/std/alloc.rs`: plain Rust over raw memory, which
-  asks the allocator when std does. All else is allocated by Ruby. So a `#[global_allocator]` that only passes on what it is asked is not asked at all
+  asks the allocator when std does. All else is allocated by Ruby. In `fn f<A: Allocator>(v: Vec<u8, A>)` it is a `VecIn` for any A if the program or a crate
+  has an allocator, and a Vec if not (`types::any_memory`); a plain Vec that goes there in such a program is rejected. So a `#[global_allocator]` that only passes on what it is asked is not asked at all
   (`has_say` in src/heap.rs).
 - One that does more (counts, keeps a ledger, gives out odd addresses) has every `Vec` and `Box` of the program and its crates be such a `VecIn` or `BoxIn`
   (`Parser::with_given`), whose allocator `Given` in `src/std/heap.rs` asks the program's static, and so do the functions of `std::alloc`; everything is read once

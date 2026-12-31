@@ -552,6 +552,12 @@ impl Gen {
         if have == want {
             return s;
         }
+        if let (Ty::Con(n, a), Ty::Con(m, b)) = (&have, &want) {
+            if n == "std::BoxIn" && n == m && !is_slice(&a[0]) && is_slice(&b[0]) {
+                let c = self.cx.callee(&have, "into_slice", &Vec::new()).unwrap();
+                return format!("{}.{}", atom(&s), self.name_ref(&c));
+            }
+        }
         // What goes into a Box::new is wanted as what the Box is to hold.
         let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
         if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {

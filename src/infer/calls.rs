@@ -1,6 +1,9 @@
 // Paths, constructors, and calls of functions.
 use super::*;
 
+// What `Box::` has that takes a Box, of any allocator.
+const OF_A_BOX: [&str; 8] = ["into_raw", "into_raw_with_allocator", "into_non_null_with_allocator", "leak", "as_ptr", "as_mut_ptr", "allocator", "into_inner"];
+
 impl Cx {
     // The same for a path that stands for a value. `struct Tok { .. }` leaves that name to a function.
     pub fn value_ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
@@ -1162,24 +1165,40 @@ impl Cx {
     fn own_memory(&mut self, p: &Path, args: &Vec<Expr>) -> Option<Path> {
         let n = p.canon.len();
         let named = n > 1 && ["Box", "Vec"].contains(&p.canon[n - 2].as_str());
-        if !named || !p.canon[n - 1].ends_with("_in") || !self.structs.contains_key("std::BoxIn") {
+        if !named || !self.structs.contains_key("std::BoxIn") {
+            return None;
+        }
+        let own = format!("std::{}In", p.canon[n - 2]);
+        // `Box::into_raw(b)`, of a Box that has one
+        if OF_A_BOX.contains(&p.canon[n - 1].as_str()) {
+            let a = args.first()?;
+            let t = self.infer(a);
+            self.done.insert(a.id);
+            if con_name(&self.shallow(&strip(&self.shallow(&t)))) != own {
+                return None;
+            }
+            let mut there = p.clone();
+            there.canon[n - 2] = own;
+            there.owner_gens = Vec::new();
+            return Some(there);
+        }
+        if !p.canon[n - 1].ends_with("_in") {
             return None;
         }
         let a = args.last()?;
         let t = self.infer(a);
         self.done.insert(a.id);
-        if ["Global", "System", "_"].contains(&con_name(&self.shallow(&t)).as_str()) {
+        let std = |t: &Ty| ["Global", "System", "_"].contains(&con_name(&self.shallow(t)).as_str());
+        // (Where that is a type parameter, `Vec<T, A>` is a `std::VecIn` whatever it is.)
+        if self.any_memory || std(&t) && !(crate::types::any_memory() && self.env.values().any(std)) {
             return None;
         }
-        if let Some(line) = self.any_memory {
-            die(line, "what works with any allocator is not supported in a program that gives a Vec or Box one of its own");
+        let mut there = p.clone();
+        there.canon[n - 2] = own;
+        if there.owner_gens.len() == 1 {
+            there.owner_gens.push(con("_"));
         }
-        let mut own = p.clone();
-        own.canon[n - 2] = format!("std::{}In", p.canon[n - 2]);
-        if own.owner_gens.len() == 1 {
-            own.owner_gens.push(con("_"));
-        }
-        Some(own)
+        Some(there)
     }
 
     pub(super) fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> Ty {
@@ -1195,6 +1214,8 @@ impl Cx {
                 return t;
             }
             if let Some(own) = self.own_memory(p, args) {
+                // A `Box<[T], A>` starts as one of an array.
+                let want = want.filter(|w| !matches!(self.shallow(w), Ty::Con(n, of) if n == "std::BoxIn" && is_slice(&self.shallow(&of[0]))));
                 return self.call_fn(e, f, &own, args, want);
             }
             if let Some(how) = self.box_step(p) {

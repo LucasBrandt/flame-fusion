@@ -1,0 +1,17 @@
+get 2 1
+2
+drop 1
+drop 2
+give 2 1
+get 6 2
+get 12 2
+give 6 2
+[5, 6, 7, 8]
+get 1 1
+drop 3
+give 1 1
+1
+get 8 8
+9
+give 8 8
+give 12 2

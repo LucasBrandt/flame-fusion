@@ -178,8 +178,30 @@ impl<T: ?Sized, A: Allocator> BoxIn<T, A> {
         b.at.as_ptr()
     }
 
+    pub unsafe fn from_non_null_in(p: NonNull<T>, alloc: A) -> Self {
+        BoxIn { at: p, full: true, alloc }
+    }
+
+    pub fn into_raw_with_allocator(b: Self) -> (*mut T, A) {
+        let b = ManuallyDrop::new(b);
+        (b.at.as_ptr(), b.alloc)
+    }
+
+    pub fn into_non_null_with_allocator(b: Self) -> (NonNull<T>, A) {
+        let b = ManuallyDrop::new(b);
+        (b.at, b.alloc)
+    }
+
     pub fn leak<'a>(b: Self) -> &'a mut T {
         unsafe { &mut *BoxIn::into_raw(b) }
+    }
+}
+
+impl<T, const N: usize, A: Allocator> BoxIn<[T; N], A> {
+    pub fn into_slice(self) -> BoxIn<[T], A> {
+        let b = ManuallyDrop::new(self);
+        let at: *mut [T] = b.at.as_ptr();
+        BoxIn { at: unsafe { NonNull::new_unchecked(at) }, full: true, alloc: b.alloc }
     }
 }
 

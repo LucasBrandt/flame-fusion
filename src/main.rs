@@ -352,6 +352,11 @@ fn work() {
             low = true;
             continue;
         }
+        if user.prog.any_memory && user.prog.own_memory && !types::any_memory() {
+            types::set_any_memory();
+            low = true;
+            continue;
+        }
         low = user.low;
         std.next_id = user.next_id;
         let says_names = user.words.contains("PhantomData") || user.words.contains("MaybeUninit");

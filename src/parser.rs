@@ -1976,12 +1976,12 @@ impl Parser {
         generics || by_impl || (wheres..self.pos).any(is_it) || !(params..ret).any(is_it)
     }
 
-    // Is this an allocator of the program's, for a `Vec<T, A>`? Of a type parameter nobody knows: then it is taken for std's,
-    // and the program may not have one of its own.
+    // Is this an allocator of the program's, for a `Vec<T, A>`? Of a type parameter nobody knows: then it is taken for std's
+    // unless there is an allocator that is not, see `types::any_memory`.
     fn has_own_memory(&mut self, a: &Ty) -> bool {
         let n = crate::types::con_name(a);
-        if self.params.contains(&n) {
-            self.prog.any_memory = self.prog.any_memory.or(Some(self.line()));
+        if self.params.contains(&n) && !crate::types::any_memory() {
+            self.prog.any_memory = true;
             return false;
         }
         !["Global", "System", "_"].contains(&n.as_str()) && self.prog.structs.iter().any(|s| s.name == "std::BoxIn")
@@ -2007,6 +2007,7 @@ impl Parser {
             Some(Ty::Con(n, _)) => n.clone(),
             _ => String::new(),
         };
+        self.prog.own_memory = self.prog.own_memory || name.rsplit("::").next() == Some("Allocator") && self.mods.krate + 1 != self.mods.crates.len();
         let outer = std::mem::replace(&mut self.impl_trait, name);
         let types = self.types_ahead();
         let outer_assoc = std::mem::replace(&mut self.impl_assoc, trait_ty.clone().map(|t| (t, types)));

@@ -186,7 +186,7 @@ pub struct Cx {
     pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub low: bool, // see `peel`
-    pub any_memory: Option<usize>, // see `Program`
+    pub any_memory: bool, // see `Program`
     pub asked: bool, // see src/heap.rs
     pub holds_boxes: bool, // see `is_kept`
     pub fine: bool, // `is_fine`, for those who ask often
