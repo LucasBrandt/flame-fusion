@@ -601,10 +601,21 @@ impl Cx {
         match &f.kind {
             ExprKind::Path(p) => {
                 let n = p.canon.len();
-                n > 1 && p.canon[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.canon[n - 1].as_str())
+                let one_step = |last: &str| ["new", "pin"].contains(&last) || last == "from" && self.box_from(p).is_none();
+                n > 1 && p.canon[n - 2] == "Box" && one_step(&p.canon[n - 1])
             }
             _ => false,
         }
+    }
+
+    // `Box::from`, next to an own `impl From<u8> for Box<Mine>`: it can be that one, or any of std's. `into` finds out which.
+    pub fn box_from(&self, p: &Path) -> Option<Path> {
+        let n = p.canon.len();
+        if n < 2 || p.canon[n - 2] != "Box" || p.canon[n - 1] != "from" || !self.impls.get("From").is_some_and(|l| l.iter().any(|i| is_own(&i.self_ty))) {
+            return None;
+        }
+        let names = vec!["Into".to_string(), "into".to_string()];
+        Some(Path { segs: names.clone(), canon: names, gens: Vec::new(), owner_gens: Vec::new(), owner: None })
     }
 
     // `Box::leak` and friends, in programs that do not look at memory.

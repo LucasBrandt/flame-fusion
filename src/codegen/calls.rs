@@ -209,7 +209,7 @@ impl Gen {
             return self.expr(&x);
         }
         let n = p.canon.len();
-        if n > 1 && p.canon[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.canon[n - 1].as_str()) {
+        if n > 1 && p.canon[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.canon[n - 1].as_str()) && !self.cx.calls.contains_key(&e.id) {
             let copy = match self.own_ty(e) {
                 Ty::Fn(ps, r) if ps.len() == 1 && p.canon[n - 1] == "from" => self.owned_list("x", &ps[0], &strip(&r)),
                 _ => None,
@@ -1298,7 +1298,7 @@ impl Gen {
             let is_local = p.segs.len() == 1 && self.variable(p).is_some();
             if !is_local {
                 let n = p.canon.len();
-                if n > 1 && (p.canon[n - 2] == "Box" || p.canon[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() {
+                if n > 1 && (p.canon[n - 2] == "Box" || p.canon[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() && !self.cx.res.contains_key(&e.id) {
                     if self.cx.expect.get(&e.id).is_some_and(|t| show(&self.cx.exact(t)) != show(&self.exact_ty(e))) {
                         // The box itself gets coerced; its contents must not be, twice over.
                         self.cx.expect.remove(&args[0].id);
@@ -1319,7 +1319,7 @@ impl Gen {
                     return if p.canon[n - 2] == "Pin" || p.canon[n - 1] == "from" && is_held(&of) { v } else { self.boxed_up(copy.unwrap_or(v), &out) };
                 }
                 if self.cx.res.contains_key(&e.id) {
-                    let name = p.canon[p.canon.len() - 1].clone();
+                    let name = if self.cx.box_from(p).is_some() { "into".to_string() } else { p.canon[p.canon.len() - 1].clone() };
                     return self.method(e, &args[0], &name, &args[1..].to_vec(), false);
                 }
                 if let Some(c) = self.cx.calls.get(&f.id).cloned() {

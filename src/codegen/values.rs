@@ -775,6 +775,13 @@ impl Gen {
         if self.cx.holds_boxes && leads_to_held(want) && !leads_to_held(have) && show(&strip(want)) == show(&strip(have)) {
             return as_key(&s, have, unborrowed(want)).unwrap(); // `map.get(&1)`, with keys that are Boxes
         }
+        if let Ty::Ref(r) = have {
+            // `a.cmp(b)`, where both are a `&&mut Box<dyn Tr>`
+            if matches!(&**r, Ty::RefMut(x) if is_boxed_dyn(x)) && !tells_box(want) && is_dyn(&strip(want)) {
+                let s = self.step(s, have);
+                return self.coerce(s, r, want);
+            }
+        }
         if let Ty::RefMut(x) = have {
             // Of a `&mut Box<dyn Tr>`, which is where the object is, the object.
             let boxed = is_boxed_dyn(x);

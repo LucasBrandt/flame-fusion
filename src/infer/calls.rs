@@ -1319,6 +1319,14 @@ impl Cx {
                 let want = want.filter(|w| !matches!(self.shallow(w), Ty::Con(n, of) if n == "std::BoxIn" && is_slice(&self.shallow(&of[0]))));
                 return self.call_fn(e, f, &own, args, want);
             }
+            if self.box_from(p).is_some() && args.len() == 1 {
+                let made = self.owner_ty(p);
+                self.want = Some(made.clone());
+                let t = self.method(e, &args[0], "into", &Vec::new(), &Vec::new());
+                self.want = None;
+                self.unify(&t, &made);
+                return t;
+            }
             if let Some(how) = self.box_step(p) {
                 // Nobody looks at memory: the box, the pointer and what is in them are one and the same.
                 let t = self.infer(&args[0]);

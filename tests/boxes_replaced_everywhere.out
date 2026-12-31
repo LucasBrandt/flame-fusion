@@ -1,0 +1,38 @@
+C(1.0)
+C(1.0)
+C(1.0) C(
+    1.0,
+)
+R { w: 1.0, h: 2.0 }
+C(4.0)
+true
+C(9.0)
+[C(3.0), R { w: 1.0, h: 2.0 }, C(1.0)]
+[C(0.5), C(7.0), C(0.5)]
+C(0.5)
+[C(0.5), C(7.0), R { w: 3.0, h: 3.0 }]
+5
+   ab
+ab
+    c
+"c"
+x
+an error occurred when formatting an argument
+Error true
+Some(Error) true
+y "y"
+Some(2)
+Some("s") false
+Some("s")
+72
+60
+p10
+14 10
+6 0
+Some(R { w: 5.0, h: 2.0 })
+Some(C(3.0))
+Some(R { w: 1.0, h: 1.0 })
+0
+[]
+[R { w: 6.0, h: 1.0 }, C(1.0)]
+(4, R { w: 1.0, h: 1.0 })
