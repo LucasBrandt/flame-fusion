@@ -248,6 +248,9 @@ module Rust
       self <=> other
     end
 
+    # As an iterator, if it is one. `at` is where it is, or it itself.
+    def iterated(at) = UserIter.new(at)
+
     # Comparisons with NaN inside are false, not errors.
     %i[< <= > >=].each do |op|
       define_method(op) { |other| (c = self <=> other) ? c.public_send(op, 0) : false }
@@ -1469,6 +1472,14 @@ module Rust
     def left = hint[0]
     alias len left
 
+    # The same for one that may be the program's: `ExactSizeIterator::len` wants to be told one number.
+    def exactly
+      lo, hi = hint
+      return lo if lo == hi
+      hi = hi ? Some[hi] : None
+      Rust.panic_in("core/src/iter/traits/exact_size.rs:122:9", "assertion `left == right` failed\n  left: #{Rust.debug(hi)}\n right: Some(#{lo})")
+    end
+
     # advance_by: goes past n items, and gives how many it lacked. What drops them all at once does it from the front.
     def advance(n)
       try_each { |x| toss(x); return 0 if (n -= 1) == 0 } if n > 0
@@ -1582,7 +1593,7 @@ module Rust
     def intersperse(sep) = Intersperse.new(self, sep)
 
     # by_ref(), for programs that would notice if dropping the borrower dropped the iterator.
-    def lend = ByRef.new(self)
+    def lend = ByRef.new(self).tap { |it| it.owned = @owned }
     # A `Box<dyn Iterator>`, of which nobody knows what is in it.
     def boxed = Boxed.new(self).tap { |it| it.owned = @owned }
 
@@ -1836,13 +1847,15 @@ module Rust
 
     # Whatever stops a collection halfway, a panicking `==` say, drops what it had so far.
     def safely(sofar)
-      use_up do |x|
+      put = lambda do |x|
         yield x
       rescue StandardError
         parts = @owned.is_a?(::Array) ? @owned : [@owned, @owned]
         sofar.is_a?(::Hash) ? [1, 0].each { |i| Rust.drop_parts(x[i], parts[i]) if parts[i] } : toss(x)
         raise
       end
+      # (A set is a map to std, and so its iterator is in a Map that calls its `fold`.)
+      sofar.is_a?(::Hash) || sofar.is_a?(HashTable) ? for_each(&put) : use_up(&put)
       sofar
     rescue StandardError
       sofar.each { |*x| toss(sofar.is_a?(Hash) ? Tuple[*x[0]] : x[0]) } if @owned
@@ -1867,8 +1880,18 @@ module Rust
       +to_a.join
     end
 
+    # `kind`: what String is collected from. Of several Strings, the first is reused.
+    def to_text(kind)
+      return Rust.extend(+"", self, kind) unless kind == :owned
+      first = pull
+      DONE.equal?(first) ? (release; +"") : Rust.extend(first.is_a?(Cow) ? first.into_owned : first, self, kind)
+    rescue StandardError
+      release
+      raise
+    end
+
     def to_rc = Rc.new((trusted? ? anew : self).to_a)
-    def to_unit = for_each { |x| toss(x) }
+    def to_unit = (for_each { |x| toss(x) }; nil)
 
     def try_collect(ok, into)
       shunt = Shunt.new(self, ok)
@@ -2759,8 +2782,8 @@ module Rust
     def hint = can?(:size_hint) ? ask(:size_hint).then { |lo, hi| [lo, hi.unwrap_or(nil)] } : super
     def nth_item(n) = can?(:nth) ? ask(:nth, n).unwrap_or(DONE) : super
     def nth_back_item(n) = can?(:nth_back) ? ask(:nth_back, n).unwrap_or(DONE) : super
-    def left = can?(:len) ? ask(:len) : super
-    def len = can?(:len) ? ask(:len) : super
+    def left = can?(:len) ? ask(:len) : exactly
+    def len = left
     def fork = @x = @x.deep_dup
     def fused? = false
     def release = drop_once(@x)
@@ -2777,6 +2800,7 @@ module Rust
       drop_once(@f)
     end
 
+
     def forgets? = @it.forgets?
     def fused? = @it.fused?
     def folding_back = @it.folding_back
@@ -2788,7 +2812,7 @@ module Rust
 
   class ByRef < Adapter
     module Proxy
-      %i[pull pull_back hint left trusted? indexed? rest_array into_slice release remainder].each { |m| define_method(m) { @it.public_send(m) } }
+      %i[pull pull_back hint left len trusted? indexed? rest_array into_slice release remainder].each { |m| define_method(m) { @it.public_send(m) } }
       %i[nth_item nth_back_item advance advance_back next_if_eq].each { |m| define_method(m) { |x| @it.public_send(m, x) } }
       %i[each fold_each try_each back_each next_if next_if_map next_if_map_mut next_if_map_mut_ref].each { |m| define_method(m) { |&f| @it.public_send(m, &f) } }
       %i[peek peek_or_nil peek_mut peek_mut_ref look offset].each { |m| define_method(m) { @it.public_send(m) } }
@@ -2812,7 +2836,7 @@ module Rust
 
   class Boxed < ByRef
     def trusted? = false
-    def fold_each(&) = @it.fold_each(&)
+    def fold_each(&) = @it.each(&)
     def release = @it.release
   end
 
@@ -2831,6 +2855,8 @@ module Rust
     def pull_back = DONE.equal?(x = @it.pull_back) ? x : @f.call(x)
     def trusted? = @it.trusted?
     def indexed? = @it.indexed?
+    def left = @it.left
+    def len = @it.len
 
     def each
       f = @f
@@ -2865,6 +2891,8 @@ module Rust
 
   class Inspect < Adapter
     def in_place? = @it.in_place?
+    def left = @it.left
+    def len = @it.len
     def pull = @it.pull.tap { |x| tester.call(x) unless DONE.equal?(x) }
     def pull_back = @it.pull_back.tap { |x| tester.call(x) unless DONE.equal?(x) }
     def fold_each = (f = tester; @it.fold_each { |x| f.call(x); yield x })
@@ -3060,11 +3088,14 @@ module Rust
     end
 
     def back_each(&)
+      by_value = @inner_first == :rear
+      @rear&.folding_back if by_value
       @rear&.back_each(&)
       end_of_rear
-      @it.folding_back if @inner_first == :rear
-      @it.back_each { |x| (old, @rear = @rear, outer(x)); old&.release; @rear.back_each(&) }
+      @it.folding_back if by_value
+      @it.back_each { |x| (old, @rear = @rear, outer(x)); old&.release; @rear.folding_back if by_value; @rear.back_each(&) }
       end_of_rear
+      @front&.folding_back if by_value
       @front&.back_each(&)
       end_of_front
     end
@@ -3075,6 +3106,8 @@ module Rust
     def initialize(it) = (@it, @n = it, 0; nil)
     def pull = DONE.equal?(x = @it.pull) ? x : Tuple[(@n += 1) - 1, x]
     def pull_back = DONE.equal?(x = @it.pull_back) ? x : Tuple[@n + @it.left, x]
+    def left = @it.left
+    def len = @it.len
     def advance(n) = @it.advance(n).tap { |lacks| @n += n - lacks }
     def advance_back(n) = @it.advance_back(n)
     def nth_back_item(n) = DONE.equal?(x = @it.nth_back_item(n)) ? x : Tuple[@n + @it.left, x]
@@ -3108,6 +3141,7 @@ module Rust
     def advance_back(n) = @it.advance(n)
     def trusted? = @it.trusted?
     def left = @it.left
+    def len = @it.len
     def fold_each(&)
       @it.folding_back
       @it.back_each(&)
@@ -3120,6 +3154,8 @@ module Rust
   end
 
   class Take < Adapter
+    def left = exactly
+    def len = exactly
     def in_place? = @it.in_place?
     def initialize(it, n) = (@it, @n = it, n)
     def pull = @n > 0 ? (@n -= 1; @it.pull) : DONE
@@ -3162,8 +3198,11 @@ module Rust
         return if DONE.equal?(x = @it.nth_back_item(more - 1))
         toss(x)
       end
+      @it.folding_back if @by_value
       @it.back_each(&)
     end
+
+    def folding_back = @by_value = true
 
     # So many more than it takes are there.
     def extra = (n = @it.left - @n) > 0 ? n : 0
@@ -3181,7 +3220,8 @@ module Rust
         @n -= n + 1
         return @it.nth_back_item(more)
       end
-      toss(@it.nth_back_item(@it.left - 1)) if @it.left > 0
+      n = @it.left
+      toss(@it.nth_back_item(n - 1)) if n > 0
       DONE
     end
 
@@ -3199,6 +3239,8 @@ module Rust
   end
 
   class Skip < Adapter
+    def left = exactly
+    def len = exactly
     def in_place? = @it.in_place?
     def initialize(it, n) = (@it, @n = it, n)
     def pull = @n > 0 ? nth_item(0) : @it.pull
@@ -3227,6 +3269,8 @@ module Rust
       @it.advance_back(most)
       n - most
     end
+
+    def folding_back = nil # it has to stop
 
     def fold_each(&) = skipped && @it.fold_each(&)
     def try_each(&) = skipped && @it.try_each(&)
@@ -3258,6 +3302,25 @@ module Rust
 
     def pull = @it.nth_item(@first ? (@first = false; 0) : @step - 1)
     def trusted? = @it.indexed? == true
+    def folding_back = nil
+
+    # A fold starts with `next`, and goes on by `nth`.
+    def try_each
+      if @first
+        @first = false
+        return if DONE.equal?(x = @it.pull)
+        yield x
+      end
+      yield x until DONE.equal?(x = @it.nth_item(@step - 1))
+    end
+
+    def fold_each(&) = try_each(&)
+
+    def back_each
+      return if DONE.equal?(x = pull_back)
+      yield x
+      yield x until DONE.equal?(x = @it.nth_back_item(@step - 1))
+    end
 
     def nth_item(n)
       if @first
@@ -3449,6 +3512,8 @@ module Rust
   end
 
   class Peekable < Adapter
+    def left = exactly
+    def len = exactly
     # `mine`: the item peeked at belongs to this iterator, so a clone needs its own.
     def initialize(it, mine) = (@it, @mine, @peeked = it, mine, nil)
     def look = (@peeked ||= [@it.pull])[0]
@@ -3605,6 +3670,8 @@ module Rust
     def finish = @it&.fused? || (it, @it = @it, nil; it&.release)
     def fused? = true
     def hint = @it ? @it.hint : [0, 0]
+    def left = @it ? @it.left : 0
+    def len = @it ? @it.len : 0
     def trusted? = @sure
     def indexed? = @it&.indexed?
     def folding_back = @it&.folding_back
@@ -3709,7 +3776,8 @@ module Rust
     def hint = [0, @failed ? 0 : @it.hint[1]]
 
     def pull = try_each { |x| return x }.then { DONE }
-    def each(&) = try_each(&)
+    # (Every `next` is a try_fold of its own, as an iterator of the program's may notice.)
+    def each(&) = @it.fused? ? try_each(&) : super
     def fold_each(&) = try_each(&)
     def in_place? = @it.in_place?
 
@@ -3846,7 +3914,7 @@ module Rust
     end
 
     def merge!(other)
-      other.each { |k, v| self[k] = v }
+      other.is_a?(Iter) ? other.for_each { |k, v| self[k] = v } : other.each { |k, v| self[k] = v }
       self
     end
 
@@ -3991,7 +4059,7 @@ module Rust
     def size = @m.size
     def empty? = @m.empty?
     def clear = @m.clear
-    def merge(items) = items.each { |x| insert(x) }
+    def merge(items) = items.is_a?(Iter) ? items.for_each { |x| insert(x) } : items.each { |x| insert(x) }
     def first = @m.first_pair.map { |k, _| k }
     def last = @m.last_pair.map { |k, _| k }
     def pop_first = @m.pop_first.map { |k, _| k }
@@ -6817,7 +6885,9 @@ module Rust
             when ::Array then x.method(:push)
             else ->(pair) { x.insert(*pair) }
             end
-      if items.trusted? || items.linked? || !x.is_a?(::Array)
+      if x.is_a?(::Set)
+        items.use_up(&put)
+      elsif items.trusted? || items.linked? || !x.is_a?(::Array)
         items.for_each(&put)
       else
         items.each(&put)
@@ -7413,11 +7483,11 @@ module Rust
       return x if x.is_a?(Iter)
       return iter(x.v) if x.is_a?(Dyn)
       return x.v.is_a?(Struct) ? iter(x.v) : iter_cell(x) if x.is_a?(Cellular)
-      return UserIter.new(x.is_a?(Enum) ? Cell.new(x) : x) if x.is_a?(Value) && x.respond_to?(:next)
+      return x.iterated(x.is_a?(Enum) ? Cell.new(x) : x) if x.is_a?(Value) && x.respond_to?(:next)
       x.iter
     end
 
-    def iter_cell(cell) = UserIter.new(cell)
+    def iter_cell(cell) = cell.v.iterated(cell)
 
     # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`. Of a `&mut Holder<T>` it is
     # the struct itself that changes, and whoever owns it still sees the T.

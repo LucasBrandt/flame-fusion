@@ -589,7 +589,11 @@ impl Gen {
                 self.found.want("boxes".to_string()); // the place of the Box is not that of what is in it
             }
         }
-        self.coerce(s, &peel(&have), &peel(&want))
+        if is_con(&want, "Iter") && !self.std_args.contains(&e.id) && !payload(&want).get(1).is_some_and(|x| is_con(x, "boxed")) {
+            self.refuse_unseen(&have, "impl Iterator", e.line); // it goes behind an `impl Iterator`
+        }
+        let s = self.coerce(s, &peel(&have), &peel(&want));
+        if self.own_ways && is_con(&want, "Iter") && !s.ends_with(".boxed") { self.housed(s, &have) } else { s }
     }
 
     // How the last field of a struct changes when that is what holds something turned into a trait object.
@@ -817,7 +821,10 @@ impl Gen {
             return self.unsized_as(&s, &strip(&h), &target, matches!(have, Ty::Ref(_)), &inside);
         }
         if name == "Iter" && con_name(&h) != "Iter" {
-            return self.to_iter(&s, &h);
+            let text = self.to_iter(&s, &h);
+            // A `dyn Iterator` has nothing but `next`, `nth` and `size_hint` of what is in it.
+            let hidden = self.own_ways && matches!(want, Ty::Con(_, _)) && payload(&target).get(1).is_some_and(|x| is_con(x, "boxed"));
+            return if hidden { format!("{}.boxed", text) } else { self.housed(text, &h) };
         }
         if name == "Iter" && self.lends_iters() {
             // Whoever has a `dyn Iterator` cannot tell what it goes through, so std takes none of its shortcuts there.
@@ -995,6 +1002,26 @@ impl Gen {
         false
     }
 
+    // An iterator that does something its own way which `method` of std's goes by, or that somebody might ask for who only knows
+    // it as an `impl Iterator`: Ruby would do it as std does.
+    pub(super) fn refuse_unseen(&self, t: &Ty, through: &str, line: usize) {
+        let method = Some(through).filter(|m| !["impl Iterator", "by_ref"].contains(m));
+        if !matches!(t, Ty::Con(_, _)) || is_own(t) {
+            return; // who has that goes by `next`
+        }
+        if method.is_none() && !self.unseen_ways.is_empty() && self.cx.is_user(&con_name(t)) {
+            payload(t).iter().for_each(|x| self.refuse_unseen(x, through, line)); // which it may hand on to
+        }
+        let Some((own, _)) = self.unseen_ways.get(&con_name(t)).and_then(|list| list.iter().find(|(own, by)| method.map_or(true, |m| m == by && own != by))) else { return };
+        die(line, &format!("Verneuil does not know how to go by the `{}` that `{}` has of its own through `{}`", own, show(t), through))
+    }
+
+    // A Box of one of the program's iterators hands on little of what that does its own way.
+    pub(super) fn housed(&self, text: String, exact: &Ty) -> String {
+        let of_box = self.own_ways && unboxed(exact).is_some_and(|x| self.cx.has_impl(&x, "Iterator"));
+        if of_box { format!("{}.housed", text) } else { text }
+    }
+
     pub(super) fn to_iter(&mut self, s: &str, t: &Ty) -> String {
         let text = self.into_items(s, t);
         if self.found.is_known_for_all("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
@@ -1025,6 +1052,10 @@ impl Gen {
                 let items = self.cx.item_of(t).map(|x| self.cx.full(&x));
                 // (What takes a `&mut self` there has a reference to a reference.)
                 let text = if self.cx.only_by_mut(t) { format!("Rust.iter_cell(Rust::Cell.temp({}))", s) } else { format!("Rust.iter({})", s) };
+                if (self.own_ways || self.any_drop) && !self.cx.only_by_mut(t) && !matches!(t, Ty::Con(_, _)) {
+                    let text = format!("{}.lend", text);
+                    return match items { Some(x) => self.owning(text, &con1("Iter", x)), _ => text };
+                }
                 return match items { Some(x) if matches!(t, Ty::Con(_, _)) => self.owning(text, &con1("Iter", x)), _ => text };
             }
             for x in [t.clone(), own] {
@@ -1097,7 +1128,7 @@ impl Gen {
     // Whether it matters that an iterator is only borrowed: whoever gets it could drop it, take the memory of its Vec,
     // or, if it is zipped, leave it where it is.
     pub(super) fn lends_iters(&self) -> bool {
-        self.any_drop || self.asks_capacity || self.numbers
+        self.any_drop || self.asks_capacity || self.numbers || self.own_ways
     }
 
     // `(250u8..).iter` has to panic after 254. Nobody counts from a small number to the end of a wider

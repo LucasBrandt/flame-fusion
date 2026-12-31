@@ -378,6 +378,13 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - std's iterators behave differently when folded than when asked for `next`, and a range shows it:
   adapters in the runtime have `each` (a loop), `fold_each`, `try_each` (anything that may stop
   early) and `back_each`. Implement the ones the Rust adapter overrides.
+- An iterator of the program's may have a `fold` of its own, or a `count`, `find`, .. (`WAYS` in src/program.rs), and std goes by it: `sum` and
+  `map(f).max()` by its `fold`, but a Vec, a `&mut` or a Box around it by its `next`. `Gen::own_ways` says that there is one. Then such a type has
+  an `iterated` (`iter_glue`) that makes a `Rust::OwnIter` (runtime/folds.rb), which knows what those are called; a `fold` is compiled once for all,
+  for a `()`, as it cannot tell what it folds into. `lend`, `on_loan` (by_ref), `housed` (a `Box<T>`) and `boxed` (a `Box<dyn Iterator>`) say what is around it.
+  What Ruby could not find out is refused (`unseen_ways`): `ne` with an `eq` of its own, or a `sum` of its own behind an `impl Iterator`.
+  Closures that own something go before the iterator that they are folded with: runtime/closures.rb.
+  In doubt, write all adapters times all consumers into one program and compare: that is how these were found.
 - Everything `{}` and `{:?}` print goes through `Rust::Formatter` in the runtime, a port of core::fmt.
   `write!` is a plain interpolated string unless the program could tell (`Gen::streams`: it has its
   own `fmt::Write`, or makes a `fmt::Error`); then it is `Rust::Arguments[..]`, printed piece by piece.
@@ -602,7 +609,9 @@ forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`.
 
 Each with a program that shows it. Take one out when it is fixed.
 
-- An iterator of the program's with a `fold` of its own that does something else than its `next`: `sum`, `max` and `for_each` go by `next`.
+- An iterator that is used up drops its closures and itself in another order where one of them owns something with a destructor, if the
+  closure is the one that `for_each`, `reduce` or `fold` got, or if there is a `chain`, `flatten`, `peekable` or `fuse` in between:
+  `it.map(f).for_each(g)` drops g, f and it with rustc, and f, it, g here.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
   blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).

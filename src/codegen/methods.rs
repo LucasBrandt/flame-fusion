@@ -104,6 +104,9 @@ pub(super) fn first_then(before: &str, call: String) -> String {
     if before.is_empty() { call } else { format!("({}{})", before, call) }
 }
 
+// What only borrows an iterator, so that `it.by_ref().any(..)` is `it.any(..)`.
+pub(super) const ON_LOAN: [&str; 3] = ["any", "position", "rposition"];
+
 impl Gen {
     // From what a method takes as `self` to the object that has the method: `Rc<Self>` is one step away, and one more if
     // that is a `&mut i32`.
@@ -163,7 +166,8 @@ impl Gen {
         if res.to_iter && by_mut && self.steps_in_place(&chain[chain.len() - 1]) {
             // `r.next()` moves the range itself along.
             let cell = self.cell(recv, res);
-            return self.iter_cell(&cell, &chain[chain.len() - 1]);
+            let items = self.iter_cell(&cell, &chain[chain.len() - 1]);
+            return if kind == SelfKind::Value && self.own_ways && !is_range(&strip(&self.cx.full(&chain[chain.len() - 1]))) { format!("{}.lend", items) } else { items };
         }
         let mut s = if res.to_iter && !self.is_place(recv) && kind != SelfKind::Value {
             self.hold(recv)
@@ -194,7 +198,18 @@ impl Gen {
             let t = self.cx.full(&chain[chain.len() - 1]);
             let t = if chain.len() == 1 { own } else { t };
             s = self.to_iter(&s, &t);
-            if lent && kind == SelfKind::Value && self.needs_drop(&t) && self.cx.has_impl(&strip(&t), "Iterator") {
+            if !lent && !self.unseen_ways.is_empty() && !chain.iter().any(|t| unboxed(&self.cx.exact(t)).is_some()) {
+                let name = self.cx.sigs[res.callee.sig].name.clone();
+                if name != "by_ref" {
+                    self.refuse_unseen(&t, &name, recv.line);
+                }
+            }
+            if !lent && self.own_ways {
+                if let Some(place) = chain.iter().map(|t| self.cx.exact(t)).find(|t| unboxed(t).is_some()) {
+                    s = self.housed(s, &place);
+                }
+            }
+            if lent && kind == SelfKind::Value && (self.needs_drop(&t) || self.own_ways) && self.cx.has_impl(&strip(&t), "Iterator") && !s.contains(".lend") {
                 // `self.for_each(drop)` in a `&mut self` method: the same, for an iterator of the program's own.
                 return format!("{}.lend", s);
             }
@@ -367,7 +382,7 @@ impl Gen {
         }
         if !sig.user && args.len() == 1 && sig.name == "extend" {
             vals[0] = self.own_items(vals[0].clone(), &args[0], &c.self_ty);
-            if self.any_drop && sig.owner == "LinkedList" && self.needs_drop(&strip(&self.cx.full(&c.self_ty))) {
+            if sig.owner == "LinkedList" && (self.own_iters || self.any_drop && self.needs_drop(&strip(&self.cx.full(&c.self_ty)))) {
                 vals[0] = format!("Rust.iter({}).linked", strip_parens(&vals[0]));
             }
         }
@@ -1087,10 +1102,15 @@ impl Gen {
                 };
                 let inside = strip(&inner);
                 let each = self.to_iter("x", &inner);
+                let each = match args.first() {
+                    _ if !self.own_ways => each,
+                    None => match self.cx.item_of(&self.exact_ty(recv)) { Some(x) => self.housed(each, &self.cx.exact(&x)), None => each },
+                    Some(f) => match self.cx.exact(&self.cx.types[f.id]) { Ty::Fn(_, r) => self.housed(each, &r), _ => each },
+                };
                 let special = match &inner {
                     // (A `&mut Option<String>` is a cell, which the runtime would take for an iterator of the program's.)
                     Ty::RefMut(_) => (each != "x.iter_mut" || self.kind(&inside) == Kind::Value) && !is_con(&inside, "Iter"),
-                    _ => self.cx.is_user(&con_name(&inside)) && !each.starts_with("Rust.iter(x)") || self.drops_error(&inner),
+                    _ => self.cx.is_user(&con_name(&inside)) && each != "Rust.iter(x)" || self.drops_error(&inner),
                 };
                 if special {
                     // Runtime's flatten can only guess how to go through things.
@@ -1133,7 +1153,7 @@ impl Gen {
                 let digits = (int_bits(&rname) as f64 * 0.30103) as usize + 1;
                 return format!("Rust.digits({}, {})", r, if rname == "i64" || rname == "isize" { 19 } else { digits });
             }
-            "extend" if !self.asks_capacity && (self.catches || self.any_drop) && tidied.is_none() && self.works(&args[0]) && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
+            "extend" if !self.asks_capacity && (self.own_ways || (self.catches || self.any_drop) && self.works(&args[0])) && tidied.is_none() && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
                 // What came before a panic is there to stay.
                 let items = self.val(&args[0]);
                 let items = self.own_items(items, &args[0], &recv_ty);
@@ -1217,6 +1237,14 @@ impl Gen {
             "set" if r.contains('\u{1}') && self.is_place(recv) && sig.rb.starts_with("Rust.set_pinned(") => {
                 let x = self.val(&args[0]);
                 return format!("Rust.set_pinned(nil, {}) {{ {} }}", x, r);
+            }
+            "by_ref" if self.own_iters && self.cx.is_user(&con_name(&strip(&self.own_ty(recv)))) => {
+                // What only borrows the iterator is still its own.
+                let t = strip(&self.own_ty(recv));
+                if !self.std_args.contains(&e.id) && self.unseen_ways.get(&con_name(&t)).is_some_and(|list| list.iter().any(|(own, _)| ON_LOAN.contains(&own.as_str()))) {
+                    self.refuse_unseen(&t, "by_ref", e.line);
+                }
+                return if self.own_ways { format!("{}.on_loan", atom(r)) } else if self.lends_iters() { format!("{}.lend", atom(r)) } else { r.to_string() };
             }
             "by_ref" if self.lends_iters() => return format!("{}.lend", atom(r)),
             "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
@@ -1432,7 +1460,7 @@ impl Gen {
                     self.outlived = outlives(&sig, &out);
                     let (inside, text) = self.block_arg(a, hollow);
                     let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
-                    if inside && self.owns_code(a, &text[1..]) {
+                    if inside && !is_con(&out, "Iter") && self.owns_code(a, &text[1..]) {
                         let mut recv = r.to_string();
                         let (before, used_up) = self.used_by_call(&text, &mut recv, &mut vals, "");
                         vals.push("&f".to_string());
@@ -1525,7 +1553,10 @@ impl Gen {
         while ["Option", "Result"].contains(&con_name(&t).as_str()) {
             t = payload(&t)[0].clone();
         }
-        if self.any_drop && is_con(&t, "LinkedList") && self.needs_drop(&self.cx.full(&t)) {
+        if self.own_iters && is_con(&t, "String") {
+            return ".linked".to_string();
+        }
+        if is_con(&t, "LinkedList") && (self.own_iters || self.any_drop && self.needs_drop(&self.cx.full(&t))) {
             return ".linked".to_string();
         }
         if !self.destructors || self.asks_capacity || !self.needs_drop(&self.cx.full(&t)) {
@@ -1659,6 +1690,7 @@ impl Gen {
                 "BTreeMap" => "to_btree_map",
                 "BTreeSet" => "to_btree_set",
                 "BinaryHeap" => "to_heap",
+                "String" if self.own_ways => self.text_of(item),
                 "String" => "to_string",
                 "Rc" => "to_rc",
                 "()" => "to_unit",

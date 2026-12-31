@@ -1585,10 +1585,31 @@ impl Cx {
         self.vouched.replace(promised);
         self.dotted.set(true);
         let found = self.search_everywhere(ty, name, line);
+        let found = if self.stays_outside(&found.chain, found.callee.sig, name) { self.not_passed_on(found, name) } else { found };
         self.std_first.set(false);
         self.dotted.set(false);
         self.vouched.borrow_mut().clear();
         found
+    }
+
+    pub(super) fn stays_outside(&self, chain: &[Ty], sig: usize, name: &str) -> bool {
+        let s = &self.sigs[sig];
+        if !s.user || s.in_trait || s.trait_name != "Iterator" && s.trait_name != "DoubleEndedIterator" || is_borrow(&s.self_ty) || ["next", "nth", "size_hint", "next_back", "nth_back"].contains(&name) {
+            return false;
+        }
+        s.self_kind == SelfKind::Value && is_borrow(&self.shallow(&chain[0])) || name != "last" && chain.iter().any(|t| is_mark(&self.raw(t), "Box"))
+    }
+
+    // A Box of an iterator, and a `&mut` to one, are iterators themselves, and only hand on some of what the one inside does its
+    // own way: `(&mut it).count()` goes by `next`, whatever `it.count()` does.
+    fn not_passed_on(&self, res: Res, name: &str) -> Res {
+        let Some(sig) = self.prelude("Iter", name).first().copied() else { return res };
+        let mut chain = res.chain;
+        while let Some(x) = unboxed(&self.raw(&chain[chain.len() - 1])).or(self.deref_step(&chain[chain.len() - 1]).filter(|_| is_borrow(&self.shallow(&chain[chain.len() - 1])))) {
+            chain.push(x);
+        }
+        let item = self.item_of(&chain[chain.len() - 1]).unwrap_or(unit());
+        self.found(sig, con1("Iter", item), chain, true)
     }
 
     pub(super) fn search_everywhere(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
@@ -2186,7 +2207,7 @@ impl Cx {
                             // (`(&mut it).into_iter()` is the `&mut`.)
                             let n = if chain.len() > 1 && matches!(self.shallow(&chain[chain.len() - 2]), Ty::RefMut(_)) { chain.len() - 1 } else { chain.len() };
                             chain.truncate(n);
-                            let t = self.shallow(&chain[n - 1]);
+                            let t = self.own(&chain[n - 1]);
                             return Some(self.found(self.under("Any", "into_iter_itself")[0], t, chain, false));
                         }
                         let item = self.item_of(&cur).unwrap();

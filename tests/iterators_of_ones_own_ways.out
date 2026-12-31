@@ -1,0 +1,596 @@
+itself
+  sum: F() 515
+  count: C 77
+  last: L Some(206)
+  max: nF() Some(105)
+  min_by_key: nF() Some(104)
+  fold: F() "101102103104105"
+  reduce: nF() Some(1557)
+  for_each: F(101 102 103 104 105 ) ()
+  any: nnn true
+  find: D() Some(403)
+  find_map: M() Some(503)
+  nth: N1 Some(303)
+  partition: F() ([102, 104], [101, 103, 105])
+  unzip: hF() ([101, 102, 103, 104, 105], {101, 102, 103, 104, 105})
+  Vec: nhnnnnn [1, 2, 3, 4, 5]
+  HashSet: hF() 5
+  LinkedList: F() [101, 102, 103, 104, 105]
+  String: nF() "1102103104105"
+  Option: nhnnnnhn Some([1, 2, 3, 4, 5])
+  extend: F() {101, 102, 103, 104, 105}
+  eq: nnnnnn true
+  lt: nnnnnn false
+  is_sorted: nnnnnn true
+  for: nnnnnn 57
+map
+  sum: F() 520
+  count: F() 5
+  last: F() Some(106)
+  max: nF() Some(106)
+  min_by_key: nF() Some(104)
+  fold: F() "102103104105106"
+  reduce: nF() Some(1588)
+  for_each: F(102 103 104 105 106 ) ()
+  any: nn true
+  find: nn Some(3)
+  find_map: nn Some(3)
+  nth: nn Some(3)
+  partition: F() ([102, 104, 106], [103, 105])
+  unzip: hF() ([102, 103, 104, 105, 106], {102, 103, 104, 105, 106})
+  Vec: nhnnnnn [2, 3, 4, 5, 6]
+  HashSet: hF() 5
+  LinkedList: F() [102, 103, 104, 105, 106]
+  String: nF() "2103104105106"
+  Option: nhnnnnhn Some([2, 3, 4, 5, 6])
+  extend: F() {102, 103, 104, 105, 106}
+  eq: n false
+  lt: n false
+  is_sorted: nnnnnn true
+  for: nnnnnn 88
+filter
+  sum: F() 309
+  count: hF() 3
+  last: F() Some(105)
+  max: D()F() Some(403)
+  min_by_key: D()F() Some(105)
+  fold: F() "101103105"
+  reduce: D()F() Some(1923)
+  for_each: F(101 103 105 ) ()
+  any: nnn true
+  find: nnn Some(3)
+  find_map: nnn Some(3)
+  nth: nD() Some(403)
+  partition: F() ([], [101, 103, 105])
+  unzip: hF() ([101, 103, 105], {101, 103, 105})
+  Vec: D()hD()D() [403, 405]
+  HashSet: hF() 3
+  LinkedList: F() [101, 103, 105]
+  String: D()F() "403103105"
+  Option: nhnnnnn Some([1, 3, 5])
+  extend: F() {101, 103, 105}
+  eq: nnn false
+  lt: nnn false
+  is_sorted: D()n false
+  for: D()D()D() 1211
+filter_map
+  sum: F() 208
+  count: F() 2
+  last: F() Some(105)
+  max: M()F() Some(503)
+  min_by_key: M()F() Some(105)
+  fold: F() "103105"
+  reduce: M()F() Some(2323)
+  for_each: F(103 105 ) ()
+  any: nn true
+  find: nn Some(3)
+  find_map: nn Some(3)
+  nth: nnM() Some(505)
+  partition: F() ([], [103, 105])
+  unzip: hF() ([103, 105], {103, 105})
+  Vec: M()hM()M()M() [503, 505, 507]
+  HashSet: hF() 2
+  LinkedList: F() [103, 105]
+  String: M()F() "503103105"
+  Option: nnhnnnn Some([3, 5])
+  extend: F() {103, 105}
+  eq: nn false
+  lt: nn false
+  is_sorted: M()n false
+  for: M()M()M()M() 3529
+enumerate
+  sum: F() 615
+  count: F() 5
+  last: F() Some(145)
+  max: nF() Some(145)
+  min_by_key: nF() Some(112)
+  fold: F() "101112123134145"
+  reduce: nF() Some(1817)
+  for_each: F(101 112 123 134 145 ) ()
+  any: nnnnnn false
+  find: nnn Some(23)
+  find_map: nnn Some(23)
+  nth: nn Some(12)
+  partition: F() ([112, 134], [101, 123, 145])
+  unzip: hF() ([101, 112, 123, 134, 145], {101, 112, 123, 134, 145})
+  Vec: nhnnnnn [1, 12, 23, 34, 45]
+  HashSet: hF() 5
+  LinkedList: F() [101, 112, 123, 134, 145]
+  String: nF() "1112123134145"
+  Option: nhnnnnhn Some([1, 12, 23, 34, 45])
+  extend: F() {101, 112, 123, 134, 145}
+  eq: nn false
+  lt: nn false
+  is_sorted: nnnnnn true
+  for: nnnnnn 317
+take
+  sum: nnn 6
+  count: nnn 3
+  last: nnn Some(3)
+  max: nnn Some(3)
+  min_by_key: nnn Some(1)
+  fold: nnn "123"
+  reduce: nnn Some(11)
+  for_each: n1 n2 n3  ()
+  any: nnn true
+  find: nnn Some(3)
+  find_map: nnn Some(3)
+  nth: N1 Some(303)
+  partition: nnn ([2], [1, 3])
+  unzip: hnnn ([1, 2, 3], {1, 2, 3})
+  Vec: nhnn [1, 2, 3]
+  HashSet: hnnn 3
+  LinkedList: nnn [1, 2, 3]
+  String: nnn "123"
+  Option: nhnn Some([1, 2, 3])
+  extend: nnn {1, 2, 3}
+  eq: nnn false
+  lt: nnn true
+  is_sorted: nnn true
+  for: nnn 11
+skip
+  sum: N0F() 414
+  count: N0C 77
+  last: N0L Some(206)
+  max: N1F() Some(303)
+  min_by_key: N1F() Some(104)
+  fold: N0F() "102103104105"
+  reduce: N1F() Some(3149)
+  for_each: N0F(102 103 104 105 ) ()
+  any: N0nn true
+  find: N0nn Some(3)
+  find_map: N0nn Some(3)
+  nth: N2 Some(304)
+  partition: N0F() ([102, 104], [103, 105])
+  unzip: hN0F() ([102, 103, 104, 105], {102, 103, 104, 105})
+  Vec: N1hnnnn [303, 3, 4, 5]
+  HashSet: hN0F() 4
+  LinkedList: N0F() [102, 103, 104, 105]
+  String: N1F() "303103104105"
+  Option: N0nhnnnn Some([2, 3, 4, 5])
+  extend: N0F() {102, 103, 104, 105}
+  eq: N0n false
+  lt: N0n false
+  is_sorted: N1n false
+  for: N1nnnn 2449
+step_by
+  sum: nN1N1N1 611
+  count: nN1N1N1 3
+  last: nN1N1N1 Some(306)
+  max: N0N1N1N1 Some(306)
+  min_by_key: N0N1N1N1 Some(304)
+  fold: nN1N1N1 "1304306"
+  reduce: N0N1N1N1 Some(2122)
+  for_each: n1 N1304 N1306 N1 ()
+  any: nN1N1N1 false
+  find: nN1N1N1 None
+  find_map: nN1N1N1 None
+  nth: nN1 Some(304)
+  partition: nN1N1N1 ([304, 306], [1])
+  unzip: hnN1N1N1 ([1, 304, 306], {1, 304, 306})
+  Vec: N0hN1N1N1 [302, 304, 306]
+  HashSet: hnN1N1N1 3
+  LinkedList: nN1N1N1 [1, 304, 306]
+  String: N0N1N1N1 "302304306"
+  Option: nhN1N1N1 Some([1, 304, 306])
+  extend: nN1N1N1 {1, 304, 306}
+  eq: nN1 false
+  lt: nN1 false
+  is_sorted: N0N1N1N1 true
+  for: N0N1N1N1 2122
+chain
+  sum: F()F() 1030
+  count: CC 154
+  last: LL Some(206)
+  max: nF()F() Some(105)
+  min_by_key: nF()F() Some(104)
+  fold: F()F() "101102103104105101102103104105"
+  reduce: nF()F() Some(52981)
+  for_each: F(101 102 103 104 105 )F(101 102 103 104 105 ) ()
+  any: nnn true
+  find: D() Some(403)
+  find_map: nnn Some(3)
+  nth: nn Some(2)
+  partition: F()F() ([102, 104, 102, 104], [101, 103, 105, 101, 103, 105])
+  unzip: hhF()F() ([101, 102, 103, 104, 105, 101, 102, 103, 104, 105], {101, 102, 103, 104, 105})
+  Vec: nhhnnnnnnnnnnn [1, 2, 3, 4, 5, 1, 2, 3, 4, 5]
+  HashSet: hhF()F() 5
+  LinkedList: F()F() [101, 102, 103, 104, 105, 101, 102, 103, 104, 105]
+  String: nF()F() "1102103104105101102103104105"
+  Option: nhhnnnnhhnnnnnhnn Some([1, 2, 3, 4, 5, 1, 2, 3, 4, 5])
+  extend: F()F() {101, 102, 103, 104, 105}
+  eq: nnnnnnn false
+  lt: nnnnnnn false
+  is_sorted: nnnnnnn false
+  for: nnnnnnnnnnnn 1881
+flatten
+  sum: F()F() 1030
+  count: CC 154
+  last: LL Some(206)
+  max: nF()F() Some(105)
+  min_by_key: nF()F() Some(104)
+  fold: F()F() "101102103104105101102103104105"
+  reduce: nF()F() Some(52981)
+  for_each: F(101 102 103 104 105 )F(101 102 103 104 105 ) ()
+  any: nnn true
+  find: nnn Some(3)
+  find_map: nnn Some(3)
+  nth: nn Some(2)
+  partition: F()F() ([102, 104, 102, 104], [101, 103, 105, 101, 103, 105])
+  unzip: F()F() ([101, 102, 103, 104, 105, 101, 102, 103, 104, 105], {101, 102, 103, 104, 105})
+  Vec: nhnnnnnnhnnnnn [1, 2, 3, 4, 5, 1, 2, 3, 4, 5]
+  HashSet: F()F() 5
+  LinkedList: F()F() [101, 102, 103, 104, 105, 101, 102, 103, 104, 105]
+  String: nF()F() "1102103104105101102103104105"
+  Option: nhnnnnhnnnnnhnn Some([1, 2, 3, 4, 5, 1, 2, 3, 4, 5])
+  extend: F()F() {101, 102, 103, 104, 105}
+  eq: nnnnnnn false
+  lt: nnnnnnn false
+  is_sorted: nnnnnnn false
+  for: nnnnnnnnnnnn 1881
+peekable
+  sum: nF() 415
+  count: nC 78
+  last: nL Some(206)
+  max: nF() Some(105)
+  min_by_key: nF() Some(104)
+  fold: nF() "1102103104105"
+  reduce: nF() Some(1557)
+  for_each: n1 F(102 103 104 105 ) ()
+  any: nnn true
+  find: nnn Some(3)
+  find_map: nnn Some(3)
+  nth: nN0 Some(303)
+  partition: nF() ([102, 104], [1, 103, 105])
+  unzip: nhF() ([1, 102, 103, 104, 105], {1, 102, 103, 104, 105})
+  Vec: nhnnnnn [1, 2, 3, 4, 5]
+  HashSet: nhF() 5
+  LinkedList: nF() [1, 102, 103, 104, 105]
+  String: nF() "1102103104105"
+  Option: nhnnnnhn Some([1, 2, 3, 4, 5])
+  extend: nF() {1, 102, 103, 104, 105}
+  eq: nnnnnn true
+  lt: nnnnnn false
+  is_sorted: nnnnnn true
+  for: nnnnnn 57
+rev
+  sum: G() 515
+  count: G() 5
+  last: G() Some(101)
+  max: bG() Some(104)
+  min_by_key: bG() Some(104)
+  fold: G() "105104103102101"
+  reduce: bG() Some(1629)
+  for_each: G(105 104 103 102 101 ) ()
+  any: bbb true
+  find: T() Some(403)
+  find_map: bbb Some(3)
+  nth: B1 Some(304)
+  partition: G() ([104, 102], [105, 103, 101])
+  unzip: hG() ([105, 104, 103, 102, 101], {101, 102, 103, 104, 105})
+  Vec: bhbbbbb [5, 4, 3, 2, 1]
+  HashSet: hG() 5
+  LinkedList: G() [105, 104, 103, 102, 101]
+  String: bG() "5104103102101"
+  Option: bhbbbbhb Some([5, 4, 3, 2, 1])
+  extend: G() {101, 102, 103, 104, 105}
+  eq: b false
+  lt: b false
+  is_sorted: bb false
+  for: bbbbbb 129
+filter rev
+  sum: G() 309
+  count: G() 3
+  last: G() Some(101)
+  max: T()G() Some(405)
+  min_by_key: T()G() Some(405)
+  fold: G() "105103101"
+  reduce: T()G() Some(1927)
+  for_each: G(105 103 101 ) ()
+  any: bbb true
+  find: bbb Some(3)
+  find_map: bbb Some(3)
+  nth: bT() Some(403)
+  partition: G() ([], [105, 103, 101])
+  unzip: hG() ([105, 103, 101], {101, 103, 105})
+  Vec: T()hT()T()T() [405, 403, 401]
+  HashSet: hG() 3
+  LinkedList: G() [105, 103, 101]
+  String: T()G() "405103101"
+  Option: bhbbbbb Some([5, 3, 1])
+  extend: G() {101, 103, 105}
+  eq: b false
+  lt: b false
+  is_sorted: T()bb false
+  for: T()T()T()T() 2827
+take rev
+  sum: lB1G() 306
+  count: lB1G() 3
+  last: lB1G() Some(101)
+  max: lB2lG() Some(303)
+  min_by_key: lB2lG() Some(101)
+  fold: lB1G() "103102101"
+  reduce: lB2lG() Some(1517)
+  for_each: lB1G(103 102 101 ) ()
+  any: lB1b true
+  find: lB1b Some(3)
+  find_map: lB1b Some(3)
+  nth: lB3 Some(302)
+  partition: lB1G() ([102], [103, 101])
+  unzip: hlB1G() ([103, 102, 101], {101, 102, 103})
+  Vec: lB2hlB0lB0 [303, 302, 301]
+  HashSet: hlB1G() 3
+  LinkedList: lB1G() [103, 102, 101]
+  String: lB2lG() "303102101"
+  Option: lB1bhlblblb Some([3, 2, 1])
+  extend: lB1G() {101, 102, 103}
+  eq: lB1b false
+  lt: lB1b false
+  is_sorted: lB2lb false
+  for: lB2lB0lB0 2117
+skip rev
+  sum: hbbbb 14
+  count: hbbbb 4
+  last: hbbbb Some(2)
+  max: hbhbbb Some(5)
+  min_by_key: hbhbbb Some(4)
+  fold: hbbbb "5432"
+  reduce: hbhbbb Some(64)
+  for_each: hb5 b4 b3 b2  ()
+  any: hbbb true
+  find: hbbb Some(3)
+  find_map: hbbb Some(3)
+  nth: hB1 Some(304)
+  partition: hbbbb ([4, 2], [5, 3])
+  unzip: hhbbbb ([5, 4, 3, 2], {2, 3, 4, 5})
+  Vec: hbhhbhbhbh [5, 4, 3, 2]
+  HashSet: hhbbbb 4
+  LinkedList: hbbbb [5, 4, 3, 2]
+  String: hbhbbb "5432"
+  Option: hbhhbhbhbh Some([5, 4, 3, 2])
+  extend: hbbbb {2, 3, 4, 5}
+  eq: hb false
+  lt: hb false
+  is_sorted: hbhb false
+  for: hbhbhbhbh 64
+step_by rev
+  sum: lB0B1B1B1 909
+  count: lB0B1B1B1 3
+  last: lB0B1B1B1 Some(301)
+  max: lB0lB1B1B1 Some(305)
+  min_by_key: lB0lB1B1B1 Some(305)
+  fold: lB0B1B1B1 "305303301"
+  reduce: lB0lB1B1B1 Some(2127)
+  for_each: lB0305 B1303 B1301 B1 ()
+  any: lB0B1B1B1 false
+  find: lB0B1 Some(303)
+  find_map: lB0B1 Some(303)
+  nth: lB2 Some(303)
+  partition: lB0B1B1B1 ([], [305, 303, 301])
+  unzip: hlB0B1B1B1 ([305, 303, 301], {301, 303, 305})
+  Vec: lB0hlB1lB1lB1 [305, 303, 301]
+  HashSet: hlB0B1B1B1 3
+  LinkedList: lB0B1B1B1 [305, 303, 301]
+  String: lB0lB1B1B1 "305303301"
+  Option: lB0hlB1lB1lB1 Some([305, 303, 301])
+  extend: lB0B1B1B1 {301, 303, 305}
+  eq: lB0 false
+  lt: lB0 false
+  is_sorted: lB0lB1 false
+  for: lB0lB1lB1lB1 2127
+flatten rev
+  sum: G()G() 1030
+  count: G()G() 10
+  last: G()G() Some(101)
+  max: bG()G() Some(105)
+  min_by_key: bG()G() Some(104)
+  fold: G()G() "105104103102101105104103102101"
+  reduce: bG()G() Some(55357)
+  for_each: G(105 104 103 102 101 )G(105 104 103 102 101 ) ()
+  any: bbb true
+  find: bbb Some(3)
+  find_map: bbb Some(3)
+  nth: bb Some(4)
+  partition: G()G() ([104, 102, 104, 102], [105, 103, 101, 105, 103, 101])
+  unzip: G()G() ([105, 104, 103, 102, 101, 105, 104, 103, 102, 101], {101, 102, 103, 104, 105})
+  Vec: bhbbbbbbhbbbbb [5, 4, 3, 2, 1, 5, 4, 3, 2, 1]
+  HashSet: G()G() 5
+  LinkedList: G()G() [105, 104, 103, 102, 101, 105, 104, 103, 102, 101]
+  String: bG()G() "5104103102101105104103102101"
+  Option: bhbbbbhbbbbbhbb Some([5, 4, 3, 2, 1, 5, 4, 3, 2, 1])
+  extend: G()G() {101, 102, 103, 104, 105}
+  eq: b false
+  lt: b false
+  is_sorted: bb false
+  for: bbbbbbbbbbbb 4257
+skip_while
+  sum: D()F() 816
+  count: D()F() 5
+  last: D()F() Some(105)
+  max: D()F() Some(402)
+  min_by_key: D()F() Some(104)
+  fold: D()F() "402102103104105"
+  reduce: D()F() Some(7973)
+  for_each: D()402 F(102 103 104 105 ) ()
+  any: D()nn true
+  find: D()nn Some(3)
+  find_map: D()nn Some(3)
+  nth: D()D() Some(403)
+  partition: D()F() ([402, 102, 104], [103, 105])
+  unzip: hD()F() ([402, 102, 103, 104, 105], {102, 103, 104, 105, 402})
+  Vec: D()hD()D()D()D()hD() [402, 403, 404, 405, 406]
+  HashSet: hD()F() 5
+  LinkedList: D()F() [402, 102, 103, 104, 105]
+  String: D()F() "402102103104105"
+  Option: D()hnnnnhn Some([402, 2, 3, 4, 5])
+  extend: D()F() {102, 103, 104, 105, 402}
+  eq: D() false
+  lt: D() false
+  is_sorted: D()n false
+  for: D()D()D()D()D()D() 12488
+zip
+  sum: nnnnnnnnnnn 30
+  count: nnnnnnnnnnn 5
+  last: nnnnnnnnnnn Some(10)
+  max: nnnnnnnnnnn Some(10)
+  min_by_key: nnnnnnnnnnn Some(4)
+  fold: nnnnnnnnnnn "246810"
+  reduce: nnnnnnnnnnn Some(114)
+  for_each: nn2 nn4 nn6 nn8 nn10 n ()
+  any: nnnnnnnnnnn false
+  find: nnnnnnnnnnn None
+  find_map: nnnnnnnnnnn None
+  nth: nnnn Some(4)
+  partition: nnnnnnnnnnn ([2, 4, 6, 8, 10], [])
+  unzip: hhnnnnnnnnnnn ([2, 4, 6, 8, 10], {2, 4, 6, 8, 10})
+  Vec: nnhhnnnnnnnnn [2, 4, 6, 8, 10]
+  HashSet: hhnnnnnnnnnnn 5
+  LinkedList: nnnnnnnnnnn [2, 4, 6, 8, 10]
+  String: nnnnnnnnnnn "246810"
+  Option: nnhhnnnnnnnnhhn Some([2, 4, 6, 8, 10])
+  extend: nnnnnnnnnnn {2, 4, 6, 8, 10}
+  eq: nn false
+  lt: nn false
+  is_sorted: nnnnnnnnnnn true
+  for: nnnnnnnnnnn 114
+Box
+  sum: nnnnnn 15
+  count: nnnnnn 5
+  last: L Some(206)
+  max: nnnnnn Some(5)
+  min_by_key: nnnnnn Some(4)
+  fold: nnnnnn "12345"
+  reduce: nnnnnn Some(57)
+  for_each: n1 n2 n3 n4 n5 n ()
+  any: nnn true
+  find: nnn Some(3)
+  find_map: nnn Some(3)
+  nth: N1 Some(303)
+  partition: nnnnnn ([2, 4], [1, 3, 5])
+  unzip: hnnnnnn ([1, 2, 3, 4, 5], {1, 2, 3, 4, 5})
+  Vec: nhnnnnn [1, 2, 3, 4, 5]
+  HashSet: hnnnnnn 5
+  LinkedList: nnnnnn [1, 2, 3, 4, 5]
+  String: nnnnnn "12345"
+  Option: nhnnnnhn Some([1, 2, 3, 4, 5])
+  extend: nnnnnn {1, 2, 3, 4, 5}
+  eq: nnnnnn true
+  lt: nnnnnn false
+  is_sorted: nnnnnn true
+  for: nnnnnn 57
+&mut
+  sum: nnnnnn 15
+  count: nnnnnn 5
+  last: nnnnnn Some(5)
+  max: nnnnnn Some(5)
+  min_by_key: nnnnnn Some(4)
+  fold: nnnnnn "12345"
+  reduce: nnnnnn Some(57)
+  for_each: n1 n2 n3 n4 n5 n ()
+  any: nnn true
+  find: D() Some(403)
+  find_map: M() Some(503)
+  nth: N1 Some(303)
+  partition: nnnnnn ([2, 4], [1, 3, 5])
+  unzip: hnnnnnn ([1, 2, 3, 4, 5], {1, 2, 3, 4, 5})
+  Vec: nhnnnnn [1, 2, 3, 4, 5]
+  HashSet: hnnnnnn 5
+  LinkedList: nnnnnn [1, 2, 3, 4, 5]
+  String: nnnnnn "12345"
+  Option: nhnnnnhn Some([1, 2, 3, 4, 5])
+  extend: nnnnnn {1, 2, 3, 4, 5}
+  eq: nnnnnn true
+  lt: nnnnnn false
+  is_sorted: nnnnnn true
+  for: nnnnnn 57
+by_ref
+  sum: nnnnnn 20
+  count: nnnnnn 5
+  last: nnnnnn Some(6)
+  max: nnnnnn Some(6)
+  min_by_key: nnnnnn Some(4)
+  fold: nnnnnn "23456"
+  reduce: nnnnnn Some(88)
+  for_each: n2 n3 n4 n5 n6 n ()
+  any: nn true
+  find: nn Some(3)
+  find_map: nn Some(3)
+  nth: nn Some(3)
+  partition: nnnnnn ([2, 4, 6], [3, 5])
+  unzip: hnnnnnn ([2, 3, 4, 5, 6], {2, 3, 4, 5, 6})
+  Vec: nhnnnnn [2, 3, 4, 5, 6]
+  HashSet: hnnnnnn 5
+  LinkedList: nnnnnn [2, 3, 4, 5, 6]
+  String: nnnnnn "23456"
+  Option: nhnnnnhn Some([2, 3, 4, 5, 6])
+  extend: nnnnnn {2, 3, 4, 5, 6}
+  eq: n false
+  lt: n false
+  is_sorted: nnnnnn true
+  for: nnnnnn 88
+others
+  sum: nnnn 3
+  for_each: n3 n2 n1 n ()
+  LinkedList: E() [600, 601, 602]
+  max: R Some(701)
+  min_by: R Some(701)
+  is_sorted: S true
+generic
+  count: C 77
+  fold: F() 515
+  by_ref: nnnnnn 15
+  by_ref find: D() Some(403)
+  Box: nnnnnn 15
+  by its path: C 77
+  &mut by its path: nnnnnn 5
+  map: F() 520
+impl
+  count: C 77
+  find: D() Some(403)
+  max: nF() Some(105)
+  dyn next: n Some(1)
+  dyn fold: nnnnn 14
+Cnnnnnnnnnnnn77 5 5
+CCC77 [77, 77]
+WF()1030
+WWSome(3)
+Wnnnnnn5
+dropped
+  count: F(~4 ~3 ~2 ~1 )~a = Some(4)
+  last: F(~4 ~3 ~2 )~a ~1 = Some(Some(1))
+  reduce: nF(~3 ~2 ~1 )~a ~4 = Some(Some(4))
+  filter: F(~4 ~3 ~2 ~1 )~a = Some(2)
+  chain: F(4 ~4 3 ~3 2 ~2 1 ~1 )~a F(4 ~4 3 ~3 2 ~2 1 ~1 )~b = Some(())
+  flatten rev: b1 ~1 b2 ~2 b3 ~3 b4 ~4 b~b b1 ~1 b2 ~2 b3 ~3 b4 ~4 b~a = Some(())
+  skip: n~4 n~3 F(2 ~2 1 ~1 )~a = Some(())
+  list: F()~a ~4 ~3 ~2 ~1 = Some(4)
+  Box: n~4 n~3 n~2 n~1 n~a = Some(4)
+  &mut: n~4 n~3 n~2 n~1 nstill ~a = Some(4)
+  by_ref: n~4 n~3 still F(~2 ~1 )~a = Some((2, 2))
+  a panic: F(~4 !~3 ~a ~1 ~2 = None
+  a panic in map: F(~4 !~3 ~a ~1 ~2 = None
+  a panic in chain: F(~4 !~3 ~a ~1 ~2 ~b ~1 ~2 ~3 ~4 = None
+  a panic in flatten: F(~4 !~3 ~a ~1 ~2 ~b ~1 ~2 ~3 ~4 = None
+  closure: F(~4 ~3 ~2 ~1 )~j ~1 ~2 ~3 ~4 ~a = Some(26)
+  len: != None
+  len of skip: != None

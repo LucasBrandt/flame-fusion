@@ -313,16 +313,6 @@ module Rust
       raise
     end
 
-    # `kind`: what String is collected from. Of several Strings, the first is reused.
-    def to_text(kind)
-      return Rust.extend(+"", self, kind) unless kind == :owned
-      first = pull
-      DONE.equal?(first) ? (release; +"") : Rust.extend(first.is_a?(Cow) ? first.into_owned : first, self, kind)
-    rescue StandardError
-      release
-      raise
-    end
-
     def to_heap_of(size, align) = BinaryHeap.new(to_vec(size, align))
     def to_rc_of(size, align) = Rc.new(to_vec(size, align))
     def to_btree_map_of(size, align) = BTreeMap.from(to_vec(size, align)) { |pair| toss(pair) }
@@ -444,11 +434,12 @@ module Rust
           items = Rust.iter(items)
           least = items.hint[0]
           x.reserve(x.empty? ? least : (least + 1) / 2)
+          set = x.is_a?(::Set) || x.is_a?(HashTableSet)
+          items.use_up { |v| x.insert(v) || items.toss(v) } if set
           items.for_each do |v|
-            next x.insert(v) || items.toss(v) if x.is_a?(::Set) || x.is_a?(HashTableSet)
             old = x.insert(*v)
             items.toss(Tuple[v[0], old.unwrap]) if old.some?
-          end
+          end unless set
           x
         else super
         end

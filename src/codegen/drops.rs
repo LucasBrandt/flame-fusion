@@ -168,6 +168,18 @@ impl Gen {
         format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&or_nil(lines.join("\n"))))
     }
 
+    // An iterator of the program's that does some of it its own way makes a Rust::OwnIter, which knows what that is called.
+    pub fn iter_glue(&mut self, t: &Ty) {
+        if !self.ways_of(t).is_empty() {
+            self.instance(&Callee { sig: self.iterer, args: Vec::new(), self_ty: t.clone() });
+        }
+    }
+
+    pub(super) fn iter_text(&mut self, t: &Ty, id: usize) -> String {
+        let ways: Vec<String> = self.ways_of(t).iter().map(|(name, c)| format!(", {}: :{}", name, self.name_ref(c))).collect();
+        format!("def \u{1}{}\u{2}(at) = Rust::OwnIter.new(at{})", id, ways.join(""))
+    }
+
     // Ruby cannot see that a field is `&T` and not a T, and `deep_dup` would copy what is behind it.
     // So types with such fields are told how to clone themselves. Empty if there is no need.
     pub fn clone_glue(&mut self, t: &Ty) {

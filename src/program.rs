@@ -114,6 +114,12 @@ fn may_meet(a: &Ty, b: &Ty) -> bool {
     }
 }
 
+// Of what else an iterator may do its own way, who in std goes by it. (By itself, of course, too.)
+pub const UNSEEN: [(&str, &[&str]); 3] = [("eq", &["ne"]), ("partial_cmp", &["lt", "le", "gt", "ge"]), ("map", &["max_by_key", "min_by_key", "is_sorted_by_key"])];
+
+// What std's other methods, its adapters and its collections call of an iterator, if that has its own.
+pub const WAYS: [&str; 11] = ["fold", "rfold", "count", "last", "for_each", "reduce", "find", "rfind", "find_map", "all", "is_sorted_by"];
+
 // Writes `Name` as `::Name` for these names, wherever they are code and not text.
 fn unhide(text: &str, names: &Vec<String>) -> String {
     let chars: Vec<char> = text.chars().collect();
@@ -873,6 +879,43 @@ impl Gen {
         }
     }
 
+    // Those of WAYS that the program's iterator `t` has of its own, for whoever goes through it in Ruby. What they fold into is
+    // a `()`: it cannot tell, and Ruby keeps the real thing in the closure.
+    pub fn ways_of(&mut self, t: &Ty) -> Vec<(String, Callee)> {
+        let Some(item) = self.cx.item_of(t).map(|x| self.cx.full(&x)) else { return Vec::new() };
+        let mut found = Vec::new();
+        for id in ["Iterator", "DoubleEndedIterator"].iter().flat_map(|tr| self.trait_sigs.get(*tr).cloned().unwrap_or_default()) {
+            let s = self.cx.sigs[id].clone();
+            let mut map = HashMap::new();
+            if s.in_trait || !s.user || !WAYS.contains(&s.name.as_str()) || !self.cx.matches(&s.self_ty, t, &mut map) {
+                continue;
+            }
+            let bool = con("bool");
+            let given = match s.name.as_str() {
+                "fold" | "rfold" => vec![unit(), Ty::Fn(vec![unit(), item.clone()], Box::new(unit()))],
+                "for_each" => vec![Ty::Fn(vec![item.clone()], Box::new(unit()))],
+                "reduce" => vec![Ty::Fn(vec![item.clone(), item.clone()], Box::new(item.clone()))],
+                "find" | "rfind" => vec![Ty::Fn(vec![ref_to(item.clone())], Box::new(bool))],
+                "find_map" => vec![Ty::Fn(vec![item.clone()], Box::new(con1("Option", unit())))],
+                "all" => vec![Ty::Fn(vec![item.clone()], Box::new(bool))],
+                "is_sorted_by" => vec![Ty::Fn(vec![ref_to(item.clone()), ref_to(item.clone())], Box::new(bool))],
+                _ => Vec::new(),
+            };
+            for (p, x) in s.params.iter().zip(&given) {
+                if let Ty::Param(name) = p {
+                    map.insert(name.clone(), x.clone());
+                }
+            }
+            self.cx.settle_map(&s.bounds, &mut map);
+            let known = map.iter().map(|(g, t)| (g.clone(), t.clone())).collect();
+            if self.cx.bounds_hold(&s.bounds, &known) {
+                let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(unit())).collect();
+                found.push((s.name.clone(), Callee { sig: id, args, self_ty: t.clone() }));
+            }
+        }
+        found
+    }
+
     fn touch(&mut self, t: &Ty) {
         self.for_all(|g| g.touch_all(t))
     }
@@ -894,8 +937,12 @@ impl Gen {
         for (tr, by) in self.for_refs.get(&con_name(t)).cloned().unwrap_or_default() {
             self.runtime_methods(tr, &held_by(&by, t));
         }
-        if self.cx.only_by_mut(&mut_to(t.clone())) {
+        let by_mut = self.cx.only_by_mut(&mut_to(t.clone()));
+        if by_mut {
             self.runtime_methods("Iterator", &mut_to(t.clone()));
+        }
+        if self.own_ways && (by_mut || self.cx.is_user(&con_name(t)) && self.cx.has_impl(t, "Iterator")) {
+            self.iter_glue(&if by_mut { mut_to(t.clone()) } else { t.clone() });
         }
         if self.needs_drop(t) {
             self.drop_glue(t);

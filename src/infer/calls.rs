@@ -894,7 +894,7 @@ impl Cx {
                     ids.retain(|i| self.sigs[*i].user && self.sigs[*i].trait_name == named && !self.sigs[*i].in_trait);
                     // `Mul::mul(v, 2.0)` and `Mul::mul(v, w)`: what follows says which.
                     let id = if ids.len() > 1 { Some(self.pick(&t, &ids, &args[1..].to_vec(), line)) } else { self.select(&t, &named, &targs, &last) };
-                    if let Some(id) = id {
+                    if let Some(id) = id.filter(|id| !self.stays_outside(&[a.clone()], *id, &last)) {
                         let i = self.inst(id, Some(self.shallow(&t)), &p.gens);
                         self.settle_bound(&i.callee, &Ty::Con(named, targs));
                         return i;
@@ -1502,6 +1502,13 @@ impl Cx {
             recv = i.callee.self_ty.clone(); // `<dyn Shape>::area(&circle)`: the circle becomes one first
         }
         self.res.remove(&e.id);
+        let outside = sig.owner == "Iter" && p.owner.is_none() && ["Iterator", "DoubleEndedIterator"].contains(&p.canon[p.canon.len() - 2].as_str())
+            && (is_borrow(&self.shallow(&rt)) || is_mark(&self.raw(&rt), "Box")) && self.is_user(&con_name(&strip(&self.full(&rt))));
+        if outside {
+            let t = self.method(e, &args[0], &sig.name, &p.gens, &args[1..].to_vec());
+            self.unify(&i.ret, &t);
+            return t;
+        }
         if !sig.user && (AS_METHODS.contains(&sig.name.as_str()) || self.lends_places(i.callee.sig)) {
             // `method` knows more about these than their signatures say.
             self.solve_pending();

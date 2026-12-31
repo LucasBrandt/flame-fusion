@@ -107,6 +107,24 @@ pub(super) fn just_looks(b: &Block) -> bool {
     plain
 }
 
+// A method that only calls the one of the same name on what is inside: `match self { Left(x) => x.collect(), Right(x) => x.collect() }`.
+// Of an iterator, nobody can tell that from what std does without it, unless the one inside does it its own way.
+fn hands_on(name: &str, e: &Expr) -> bool {
+    let part = |e: &Expr| matches!(&e.kind, ExprKind::Path(_) | ExprKind::Field(_, _));
+    match &e.kind {
+        ExprKind::Block(b) => b.stmts.is_empty() && b.tail.as_ref().is_some_and(|t| hands_on(name, t)),
+        ExprKind::Match(_, arms) => arms.iter().all(|a| a.guard.is_none() && hands_on(name, &a.body)),
+        ExprKind::Method(x, m, _, args) => {
+            let inside = match &x.kind {
+                ExprKind::Method(x, map, _, with) => map == "map" && part(x) && with.iter().all(part), // `x.map(Left).collect()`
+                _ => part(x) && !matches!(&x.kind, ExprKind::Path(p) if p.is_self()),
+            };
+            m == name && inside && args.iter().all(part)
+        }
+        _ => false,
+    }
+}
+
 // Library functions that neither panic nor call anything the program wrote. One that is missing here
 // only costs a variable: see Gen::guarded.
 pub(super) const CALM: [&str; 44] = [
@@ -310,6 +328,21 @@ impl Gen {
             if of == "Iterator" && !is_lib_line(im.line) {
                 hints = hints || im.fns.iter().any(|f| f.name == "size_hint" && f.body.as_ref().map(|b| !just_looks(b)).unwrap_or(false));
             }
+            if (of == "Iterator" || of == "DoubleEndedIterator") && !is_lib_line(im.line) {
+                let direct = ["next", "nth", "size_hint", "next_back", "nth_back"];
+                let list = self.unseen_ways.entry(con_name(&im.self_ty)).or_default();
+                for f in im.fns.iter().filter(|f| !direct.contains(&f.name.as_str()) && !crate::program::WAYS.contains(&f.name.as_str())) {
+                    let body = f.body.as_ref();
+                    if body.is_some_and(|b| b.stmts.is_empty() && b.tail.as_ref().is_some_and(|t| hands_on(&f.name, t))) {
+                        continue;
+                    }
+                    let more = crate::program::UNSEEN.iter().find(|(name, _)| *name == f.name).map(|(_, by)| *by).unwrap_or(&[]);
+                    list.push((f.name.clone(), f.name.clone()));
+                    list.extend(more.iter().map(|by| (f.name.clone(), by.to_string())));
+                }
+            }
+            self.own_iters = self.own_iters || of == "Iterator" && !is_lib_line(im.line);
+            self.own_ways = self.own_ways || (of == "Iterator" || of == "DoubleEndedIterator") && im.fns.iter().any(|f| crate::program::WAYS.contains(&f.name.as_str()));
             if ["Ord", "PartialOrd", "PartialEq", "Clone"].contains(&of.as_str()) && !is_lib_line(im.line) {
                 self.note_order(&con_name(&im.self_ty), &of, &im.fns);
             }
@@ -351,11 +384,30 @@ impl Gen {
         let mut zipped = false;
         let mut futures = self.cx.defs.iter().any(|d| d.is_async && !is_lib_line(d.line));
         let mut noisy: HashSet<String> = HashSet::new();
+        if self.unseen_ways.values().any(|list| !list.is_empty()) {
+            // An `impl Iterator` is what a function gives back, on its own or in a Some, and nothing that is handed to one.
+            for (_, b, _) in &bodies {
+                walk_block(b, &mut |e| match &e.kind {
+                    ExprKind::Method(_, _, _, args) => self.std_args.extend(args.iter().map(|a| a.id)),
+                    ExprKind::Call(f, args) if !matches!(&f.kind, ExprKind::Path(p) if p.canon[p.canon.len() - 1].starts_with(|c: char| c.is_uppercase())) => self.std_args.extend(args.iter().map(|a| a.id)),
+                    ExprKind::Closure(_, body, _) => {
+                        self.std_args.insert(body.id);
+                        if let ExprKind::Block(b) = &body.kind {
+                            self.std_args.extend(b.tail.iter().map(|t| t.id));
+                        }
+                    }
+                    _ => {}
+                });
+            }
+        }
         for (name, b) in &own {
             let mut seen: HashSet<String> = HashSet::new();
             b.iter().for_each(|e| match &e.kind {
                 ExprKind::Method(left, m, _, args) => {
                     seen.insert(m.clone());
+                    if matches!(&left.kind, ExprKind::Method(_, by_ref, _, _) if by_ref == "by_ref") && !super::methods::ON_LOAN.contains(&m.as_str()) {
+                        self.std_args.insert(left.id);
+                    }
                     zipped = zipped || m == "zip" && !is_plain_chain(left);
                     splices = splices || m == "splice" && args.len() == 2 && !is_still(&args[1]);
                 }
@@ -396,6 +448,7 @@ impl Gen {
             words.extend(seen.iter().cloned());
             calls.entry(name.to_string()).or_insert_with(HashSet::new).extend(seen);
         }
+        self.unseen_ways.values_mut().for_each(|list| list.retain(|(_, by)| words.contains(by)));
         // What `zip` calls once more than it uses, if its left side is longer.
         self.zips = zipped && own.iter().any(|(_, b)| {
             b.iter().any(|e| matches!(&e.kind, ExprKind::Method(_, m, _, args) if (m == "map" || m == "inspect") && args.len() == 1 && self.audible.is_heard(&args[0])))
@@ -533,6 +586,8 @@ impl Gen {
         self.cx.rnames[self.cloner] = "deep_dup".to_string();
         self.copier = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
         self.cx.rnames[self.copier] = "bit_dup".to_string();
+        self.iterer = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
+        self.cx.rnames[self.iterer] = "iterated".to_string();
     }
 
     // Whoever calls something that may borrow a RefCell may do so.

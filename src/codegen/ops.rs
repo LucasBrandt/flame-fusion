@@ -326,7 +326,7 @@ impl Gen {
             }
         }
         // `x as &mut dyn Trait` does what writing that type on a variable does.
-        if con_name(&strip(to)).starts_with("dyn ") || matches!(to, Ty::Con(n, a) if n == "Rc" && con_name(&a[0]).starts_with("dyn ")) {
+        if con_name(&strip(to)).starts_with("dyn ") || is_con(&strip(to), "Iter") || matches!(to, Ty::Con(n, a) if n == "Rc" && con_name(&a[0]).starts_with("dyn ")) {
             return self.val(inner);
         }
         match to {

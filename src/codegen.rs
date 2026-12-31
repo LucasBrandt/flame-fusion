@@ -243,6 +243,12 @@ pub struct Gen {
     glue: usize,
     cloner: usize, // the same for `deep_dup` and `bit_dup`
     copier: usize,
+    iterer: usize, // `iterated`: see iter_glue
+    // What an iterator of the program's does its own way, by the type, that nobody in Ruby would find out; and who calls it.
+    unseen_ways: HashMap<String, Vec<(String, String)>>,
+    std_args: HashSet<usize>, // what is handed to a function: no `impl Iterator` comes of that
+    pub own_iters: bool, // the program has iterators of its own
+    pub own_ways: bool, // some iterator of the program's has a `fold` of its own, or another of WAYS
     asks_error: bool, // some error's real type matters
     pub any_drop: bool, // something in this program notices when it is dropped
     counts: bool,   // reference counts are observable
@@ -453,6 +459,9 @@ impl Gen {
     pub fn fn_def(&mut self, c: &Callee, id: usize) -> String {
         if c.sig == self.glue {
             return self.glue_text(&c.self_ty, id);
+        }
+        if c.sig == self.iterer {
+            return self.iter_text(&c.self_ty, id);
         }
         if c.sig == self.cloner || c.sig == self.copier {
             return self.clone_text(&c.self_ty, id, if c.sig == self.cloner { "deep_dup" } else { "bit_dup" });
@@ -1550,7 +1559,7 @@ impl Gen {
         };
         // `for x in list.iter().filter(|x| ..)` asks at the top of each pass, and needs no Filter.
         let picked = match &it.kind {
-            ExprKind::Method(from, name, _, args) if name == "filter" && !owned && !self.cx.low && !self.is_own_method(it) => match (&args[0].kind, &p.kind) {
+            ExprKind::Method(from, name, _, args) if name == "filter" && !owned && !self.cx.low && !self.own_ways && !self.is_own_method(it) => match (&args[0].kind, &p.kind) {
                 (ExprKind::Closure(params, test, false), PatKind::Bind(_, _, RefKind::Move, None)) if calm(test) => Some((from, &args[0], params, test, args)),
                 _ => None,
             },
