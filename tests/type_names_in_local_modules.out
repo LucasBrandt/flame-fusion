@@ -1,0 +1,6 @@
+type_names_in_local_modules::outer::r#type type_names_in_local_modules::outer::r#type::gen!
+type_names_in_local_modules::outer::type::A
+type_names_in_local_modules::main::here::X type_names_in_local_modules::main::here::deep::Y type_names_in_local_modules::main::here::deep::f::Z
+type_names_in_local_modules::main::block::B
+type_names_in_local_modules::main::{{closure}}::inclos::B type_names_in_local_modules::main::{{closure}}::D
+type_names_in_local_modules::inn <type_names_in_local_modules::S as type_names_in_local_modules::T>::f::inn::In <type_names_in_local_modules::S as type_names_in_local_modules::T>::f::Direct type_names_in_local_modules::S::g::inn::In type_names_in_local_modules::S::g::Direct

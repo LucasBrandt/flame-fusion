@@ -5,7 +5,7 @@ use crate::ast::*;
 use crate::expand::{place_of, Place};
 use crate::infer::{is_con, is_fine, is_unit, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
-use crate::lexer::{lex, raw_name, Tok, T};
+use crate::lexer::{lex, raw_name, says_dyn, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::lifetimes::{bound_by, Lives};
@@ -1393,7 +1393,7 @@ impl Parser {
     }
 
     fn test_path(&self, name: &str) -> String {
-        let module = &self.mods.list[self.cur].path;
+        let module = self.mods.said_path(self.cur);
         if module.is_empty() { name.to_string() } else { format!("{}::{}", module, name) }
     }
 
@@ -2621,7 +2621,7 @@ impl Parser {
         self.lives.lasts.clear();
         let outer = self.lives.kept;
         let points = self.is("fn") || self.is("unsafe") || self.is("extern");
-        self.lives.kept = outer || points || object || self.is("dyn");
+        self.lives.kept = outer || points || object || says_dyn(&self.toks[self.pos..]);
         let start = self.pos;
         self.lives.seen_to = true;
         let mut t = self.ty_or_trait();
@@ -2716,8 +2716,8 @@ impl Parser {
         if self.eat("?") {
             return self.ty_or_trait(); // only a macro may look at one
         }
-        if self.is("r#dyn") && self.toks[self.pos].raw == "dyn" && (self.kind_at(1) == T::Ident && !["as", "in", "where"].contains(&self.toks[self.pos + 1].text.as_str()) || self.kind_at(1) == T::Life) {
-            self.toks[self.pos].text = "dyn".to_string(); // in 2015 it was a name where the program says it, see `older_words`, and a macro has put it before a trait
+        if self.is("r#dyn") && says_dyn(&self.toks[self.pos..]) {
+            self.toks[self.pos].text = "dyn".to_string();
         }
         if self.is("dyn") || self.is("impl") {
             let generic = self.is("impl") && self.impl_args.is_some();
@@ -3303,8 +3303,8 @@ impl Parser {
         self.plain = plain;
         self.cur = outer;
         self.forget_macros(mark);
-        if let Some(e) = &tail {
-            self.note_edition(e.id, open);
+        if let (true, Some(e)) = (open >= 2024, &tail) {
+            self.prog.new_tails.insert(e.id);
         }
         Block { stmts, tail }
     }
@@ -4459,6 +4459,20 @@ impl Parser {
 
     // ---- macros ----
 
+    // What `read` makes of arguments of a macro, and their tokens before the macros among them were replaced.
+    fn as_written<R>(&mut self, read: impl FnOnce(&mut Parser) -> R) -> (R, Vec<Tok>) {
+        let (from, before) = (self.pos, self.toks.len());
+        let mut end = from;
+        while !(self.toks[end].kind == T::Punct && [")", "]", "}"].contains(&self.toks[end].text.as_str())) {
+            end = if self.toks[end].kind == T::Punct && ["(", "[", "{"].contains(&self.toks[end].text.as_str()) { group_end(&self.toks, end) } else { end + 1 };
+        }
+        let mut written = self.toks[from..end].to_vec();
+        let made = read(self);
+        let end = before - (self.toks.len() - self.pos);
+        written.truncate(end - from);
+        (made, written)
+    }
+
     // Puts `body` where the tokens up to `end` are.
     fn splice(&mut self, end: usize, body: Vec<Tok>, whole: bool) {
         self.plain = false;
@@ -4602,9 +4616,8 @@ impl Parser {
                     "stringify" => self.mk(line, ExprKind::Str(tokens_text(&words, blanks))),
                     "file" => self.mk(line, ExprKind::Str(file_of(line))),
                     _ => {
-                        let path = &self.mods.list[self.cur].path;
-                        let last = self.mods.krate == self.mods.main;
-                        let text = if !last { path.clone() } else if path.is_empty() { krate.name.clone() } else { format!("{}::{}", krate.name, path) };
+                        let path = self.mods.said_path(self.cur);
+                        let text = if path.is_empty() { krate.name.clone() } else { format!("{}::{}", krate.name, path) };
                         self.mk(line, ExprKind::Str(text))
                     }
                 };
@@ -4678,9 +4691,8 @@ impl Parser {
                 let place = format!("[{}:{}:{}]", file_of(line), line_in_file(line), self.call.col);
                 let mut shown = Vec::new();
                 while !self.eat(close) {
-                    let from = self.pos;
-                    let e = self.expr();
-                    let text = format!("{} {} = ", place, tokens_text(&self.toks[from..self.pos].to_vec(), 0));
+                    let (e, written) = self.as_written(|p| p.expr());
+                    let text = format!("{} {} = ", place, tokens_text(&written, 0));
                     let text = self.mk(line, ExprKind::Str(text));
                     shown.push(self.mk(line, ExprKind::Macro("dbg".to_string(), vec![text, e])));
                     self.eat(",");
@@ -4704,10 +4716,8 @@ impl Parser {
                 let col = self.call.col;
                 let subject = self.expr();
                 self.expect(",");
-                let from = self.pos;
-                let pat = self.pat();
-                let guard = if self.eat("if") { Some(self.expr()) } else { None };
-                let text = tokens_text(&self.toks[from..self.pos].to_vec(), 0);
+                let ((pat, guard), written) = self.as_written(|p| (p.pat(), if p.eat("if") { Some(p.expr()) } else { None }));
+                let text = tokens_text(&written, 0);
                 self.eat(",");
                 let mut msg = Vec::new();
                 if !self.is(close) {
@@ -4861,11 +4871,14 @@ impl Parser {
                 args.push(self.mk(line, ExprKind::Macro("format_args".to_string(), vec![f])));
             }
             "assert" => {
-                let from = self.pos;
-                args.push(self.expr());
-                let text = crate::pretty::condition(&self.toks[from..self.pos].to_vec());
+                let (e, mut written) = self.as_written(|p| p.expr());
+                args.push(e);
                 self.eat(",");
                 if self.is(close) {
+                    for t in written.iter_mut().filter(|t| t.kind == T::Ident && !t.raw.is_empty()) {
+                        t.suffix = self.mods.name_said(t);
+                    }
+                    let text = crate::pretty::condition(&written);
                     // Told apart from a message by the unit after it.
                     args.push(self.mk(line, ExprKind::Str(format!("assertion failed: {}", text))));
                     args.push(self.mk(line, ExprKind::Tuple(Vec::new())));

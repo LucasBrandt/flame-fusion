@@ -1,0 +1,30 @@
+assertion failed: s!(a b) == "x"
+assertion failed: len!(a b) == 3
+assertion failed: two!(1 + 1) == 3
+assertion failed: two!(1 + 1) + len!(a) == 3
+assertion failed: !(two!(4) > 3)
+assertion failed: vec![1].len() > 3
+assertion failed: two!(two!(3)) > 100 && true
+assertion failed: { let x = two!(3); x } > 100
+assertion failed: concat!("a", "b") == "x"
+assertion failed: stringify!(a b) == "x"
+assertion failed: s!(a b).len() > 100
+assertion failed: s![a b] == "x"
+assertion `left matches right` failed
+  left: 2
+ right: one!() | three!()
+assertion `left matches right` failed: no 1
+  left: 2
+ right: x if x == three!()
+assertion `left matches right` failed
+  left: Some(2)
+ right: Some(one!())
+assertion failed: one!() > three!()
+assertion failed: one!() > three!()
+assertion failed: [1, 2].iter().any(|a| { let b = Vec::<(u8, u8)>::new(); *a > three!() })
+assertion `left == right` failed
+  left: 1
+ right: 3
+assertion `left != right` failed: 3
+  left: 1
+ right: 1

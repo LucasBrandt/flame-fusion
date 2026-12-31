@@ -1,5 +1,5 @@
 // stringify!: tokens back to text, spaced and wrapped the way rustc's pretty printer does it.
-use crate::lexer::{Tok, BLANK, GIVEN, T};
+use crate::lexer::{says_dyn, Tok, BLANK, GIVEN, T};
 use crate::modules::group_end;
 
 pub const KEYWORDS: [&str; 33] = [
@@ -32,6 +32,11 @@ pub fn tokens_text(toks: &Vec<Tok>, blanks: usize) -> String {
         before = 0;
     }
     crate::pretty::tokens(&nodes(&shown, before + blanks))
+}
+
+// In what a condition is printed as, outside of macro calls: `suffix` has the name if it is not printed as it was written.
+pub fn name_or_text(t: &Tok) -> String {
+    if t.kind == T::Ident && !t.suffix.is_empty() { t.suffix.clone() } else { text_of(t) }
 }
 
 pub fn text_of(t: &Tok) -> String {
@@ -300,8 +305,9 @@ fn pretty(toks: &[Tok], types: bool, arms: bool) -> String {
             continue;
         }
         if !punct {
-            let text = text_of(t);
+            let text = name_or_text(t);
             put(&text, true, &mut out);
+            let word = if says_dyn(&all[i..]) { "dyn" } else { word };
             operand = ends_operand(t) || typed && t.kind == T::Ident && !["dyn", "impl", "mut", "const", "as", "for"].contains(&word);
             if t.kind == T::Ident {
                 matching = matching || word == "match";

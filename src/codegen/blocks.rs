@@ -411,7 +411,7 @@ impl Gen {
             let owned = self.scopes[depth].drops.len();
             self.listen(e);
             self.standing = e.id;
-            let old = self.cx.edition(e.id) < 2024 && self.closure_body != e.id;
+            let old = !self.cx.new_tails.contains(&e.id) && self.closure_body != e.id;
             if !old {
                 self.ends_here(e);
             }

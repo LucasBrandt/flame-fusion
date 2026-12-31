@@ -1,0 +1,452 @@
+edition u2015
+["async", "await", "dyn", "try", "gen"]
+ m2015 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["async", "await", "dyn", "try", "gen", "x.await + async"] 4
+  ["async", "await", "dyn", "try", "gen", "ident r#async", "ident r#gen", "ident r#dyn", "ident r#try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr async || await", "expr dyn::try(gen)"]
+  ["type async", "type await", "type dyn", "type try", "type gen", "type dyn::try<gen>"]
+  ["pat async", "pat await", "pat dyn", "pat try(gen)", "path gen", "path dyn::try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "ident gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  1 2 5
+  2 method dyn 4
+  ("u2015::async::gen", "u2015::run::async::gen::try")
+  assertion failed: async.len() > dyn
+  assertion failed: await + gen > dyn
+  assertion failed: try < gen
+ m2018 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["ident async", "ident await", "ident dyn", "ident try", "gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr async || await", "expr dyn::try(gen)"]
+  ["type async", "type await", "type dyn", "type try", "type gen", "type dyn::try<gen>"]
+  ["pat async", "pat await", "pat dyn", "pat try(gen)", "path gen", "path dyn::try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2015::r#async::gen", "u2015::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: await + gen > r#dyn
+  assertion failed: try < gen
+ m2021 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["ident async", "ident await", "ident dyn", "ident try", "gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr async || await", "expr dyn::try(gen)"]
+  ["type async", "type await", "type dyn", "type try", "type gen", "type dyn::try<gen>"]
+  ["pat async", "pat await", "pat dyn", "pat try(gen)", "path gen", "path dyn::try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2015::r#async::gen", "u2015::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: await + gen > r#dyn
+  assertion failed: try < gen
+ m2024 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "r#gen", "x.r#await + r#async"] 4
+  ["ident async", "ident await", "ident dyn", "ident try", "ident gen", "async", "gen", "dyn", "try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr async || await", "expr dyn::try(gen)"]
+  ["type async", "type await", "type dyn", "type try", "type gen", "type dyn::try<gen>"]
+  ["pat async", "pat await", "pat dyn", "pat try(gen)", "path gen", "path dyn::try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2015::r#async::r#gen", "u2015::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: await + gen > r#dyn
+  assertion failed: try < gen
+gen { gen: 0, async: 0, foo: 0, union: 0, try: 0, type: 0 }
+u2015::raw::union::foo u2015::raw::gen2::gen::try::dyn
+u2015::raw::gen2::gen::try::dyn::S
+r#gen r#async r#foo r#union r#gen + r#foo.r#union ("r#gen", "r#gen") r#gen<r#foo>
+assertion failed: foo > union
+assertion failed: v.gen > v.async
+assertion failed: v.foo > v.try
+assertion failed: v.r#type > r#type
+assertion failed: async() > try && union::foo::at() == ""
+assertion failed: matches!(E::r#gen, E::r#async)
+assertion failed: { let gen = 1; gen } > 1
+assertion failed: s!(r#gen) == "x"
+3 4
+4 3 -4
+5
+five
+try
+while
+t
+2 2
+4 5 a b 40
+dyn::of 4
+5
+gen
+async 3
+await 4
+9
+u8 1 u8 2u8 3u8 4 u8 5u8 6u8 7u8 4u8 9
+1
+4
+[2, 3] 3
+u8 2 u8 3
+1 2
+3
+18
+edition u2018
+["r#async", "r#await", "r#dyn", "r#try", "gen"]
+ m2015 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["async", "await", "dyn", "try", "gen", "x.await + async"] 4
+  ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "ident r#async", "ident r#gen", "ident r#dyn", "ident r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "ident gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  1 2 5
+  2 method dyn 4
+  ("u2018::async::gen", "u2018::run::async::gen::try")
+  assertion failed: async.len() > dyn
+  assertion failed: r#await + gen > dyn
+  assertion failed: r#try < gen
+ m2018 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2018::r#async::gen", "u2018::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + gen > r#dyn
+  assertion failed: r#try < gen
+ m2021 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2018::r#async::gen", "u2018::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + gen > r#dyn
+  assertion failed: r#try < gen
+ m2024 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "r#gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "ident gen", "async", "gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2018::r#async::r#gen", "u2018::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + gen > r#dyn
+  assertion failed: r#try < gen
+gen { gen: 0, async: 0, foo: 0, union: 0, try: 0, type: 0 }
+u2018::raw::union::foo u2018::raw::gen2::gen::r#try::r#dyn
+u2018::raw::gen2::gen::try::dyn::S
+r#gen r#async r#foo r#union r#gen + r#foo.r#union ("r#gen", "r#gen") r#gen<r#foo>
+assertion failed: foo > union
+assertion failed: v.gen > v.r#async
+assertion failed: v.foo > v.r#try
+assertion failed: v.r#type > r#type
+assertion failed: r#async() > r#try && union::foo::at() == ""
+assertion failed: matches!(E::r#gen, E::r#async)
+assertion failed: { let gen = 1; gen } > 1
+assertion failed: s!(r#gen) == "x"
+3 4
+4 3 -4
+5
+five
+try
+while
+t
+2 2
+4 5 a b 40
+dyn::of 4
+5
+gen
+async 3
+await 4
+9
+u8 1 u8 2u8 3u8 4 u8 5u8 6u8 7u8 4u8 9
+1
+4
+[2, 3] 3
+u8 2 u8 3
+1 2
+3
+18
+edition u2021
+["r#async", "r#await", "r#dyn", "r#try", "gen"]
+ m2015 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["async", "await", "dyn", "try", "gen", "x.await + async"] 4
+  ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "ident r#async", "ident r#gen", "ident r#dyn", "ident r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "ident gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  1 2 5
+  2 method dyn 4
+  ("u2021::async::gen", "u2021::run::async::gen::try")
+  assertion failed: async.len() > dyn
+  assertion failed: r#await + gen > dyn
+  assertion failed: r#try < gen
+ m2018 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2021::r#async::gen", "u2021::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + gen > r#dyn
+  assertion failed: r#try < gen
+ m2021 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2021::r#async::gen", "u2021::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + gen > r#dyn
+  assertion failed: r#try < gen
+ m2024 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "r#gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "ident gen", "async", "gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#async || r#await", "expr r#dyn::r#try(gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn::r#try<gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(gen)", "path gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2021::r#async::r#gen", "u2021::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + gen > r#dyn
+  assertion failed: r#try < gen
+gen { gen: 0, async: 0, foo: 0, union: 0, try: 0, type: 0 }
+u2021::raw::union::foo u2021::raw::gen2::gen::r#try::r#dyn
+u2021::raw::gen2::gen::try::dyn::S
+r#gen r#async r#foo r#union r#gen + r#foo.r#union ("r#gen", "r#gen") r#gen<r#foo>
+assertion failed: foo > union
+assertion failed: v.gen > v.r#async
+assertion failed: v.foo > v.r#try
+assertion failed: v.r#type > r#type
+assertion failed: r#async() > r#try && union::foo::at() == ""
+assertion failed: matches!(E::r#gen, E::r#async)
+assertion failed: { let gen = 1; gen } > 1
+assertion failed: s!(r#gen) == "x"
+3 4
+4 3 -4
+5
+five
+try
+while
+t
+2 2
+4 5 a b 40
+dyn::of 4
+5
+gen
+async 3
+await 4
+9
+u8 1 u8 2u8 3u8 4 u8 5u8 6u8 7u8 4u8 9
+1
+4
+[2, 3] 3
+u8 2 u8 3
+1 2
+3
+18
+edition u2024
+["r#async", "r#await", "r#dyn", "r#try", "r#gen"]
+ m2015 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["async", "await", "dyn", "try", "gen", "x.await + async"] 4
+  ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "ident r#gen", "ident r#async", "ident r#gen", "ident r#dyn", "ident r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#async || r#await", "expr r#dyn::r#try(r#gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn::r#try<r#gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(r#gen)", "path r#gen", "path r#dyn::r#try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  ["expr async", "expr await", "expr dyn", "expr try", "expr gen", "expr dyn :: try"] ["ident async", "ident await", "ident dyn", "ident try", "ident gen", "tokens"] ["type async", "type await", "type dyn", "type try", "type gen", "type dyn :: try"] ["pat async", "pat await", "pat dyn", "pat try", "pat gen", "pat dyn :: try"]
+  1 2 5
+  2 method dyn 4
+  ("u2024::async::gen", "u2024::run::async::gen::try")
+  assertion failed: async.len() > dyn
+  assertion failed: r#await + r#gen > dyn
+  assertion failed: r#try < r#gen
+ m2018 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "ident r#gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#async || r#await", "expr r#dyn::r#try(r#gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn::r#try<r#gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(r#gen)", "path r#gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2024::r#async::gen", "u2024::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + r#gen > r#dyn
+  assertion failed: r#try < r#gen
+ m2021 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "ident r#gen", "async", "ident r#gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#async || r#await", "expr r#dyn::r#try(r#gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn::r#try<r#gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(r#gen)", "path r#gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2024::r#async::gen", "u2024::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + r#gen > r#dyn
+  assertion failed: r#try < r#gen
+ m2024 (1, 2, 3, 4, 5) ["method async", "method await", "method dyn", "method try", "method gen"]
+  54321 (true, true, true, [1, 3], 14, -3)
+  ["async::await", "dyn::try", "dyn::gen::dyn", "2", "8", "await { async: 1, dyn: 2, try: 3, gen: 4 }"]
+  async::await 7
+  ["r#async", "r#await", "r#dyn", "r#try", "r#gen", "x.r#await + r#async"] 4
+  ["async", "await", "dyn", "try", "gen", "async", "gen", "dyn", "try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#async || r#await", "expr r#dyn::r#try(r#gen)"]
+  ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn::r#try<r#gen>"]
+  ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try(r#gen)", "path r#gen", "path r#dyn::r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["ident r#async", "ident r#await", "ident r#dyn", "ident r#try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "ident r#gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  ["expr r#async", "expr r#await", "expr r#dyn", "expr r#try", "expr r#gen", "expr r#dyn :: r#try"] ["async", "await", "dyn", "try", "gen", "tokens"] ["type r#async", "type r#await", "type r#dyn", "type r#try", "type r#gen", "type r#dyn :: r#try"] ["pat r#async", "pat r#await", "pat r#dyn", "pat r#try", "pat r#gen", "pat r#dyn :: r#try"]
+  1 2 5
+  2 method dyn 4
+  ("u2024::r#async::r#gen", "u2024::run::async::gen::try")
+  assertion failed: r#async.len() > r#dyn
+  assertion failed: r#await + r#gen > r#dyn
+  assertion failed: r#try < r#gen
+gen { gen: 0, async: 0, foo: 0, union: 0, try: 0, type: 0 }
+u2024::raw::union::foo u2024::raw::gen2::r#gen::r#try::r#dyn
+u2024::raw::gen2::gen::try::dyn::S
+r#gen r#async r#foo r#union r#gen + r#foo.r#union ("r#gen", "r#gen") r#gen<r#foo>
+assertion failed: foo > union
+assertion failed: v.r#gen > v.r#async
+assertion failed: v.foo > v.r#try
+assertion failed: v.r#type > r#type
+assertion failed: r#async() > r#try && union::foo::at() == ""
+assertion failed: matches!(E::r#gen, E::r#async)
+assertion failed: { let r#gen = 1; r#gen } > 1
+assertion failed: s!(r#gen) == "x"
+3 4
+4 3 -4
+5
+five
+try
+while
+t
+2 2
+4 5 a b 40
+dyn::of 4
+5
+gen
+async 3
+await 4
+9
+u8 1 u8 2u8 3u8 4 u8 5u8 6u8 7u8 4u8 9
+1
+4
+[2, 3] 3
+u8 2 u8 3
+1 2
+3
+18

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::ast::{add_file, die, file_path, note_text, read_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
-use crate::lexer::{lex_for, Tok, BLANK, GIVEN, T};
+use crate::lexer::{lex_for, older_word, Tok, BLANK, GIVEN, T};
 use crate::macros::{caller, punct, settle, shown_only, whole_operand, EXACT};
 use crate::modules::{group_end, item_at, off_inside, visibility};
 use crate::prelude::words;
@@ -289,6 +289,11 @@ impl Parser {
             env: &self.mods.crates[user].env,
         };
         let mut out = self.bridge.call(call, args, input);
+        for t in out.iter_mut().filter(|t| t.kind == T::Ident && t.raw.is_empty()) {
+            if self.mods.edition_of(t) < 2018 {
+                older_word(t);
+            }
+        }
         if out.iter().any(|t| t.suffix == EXACT) {
             let seen = self.for_macros(&out);
             let mut blanks = 0;
@@ -688,7 +693,7 @@ impl Parser {
         let mut toks = lex_for(&text, self.mods.krate, base + 1, krate.hosts, krate.edition < 2021);
         toks.pop();
         if self.mods.crates[self.mods.krate].edition < 2018 {
-            older_words(&mut toks);
+            toks.iter_mut().for_each(older_word);
         }
         let deps = self.mods.crates[self.mods.krate].deps.clone();
         for t in &toks {
@@ -858,6 +863,8 @@ impl Parser {
                     let name = toks[it.name].text.clone();
                     let saved = self.cur;
                     self.cur = self.mods.child(saved, &name);
+                    let (around, said) = (self.mods.said_path(saved), self.mods.name_said(&toks[it.name]));
+                    self.mods.list[self.cur].said = if around.is_empty() { said } else { format!("{}::{}", around, said) };
                     let for_miri = attrs.for_miri || self.mods.list[saved].for_miri;
                     self.mods.list[self.cur].for_miri |= for_miri; // (all of this may be walked again, and then no cfg is left)
                     self.mods.list[saved].vis.insert(name.clone(), vis);
@@ -1181,24 +1188,6 @@ impl Parser {
         match text {
             crate::ast::ExprKind::Str(s) => s,
             _ => die(line, "expected a string literal"),
-        }
-    }
-}
-
-// What is a word of the language since 2018 was a name like any other in 2015.
-fn older_words(toks: &mut Vec<Tok>) {
-    for i in 0..toks.len() {
-        let next = toks.get(i + 1).map(|t| (t.kind, t.text.clone())).unwrap_or((T::Eof, String::new()));
-        let is_name = match toks[i].text.as_str() {
-            "async" | "await" => true,
-            "try" => next.1 != "!",
-            // Unless a trait follows.
-            "dyn" => next.0 != T::Life && (next.0 != T::Ident || ["as", "in"].contains(&next.1.as_str())) && !["(", "?"].contains(&next.1.as_str()),
-            _ => false,
-        };
-        if is_name && toks[i].kind == T::Ident && toks[i].raw.is_empty() {
-            toks[i].raw = std::mem::take(&mut toks[i].text);
-            toks[i].text = format!("r#{}", toks[i].raw);
         }
     }
 }

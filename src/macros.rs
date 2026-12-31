@@ -223,6 +223,7 @@ pub fn caller(name: &Tok, bang: &Tok) -> Tok {
 #[derive(Clone, Copy)]
 struct Words {
     mark: usize,
+    made: usize, // with the caller's mark: the edition of the procedural macro that wrote it, 0 if the caller did
     edition: usize,
     var: usize,  // the mark of the macro where it is a `$x`, that is, one of its words as well
     root: bool, // no macro wrote it
@@ -282,20 +283,21 @@ impl Parser {
         let var = if at < SPOT { at } else { self.mods.firsts.get(&(t.mark, at)).copied().unwrap_or(0) };
         if at > 0 && at < SPOT && t.past & GIVEN > 0 {
             // A `$x:ident` is the macro's in every way, except for what it is called and what is a keyword.
-            return Words { mark: var, edition: self.mods.editions.get(&var).copied().unwrap_or(edition), var: 0, root: false };
+            return Words { mark: var, made: 0, edition: self.mods.editions.get(&var).copied().unwrap_or(edition), var: 0, root: false };
         }
-        Words { mark: t.mark, edition, var, root: t.mark == 0 && t.krate == self.mods.krate }
+        let made = t.edition % 100;
+        Words { mark: t.mark, made, edition, var, root: t.mark == 0 && made == 0 && t.krate == self.mods.krate }
     }
 
     fn joined(&self, a: Words, b: Words) -> Words {
-        if a.mark == b.mark && a.root == b.root {
+        if a.mark == b.mark && a.made == b.made && a.root == b.root {
             Words { var: if a.var == b.var { a.var } else { 0 }, ..a }
         } else if b.var > 0 && b.var == a.mark {
             Words { var: 0, ..a }
         } else if a.var > 0 && a.var == b.mark {
             Words { var: 0, ..b }
         } else if a.var > 0 && a.var == b.var {
-            Words { mark: a.var, edition: self.mods.editions.get(&a.var).copied().unwrap_or(a.edition), var: 0, root: false }
+            Words { mark: a.var, made: 0, edition: self.mods.editions.get(&a.var).copied().unwrap_or(a.edition), var: 0, root: false }
         } else if a.root {
             b
         } else {
@@ -917,9 +919,8 @@ impl Parser {
                     // Alone it is a type as far as macros go, but not in front of something that is no bound.
                     let next = &self.toks[at + 1];
                     let bound = next.kind == T::Ident || next.kind == T::Life || ["(", "<", "::", "?", "~", "for"].contains(&next.text.as_str()) || [")", "]", "}"].contains(&next.text.as_str());
-                    let old = t.text == "dyn" && self.mods.edition_of(&t) == 2015;
-                    if !bound || next.past & TYPED > 0 || old && next.kind == T::Ident && ["const", "async", "as", "in", "where"].contains(&next.text.as_str()) {
-                        return if old { Some(at + 1) } else { None }; // in 2015 it is a name
+                    if !bound || next.past & TYPED > 0 {
+                        return None;
                     }
                 }
                 if kind == "ty" || is(&t, "<") || is(&t, "(") {

@@ -716,6 +716,33 @@ impl Lexer<'_> {
     }
 }
 
+// What is a word of the language since 2018 was a name like any other in 2015. Whether it is the `dyn` before a trait shows where a type goes: `says_dyn`.
+pub fn older_word(t: &mut Tok) {
+    if t.kind == T::Ident && t.raw.is_empty() && ["async", "await", "dyn", "try"].contains(&t.text.as_str()) {
+        t.raw = std::mem::take(&mut t.text);
+        t.text = format!("r#{}", t.raw);
+    }
+}
+
+// Does the first of these begin `dyn Trait`? In 2015 only if a trait follows.
+pub fn says_dyn(toks: &[Tok]) -> bool {
+    let t = &toks[0];
+    if t.kind != T::Ident || t.text != "dyn" && (t.text != "r#dyn" || t.raw != "dyn") {
+        return false;
+    }
+    t.text == "dyn" || toks.get(1).is_some_and(|next| match next.kind {
+        T::Ident => {
+            const NO: [&str; 28] = [
+                "as", "break", "const", "continue", "else", "enum", "extern", "false", "fn", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+                "pub", "ref", "return", "static", "struct", "trait", "true", "type", "unsafe", "use",
+            ];
+            next.past & TYPED == 0 && !NO.contains(&next.text.as_str()) && !["where", "while"].contains(&next.text.as_str())
+        }
+        T::Life => true,
+        _ => ["(", "?"].contains(&next.text.as_str()),
+    })
+}
+
 // `r#gen` and `gen` are the same name; the mark only matters on what is a word of the language.
 // (`self`, `Self`, `super` and `crate` cannot be written like that.)
 pub fn raw_name(word: &str) -> String {

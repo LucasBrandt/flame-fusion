@@ -1,0 +1,10 @@
+[package]
+name = "u2024"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+p2015 = { path = "../p2015" }
+p2018 = { path = "../p2018" }
+p2021 = { path = "../p2021" }
+p2024 = { path = "../p2024" }

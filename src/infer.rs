@@ -160,6 +160,7 @@ pub struct Cx {
     pub once: HashSet<usize>, // calls that use up the closure
     pub pinned: HashSet<usize>,
     pub editions: HashMap<usize, usize>,
+    pub new_tails: HashSet<usize>,
     pub spelled: HashMap<usize, Rc<Expr>>, // functions as values, as the closures they are taken for
     pat_gens: HashMap<usize, Vec<Ty>>,
     pub closure_rets: HashMap<usize, Ty>,

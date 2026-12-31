@@ -1,9 +1,9 @@
 // How rustc writes an expression that it has read: what `assert!` says has failed. It does not repeat the
 // tokens, it prints its syntax tree, with its own spaces, and breaks lines that get longer than 78.
 // This reads the tokens as an expression again and does the same; `None` for what it does not know.
-use crate::lexer::{Tok, T};
+use crate::lexer::{says_dyn, Tok, T};
 use crate::macros::is_hidden;
-use crate::tokens::{expr_text, text_of, Node};
+use crate::tokens::{expr_text, name_or_text, text_of, Node};
 
 const MARGIN: isize = 78;
 const MIN_SPACE: isize = 60;
@@ -324,7 +324,7 @@ impl Reader {
                     return None;
                 }
                 self.pos += 1;
-                out.extend([word("."), Word(text_of(&name))]);
+                out.extend([word("."), Word(name_or_text(&name))]);
                 if name.kind == T::Ident && self.is("::") {
                     self.pos += 1;
                     out.push(word("::"));
@@ -354,7 +354,7 @@ impl Reader {
         match t.kind {
             T::Int | T::Float | T::Str | T::Char => {
                 self.pos += 1;
-                return Some(boxed(vec![Word(text_of(&t))]));
+                return Some(boxed(vec![Word(name_or_text(&t))]));
             }
             T::Punct => {}
             T::Ident => {}
@@ -554,10 +554,10 @@ impl Reader {
             let name = self.toks.get(self.pos)?.clone();
             self.pos += 1;
             if self.eat(":") {
-                out.push(Word(format!("{}: ", text_of(&name))));
+                out.push(Word(format!("{}: ", name_or_text(&name))));
                 out.extend(self.expr(0, false)?);
             } else {
-                out.extend(boxed(vec![Word(text_of(&name))]));
+                out.extend(boxed(vec![Word(name_or_text(&name))]));
             }
             let comma = self.eat(",");
             if self.is("}") {
@@ -662,7 +662,7 @@ impl Reader {
         if ![T::Int, T::Float, T::Str, T::Char].contains(&t.kind) {
             return None;
         }
-        out.extend(boxed(vec![Word(text_of(t))]));
+        out.extend(boxed(vec![Word(name_or_text(t))]));
         self.pos += 1;
         Some(out)
     }
@@ -675,7 +675,7 @@ impl Reader {
         if self.kind() == T::Punct && self.split("&") {
             out.push(word("&"));
             if self.kind() == T::Life {
-                out.push(Word(format!("{} ", text_of(&self.toks[self.pos]))));
+                out.push(Word(format!("{} ", name_or_text(&self.toks[self.pos]))));
                 self.pos += 1;
             }
             if self.eat("mut") {
@@ -705,7 +705,7 @@ impl Reader {
             }
             self.expect("]")?;
             out.push(word("]"));
-        } else if self.kind() == T::Ident && !["dyn", "impl", "fn", "for", "unsafe", "extern"].contains(&self.text(0)) || self.is("<") || self.is("::") || self.is("<<") {
+        } else if self.kind() == T::Ident && !says_dyn(&self.toks[self.pos..]) && !["impl", "fn", "for", "unsafe", "extern"].contains(&self.text(0)) || self.is("<") || self.is("::") || self.is("<<") {
             out.extend(self.path(false)?);
         } else {
             return None;
@@ -722,10 +722,10 @@ impl Reader {
         let mut items = Vec::new();
         while !self.split(">") {
             if self.kind() == T::Life {
-                items.push(vec![Word(text_of(&self.toks[self.pos]))]);
+                items.push(vec![Word(name_or_text(&self.toks[self.pos]))]);
                 self.pos += 1;
             } else if self.kind() == T::Int {
-                items.push(boxed(vec![Word(text_of(&self.toks[self.pos]))]));
+                items.push(boxed(vec![Word(name_or_text(&self.toks[self.pos]))]));
                 self.pos += 1;
             } else {
                 items.push(self.ty()?);
@@ -768,7 +768,7 @@ impl Reader {
             if t.text.starts_with("$crate#") {
                 return None;
             }
-            out.push(Word(text_of(&t)));
+            out.push(Word(name_or_text(&t)));
             if !in_expr && ["<", "<<"].contains(&self.text(0)) {
                 out.extend(self.generics()?);
             } else if !in_expr && self.is("(") {

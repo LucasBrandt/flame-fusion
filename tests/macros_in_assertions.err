@@ -1,0 +1,4 @@
+[tests/macros_in_assertions.rs:34:9] one!() = 1
+[tests/macros_in_assertions.rs:34:9] three!() + 1 = 4
+[tests/macros_in_assertions.rs:35:14] one!() = 1
+[tests/macros_in_assertions.rs:35:9] dbg!(one!()) + 1 = 2

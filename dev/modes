@@ -2,19 +2,38 @@
 # All of tests/, compiled with a flag that changes how programs are compiled, against what rustc's binaries print.
 #
 #   dev/modes --low              as programs that look at memory. Also --boxes, --named, --apart: see HACKING.md
-#   dev/modes --low drops json   just these
+#   dev/modes --low drops json   just these; a package in tests/packages by its name as well
 #
 # Runs target/debug/verneuil: `cargo build` first.
 require "fileutils"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
+require_relative "../tests/package"
 
 Dir.chdir(File.expand_path("..", __dir__))
 flag = ARGV.shift or abort File.read(__FILE__)[/^# .*?(?=\nrequire)/m]
-names = ARGV.empty? ? Dir["tests/*.rs"].map { |f| File.basename(f, ".rs") }.sort : ARGV
+programs = Dir["tests/*.rs"].map { |f| File.basename(f, ".rs") }.sort
+packages = PACKAGES.group_by { |f| File.basename(File.dirname(f)) }
+unknown = ARGV - programs - packages.keys
+abort "no test is called #{unknown.join(" or ")}" if unknown.any?
+names = ARGV.empty? ? packages.values.flatten + programs : ARGV.flat_map { |n| [*packages[n], *([n] if programs.include?(n))] }
 FileUtils.mkdir_p("target/modes")
 compiler = "target/modes/verneuil-#{Process.pid}"
 FileUtils.cp("target/debug/verneuil", compiler)
+
+# verneuil-cargo starts this one, for the macros too.
+flagged = File.expand_path("#{compiler}-flagged")
+File.write(flagged, "#!/bin/sh\nexec '#{File.expand_path(compiler)}' #{flag} \"$@\"\n")
+File.chmod(0o755, flagged)
+copies = File.expand_path("#{compiler}-packages")
+FileUtils.mkdir_p(copies)
+
+# The same for a package.
+def package_fault(want, compiler, copies)
+  copy = File.join(copies, package_name(want).delete("()").tr(" ", "-"))
+  ok, said = package(want, copy, { "VERNEUIL" => compiler, "VERNEUIL_HOME" => File.join(copies, "home") })
+  said.scrub.gsub("#{copies}/", "").lines.first(12).join("  ") unless ok
+end
 
 # What is wrong, if anything.
 def fault(name, flag, compiler)
@@ -38,12 +57,13 @@ faults = 10.times.map do
   Thread.new do
     found = []
     while (name = queue.pop)
-      what = Slots.hold { fault(name, flag, compiler) }
-      found << "#{name}: #{what}" if what
+      whole = name.end_with?(".out")
+      what = Slots.hold { whole ? package_fault(name, flagged, copies) : fault(name, flag, compiler) }
+      found << "#{whole ? package_name(name) : name}: #{what}" if what
     end
     found
   end
 end.flat_map(&:value)
-FileUtils.rm_f(compiler)
+FileUtils.rm_rf([compiler, flagged, copies])
 puts faults.sort, "#{names.size - faults.size} of #{names.size} right with #{flag}"
 exit faults.empty?

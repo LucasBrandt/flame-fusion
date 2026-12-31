@@ -28,6 +28,7 @@ pub struct Module {
     pub since: usize, // for a block, the first id in it
     pub krate: usize,
     pub path: String,
+    pub said: String, // `path` as `module_path!` has it, with `r#type` for `type`; nothing for a block
     pub inside: String, // for a block, the function it is in
     pub items: HashMap<String, String>,
     pub vals: HashMap<String, String>, // values whose name a type here has too
@@ -250,6 +251,26 @@ impl Modules {
         if t.edition % 100 > 0 { 2000 + t.edition % 100 } else { self.crates[t.krate].edition }
     }
 
+    // A name the way rustc prints one, whoever wrote it how: with `r#` if it takes that in the edition it was written in.
+    pub fn name_said(&self, t: &Tok) -> String {
+        let name = plain(&t.text);
+        let marked = match name {
+            "async" | "await" | "dyn" | "try" => self.edition_of(t) >= 2018,
+            "gen" => self.edition_of(t) >= 2024,
+            "union" => false,
+            _ => name.len() < t.text.len(),
+        };
+        if marked { format!("r#{}", name) } else { name.to_string() }
+    }
+
+    // The path of a module as `module_path!` has it, but for the name of the crate.
+    pub fn said_path(&self, mut m: usize) -> &str {
+        while self.list[m].is_block {
+            m = self.list[m].parent;
+        }
+        &self.list[m].said
+    }
+
     // What a path begins with that begins with `t`, a `::` or a name in a `use` of 2015. In 2015 that is the root of the crate, since
     // then it is all crates. In a crate from later, the words of a macro from 2015 mean either, and its own come first.
     pub fn root_for(&self, t: &Tok) -> String {
@@ -342,6 +363,14 @@ impl Modules {
         let at = &self.list[m];
         if at.is_block && !at.inside.is_empty() {
             return at.inside.clone();
+        }
+        // A module may be in a function.
+        let mut up = m;
+        while !self.list[up].is_block && !self.list[up].path.is_empty() && self.list[up].parent != up {
+            up = self.list[up].parent;
+        }
+        if up != m && self.list[up].is_block && !self.list[up].inside.is_empty() {
+            return format!("{}::{}", self.list[up].inside, at.path[self.list[up].path.len()..].trim_start_matches("::"));
         }
         let first = if self.krate == self.main { self.crates[self.krate].name.as_str() } else { "" };
         [first, at.path.as_str()].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join("::")

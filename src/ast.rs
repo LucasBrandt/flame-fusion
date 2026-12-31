@@ -355,6 +355,7 @@ pub struct Program {
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
     pub pinned: HashSet<usize>, // the `&mut x` that a `pin!(x)` became
     pub editions: HashMap<usize, usize>, // by expression, where it is not 2021 and could matter
+    pub new_tails: HashSet<usize>, // what a block ends with if the block is from 2024 or later; it may be of another edition itself
     pub pat_gens: HashMap<usize, Vec<Ty>>, // `Pair::<u8, _> { a, .. }`, by pattern
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
     pub early: Vec<String>, // the static with the function that runs before `main`
