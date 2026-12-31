@@ -1782,7 +1782,7 @@ impl Parser {
                     self.params.push(format!("const {}", name));
                     self.expect(":");
                     let const_ty = Some(self.ty());
-                    let default = if self.eat("=") { Some(self.const_arg()) } else { None };
+                    let default = if self.eat("=") { Some(self.const_arg(false)) } else { None };
                     out.push(Generic { name, bounds: Vec::new(), const_ty, default, maybe_unsized: false, called: String::new() });
                 } else {
                     let name = self.ident();
@@ -1932,7 +1932,7 @@ impl Parser {
     }
 
     // A const generic argument or an array length.
-    fn const_arg(&mut self) -> Ty {
+    fn const_arg(&mut self, length: bool) -> Ty {
         let line = self.line();
         let around = self.around_blank();
         if around > 0 {
@@ -1952,7 +1952,7 @@ impl Parser {
         let alone = self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].text.starts_with('>') && self.kind() != T::Punct;
         let minus = self.is("-") && self.pos + 2 < self.toks.len() && self.toks[self.pos + 2].text.starts_with('>');
         let whole = self.is("(") && is_hidden(&self.toks[self.pos]) && self.toks[group_end(&self.toks, self.pos)].text.starts_with('>');
-        let mut e = if self.is("{") || whole || alone { self.primary() } else if minus { self.unary() } else { self.binary(5) };
+        let mut e = if length { self.expr() } else if self.is("{") || whole || alone { self.primary() } else if minus { self.unary() } else { self.binary(5) };
         // `{N}` is N.
         while let ExprKind::Block(Block { stmts, tail: Some(x) }) = &e.kind {
             if !stmts.is_empty() {
@@ -2393,7 +2393,7 @@ impl Parser {
                 given.push(self.life(0));
                 self.pos += 1;
             } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") || self.is("(") && is_hidden(&self.toks[self.pos]) {
-                out.push(self.const_arg());
+                out.push(self.const_arg(false));
             } else if self.is_at(1, "=") {
                 let name = self.ident();
                 self.pos += 1;
@@ -2718,7 +2718,7 @@ impl Parser {
         if self.eat("[") {
             let t = self.ty();
             if self.eat(";") {
-                let n = self.const_arg();
+                let n = self.const_arg(true);
                 self.expect("]");
                 return Ty::Con("Array".to_string(), vec![t, n]);
             }
