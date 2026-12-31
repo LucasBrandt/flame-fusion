@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::ast::die;
 use crate::bridge::ProcKind;
-use crate::lexer::{Tok, BLANK, BLANKS, GIVEN, TYPED, T};
+use crate::lexer::{Tok, BLANK, GIVEN, HIDDEN, JOINT, TYPED, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 use crate::tokens::text_of;
@@ -91,7 +91,7 @@ struct Part {
     tight: bool, // another operator came right after it
     apart: bool, // whatever came after it, there is a gap now
     marked: bool, // see Tok.whole
-    given: u8, // GIVEN, TYPED or nothing
+    given: usize, // GIVEN, TYPED or nothing, and BLANK
 }
 
 // A fragment of several tokens that has to stay one operand, or one type, where it lands.
@@ -366,7 +366,7 @@ impl Parser {
         let tail = self.toks.split_off(end);
         let mut input = self.toks.split_off(self.pos);
         let last = input.pop().unwrap_or_default();
-        self.blank_end = last.past & BLANK > 0;
+        self.blank_end = last.blanks();
         input.remove(0);
         let mut out = self.expansion(id, input, line);
         if wrap {
@@ -393,7 +393,7 @@ impl Parser {
             return self.run_proc(id, None, input);
         }
         let mark = self.marks;
-        let past = if self.blank_end { BLANK } else { 0 };
+        let past = std::mem::take(&mut self.blank_end) * BLANK;
         let mut toks = input;
         for t in toks.iter_mut().filter(|t| t.kind == T::Str && t.suffix == "///") {
             t.suffix.clear(); // no longer a comment
@@ -438,7 +438,7 @@ impl Parser {
                 self.mods.firsts = from.firsts.into_inner();
                 for at in blanks {
                     if at < made.len() {
-                        made[at].past |= if made[at].past & BLANK > 0 { BLANKS } else { BLANK };
+                        made[at].past += BLANK;
                     }
                 }
                 out = Some(made);
@@ -536,7 +536,7 @@ impl Parser {
         self.forks.clear();
         for _ in 0..1000 {
             self.fork = 0;
-            self.blank_had = 0;
+            self.blank_had = (0, 0);
             let found = self.match_seq(&pattern.pieces, 0, pattern.names.len()).filter(|m| m.end + 1 == self.toks.len() && !self.blank_at(m.end));
             if found.is_some() {
                 return found;
@@ -560,7 +560,13 @@ impl Parser {
 
     // An empty `$v:vis` that a macro passes on is still something: a `$t:tt` or another `$v:vis`, and no word is found past it.
     fn blank_at(&self, at: usize) -> bool {
-        self.toks[at].past & BLANK > 0 && self.blank_had != at + 1
+        self.blanks_at(at) > 0
+    }
+
+    // How many of them are still to be matched there?
+    fn blanks_at(&self, at: usize) -> usize {
+        let (place, had) = self.blank_had;
+        self.toks[at].blanks() - if place == at { had } else { 0 }
     }
 
     // Matches `pat` against the tokens from `from` on. `n` is how many variables the rule has.
@@ -577,11 +583,11 @@ impl Parser {
                     at += 1;
                 }
                 Piece::Fragment(slot, kind) => {
-                    let blank = self.blank_at(at);
+                    let blanks = self.blanks_at(at);
+                    let blank = blanks > 0;
                     let end = match kind.as_str() {
-                        "tt" if blank && self.toks[at].past & BLANKS > 0 => die(self.call.line, "two visibilities in a row that are nothing, as tokens for a macro, are not supported"),
                         "tt" | "vis" if blank => {
-                            self.blank_had = at + 1;
+                            self.blank_had = (at, self.toks[at].blanks() - blanks + 1);
                             at
                         }
                         "item" | "stmt" => self.fragment(kind, at)?,
@@ -601,7 +607,7 @@ impl Parser {
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
                     }
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: if blank && end > at { BLANK } else if kind == "ident" || kind == "tt" && self.toks[at].past & GIVEN > 0 { GIVEN } else if kind == "ty" { TYPED } else { 0 } });
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: if blank && end > at { blanks * BLANK } else if kind == "ident" || kind == "lifetime" || kind == "tt" && self.toks[at].past & GIVEN > 0 { GIVEN } else if kind == "ty" { TYPED } else { 0 } });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -625,7 +631,7 @@ impl Parser {
                         }
                         let had = self.blank_had;
                         match self.match_seq(inner, start, n) {
-                            Some(m) if m.end > start || blank && !self.blank_at(start) => {
+                            Some(m) if m.end > start || blank && self.blank_had != had => {
                                 at = m.end;
                                 rounds.push(m.vars);
                             }
@@ -694,11 +700,11 @@ impl Parser {
             };
         }
         let t = self.toks[at].clone();
+        if t.kind == T::Eof || kind == "vis" && self.closes_here(at) {
+            return None; // even a visibility that is nothing needs something behind it
+        }
         if kind == "vis" {
             return Some(visibility(&self.toks, at).1);
-        }
-        if t.kind == T::Eof {
-            return None;
         }
         let word = t.kind == T::Ident;
         let literal = [T::Int, T::Float, T::Str, T::Char].contains(&t.kind) || (word && (t.text == "true" || t.text == "false"));
@@ -855,15 +861,25 @@ pub fn is_hidden(t: &Tok) -> bool {
 
 // Takes out hidden brackets that the parser has no use for: those, and any around a single token.
 pub fn settle(toks: &[Tok]) -> Vec<Tok> {
+    settled(toks).0
+}
+
+// ... and how many empty `$v:vis` stood at the end.
+pub fn settled(toks: &[Tok]) -> (Vec<Tok>, usize) {
+    let mut blanks = 0;
     let mut out: Vec<Tok> = Vec::new();
     for (i, t) in toks.iter().enumerate() {
         if t.suffix != EXACT {
-            out.push(t.clone());
-        } else if let (")", false, Some(last)) = (t.text.as_str(), i > 0 && toks[i - 1].suffix == EXACT, out.last_mut()) {
+            out.push(Tok { past: t.past + blanks * BLANK, ..t.clone() });
+            blanks = 0;
+            continue;
+        }
+        blanks += t.blanks();
+        if let (")", false, Some(last)) = (t.text.as_str(), i > 0 && toks[i - 1].suffix == EXACT, out.last_mut()) {
             last.gap = true; // Something may follow a fragment closely, but that is not where it ended.
         }
     }
-    unwrap_lone(out.into_iter())
+    (unwrap_lone(out.into_iter()), blanks)
 }
 
 pub fn unwrap_lone(toks: impl Iterator<Item = Tok>) -> Vec<Tok> {
@@ -872,7 +888,8 @@ pub fn unwrap_lone(toks: impl Iterator<Item = Tok>) -> Vec<Tok> {
         let n = out.len();
         let lone = is_hidden(&t) && t.text == ")" && n > 1 && is_hidden(&out[n - 2]) && out[n - 2].text == "(";
         if lone && !(out[n - 1].kind == T::Punct && [")", "]", "}"].contains(&out[n - 1].text.as_str())) {
-            out.remove(n - 2);
+            let open = out.remove(n - 2);
+            out[n - 2].past += open.blanks() * BLANK;
         } else {
             out.push(t);
         }
@@ -1035,20 +1052,24 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                 if shown {
                     out.push(shown_only("(", from.line));
                 }
+                // (Another macro may have had it before, and put it in brackets.)
+                let had = part.end > part.from && whole == Some(("(", ")")) && input[part.from].suffix == "~" && input[part.from].text == "(" && group_end(input, part.from) == part.end;
+                let whole = whole.filter(|_| !had);
                 if let Some((open, _)) = whole {
                     out.push(hidden(open, from.line));
                 }
                 let first = out.len();
                 out.extend_from_slice(&input[part.from..part.end]);
                 if part.end > part.from {
-                    if part.apart {
-                        let last = out.len() - 1;
-                        out[last].gap = true;
+                    let last = out.len() - 1;
+                    if !out[last].gap && out[last].past & (JOINT | HIDDEN) == 0 {
+                        out[last].past |= if part.tight { JOINT } else { HIDDEN };
                     }
+                    out[last].gap = out[last].gap || part.apart;
                     if part.marked {
                         out[first].whole = part.end - part.from;
                     }
-                    out[first].past = out[first].past & !(BLANK | BLANKS) | part.given;
+                    out[first].past = out[first].past % BLANK | part.given;
                 } else {
                     blanks.push(first);
                 }

@@ -5,7 +5,7 @@ use crate::ast::*;
 use crate::expand::{place_of, Place};
 use crate::infer::{is_con, is_fine, is_unit, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
-use crate::lexer::{BLANK, BLANKS, lex, raw_name, Tok, T};
+use crate::lexer::{lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::lifetimes::{bound_by, Lives};
@@ -105,8 +105,8 @@ pub struct Parser {
     pub patterns: HashMap<usize, Rc<Pattern>>, // of the macros used so far, by macro and rule
     pub forks: Vec<bool>, // see match_rule
     pub fork: usize,
-    pub blank_end: bool, // the input of the macro at hand ends with a `$v:vis` that was empty
-    pub blank_had: usize, // after the place whose BLANK has been matched
+    pub blank_end: usize, // the input of the macro at hand ends with so many `$v:vis` that were empty
+    pub blank_had: (usize, usize), // how many of the BLANKs at a place have been matched
     pub bodies: HashMap<usize, Rc<Body>>,
     pub source: String, // all of std.rsi
     pub std_fns: HashSet<String>, // its functions: "thread::spawn"
@@ -848,8 +848,8 @@ impl Parser {
             patterns: HashMap::new(),
             forks: Vec::new(),
             fork: 0,
-            blank_end: false,
-            blank_had: 0,
+            blank_end: 0,
+            blank_had: (0, 0),
             bodies: HashMap::new(),
             source: String::new(),
             std_fns: HashSet::new(),
@@ -4389,8 +4389,7 @@ impl Parser {
             }
             "stringify" | "line" | "file" | "column" | "module_path" | "cfg" => {
                 let words = self.toks[self.pos..end - 1].to_vec();
-                let past = self.toks[end - 1].past;
-                let blank = if past & BLANKS > 0 || past & BLANK > 0 && !words.is_empty() { " " } else { "" };
+                let blanks = self.toks[end - 1].blanks();
                 self.pos = end;
                 self.no_struct = saved;
                 let krate = &self.mods.crates[self.mods.krate];
@@ -4401,7 +4400,7 @@ impl Parser {
                         let on = cfg_true(&words, &krate.cfgs);
                         self.mk(line, ExprKind::Bool(on))
                     }
-                    "stringify" => self.mk(line, ExprKind::Str(tokens_text(&words) + blank)),
+                    "stringify" => self.mk(line, ExprKind::Str(tokens_text(&words, blanks))),
                     "file" => self.mk(line, ExprKind::Str(file_of(line))),
                     _ => {
                         let path = &self.mods.list[self.cur].path;
@@ -4482,7 +4481,7 @@ impl Parser {
                 while !self.eat(close) {
                     let from = self.pos;
                     let e = self.expr();
-                    let text = format!("{} {} = ", place, tokens_text(&self.toks[from..self.pos].to_vec()));
+                    let text = format!("{} {} = ", place, tokens_text(&self.toks[from..self.pos].to_vec(), 0));
                     let text = self.mk(line, ExprKind::Str(text));
                     shown.push(self.mk(line, ExprKind::Macro("dbg".to_string(), vec![text, e])));
                     self.eat(",");
@@ -4509,7 +4508,7 @@ impl Parser {
                 let from = self.pos;
                 let pat = self.pat();
                 let guard = if self.eat("if") { Some(self.expr()) } else { None };
-                let text = tokens_text(&self.toks[from..self.pos].to_vec());
+                let text = tokens_text(&self.toks[from..self.pos].to_vec(), 0);
                 self.eat(",");
                 let mut msg = Vec::new();
                 if !self.is(close) {

@@ -3,10 +3,11 @@ use crate::expand::macro_attrs;
 use crate::modules::{group_end, item_at, visibility};
 use crate::unicode::{goes_on, normalized};
 
-pub const GIVEN: u8 = 1; // a macro matched it as `$i:ident`
-pub const TYPED: u8 = 4; // it begins what a macro matched as `$t:ty`
-pub const BLANK: u8 = 2; // an empty `$v:vis` came before it
-pub const BLANKS: u8 = 8; // more than one
+pub const GIVEN: usize = 1; // a macro matched it as `$i:ident`
+pub const TYPED: usize = 4; // it begins what a macro matched as `$t:ty`
+pub const JOINT: usize = 2; // as a `$t:tt` it had an operator right behind it, which procedural macros see wherever it is now
+pub const HIDDEN: usize = 8; // ... or something else
+pub const BLANK: usize = 16; // an empty `$v:vis` came before it: this for each of them
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {
@@ -32,9 +33,16 @@ pub struct Tok {
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
     pub edition: usize, // of the macro that wrote it, 0 for that of the crate; and 100 for each mark up to that of the macro whose `$x` it is: see `Words`
-    pub past: u8,     // what shows in how it is printed: GIVEN, BLANK
+    pub past: usize,  // what shows in how it is printed: GIVEN, BLANK and so on
     pub col: usize,
     pub raw: String, // strings, chars and `r#name` as they were written
+}
+
+impl Tok {
+    // How many empty `$v:vis` came before it?
+    pub fn blanks(&self) -> usize {
+        self.past / BLANK
+    }
 }
 
 pub struct Lexer<'a> {

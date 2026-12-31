@@ -456,8 +456,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   macros get to see (`macros::EXACT`).
   Known to differ from rustc: the later characters of `+=` and friends have the span of the first;
   `to_string` of a stream nobody touched writes doc comments as `#[doc = ..]`; `{:?}` of a Span makes up
-  its byte range; None groups around single tokens get lost when one
-  `macro_rules!` passes them to the next.
+  its byte range; the None group of a `$v:vis` that begins an item is lost when
+  one `macro_rules!` passes that item to the next as `$i:item`.
 - A module in a function (`mod a { .. }`, `#[path = ".."] mod b;`) is walked, and its file read, only when the parser comes to its block and the macros on it
   have run (`Parser::block_items`): macros see `mod b;`. `look_ahead` has read those files once before, since what they mention of std and other crates
   has to be there before anything is parsed. Where a module's files are is a `Place`, whose number the `{` of a walked module carries as its suffix.
@@ -648,14 +648,11 @@ Each with a program that shows it. Take one out when it is fixed.
   are there when the table grows: 1 + 3 for the 4th key, 1 + 7 for the 8th, 1 + 14 for the 15th. Here `insert` takes 2 (3 if the key is there),
   `entry(k).or_insert(..)` 4 or 5, `clone` one for each key (std: none), and Ruby's table hashes all of them again at the 9th key instead. A HashSet
   asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
-- Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that is found mutably borrowed when std clones it in passing blames the line in std in most cases (`clone_place`, `Gen::dup_block_at`,
   `ClonedCells`), but whoever called for it in `clone_from`, `extend_from_within`, `concat`, `Rc::<[T]>::from`, and when a closure or an owning iterator is cloned.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
-- Procedural macros: where two streams meet in one operator (`a <` and `= b`), the whole prints as in rustc (`a <= b`), but its trees taken one by
-  one say that the `<` is `Alone`, in rustc `Joint`. And a `$v:vis` that is nothing leaves a space in what they print, in rustc two.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
 - A function that runs before `main` is on a thread called `main` already; in rustc it has no name yet, as a panic there would show.

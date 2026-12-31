@@ -7,8 +7,8 @@ use std::rc::Rc;
 use crate::ast::{add_file, die, file_path, note_text, read_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
-use crate::lexer::{lex_for, Tok, BLANK, T};
-use crate::macros::{caller, punct, settle, whole_operand, EXACT};
+use crate::lexer::{lex_for, Tok, BLANK, GIVEN, T};
+use crate::macros::{caller, punct, settle, shown_only, whole_operand, EXACT};
 use crate::modules::{group_end, item_at, off_inside, visibility};
 use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
@@ -220,9 +220,53 @@ fn configured(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> Vec<Tok> {
     out
 }
 
+// What a macro was given as `$t:ty` or so is a group, also if it came by way of other macros, and a `$v:vis` that was nothing is one with
+// nothing in it. `end`: so many of those are at the end.
+fn grouped(toks: Vec<Tok>, end: usize) -> Vec<Tok> {
+    let mut out: Vec<Tok> = Vec::new();
+    let mut open: Vec<usize> = Vec::new(); // where those that are not over yet end
+    let empty = |line: usize| [shown_only("(", line), Tok { past: BLANK, ..shown_only(")", line) }];
+    for (i, t) in toks.into_iter().enumerate() {
+        while open.last() == Some(&i) {
+            open.pop();
+            out.push(shown_only(")", t.line));
+        }
+        let had = out.last().is_some_and(|b| b.suffix.starts_with('~') && ["(", "<"].contains(&b.text.as_str()));
+        let itself = had && t.suffix == EXACT && t.text == ")";
+        let at = out.len() - itself as usize;
+        for _ in itself as usize..t.blanks() {
+            out.splice(at..at, empty(t.line));
+        }
+        let whole = if t.kind == T::Life && t.past & GIVEN > 0 { 1 } else { t.whole };
+        if whole > 0 && !had && !t.suffix.starts_with('~') {
+            out.push(shown_only("(", t.line));
+            open.push(i + whole);
+        }
+        out.push(Tok { past: t.past % BLANK + itself as usize * BLANK, ..t });
+    }
+    out.extend(open.iter().map(|_| shown_only(")", 0)));
+    out.extend((0..end).flat_map(|_| empty(0)));
+    out
+}
+
+// An item that was a macro's `$i:item` is not a group any more once an attribute has been read with it.
+fn bare_item(toks: &[Tok]) -> Vec<Tok> {
+    let all = toks.to_vec();
+    let grouped = all.first().is_some_and(|t| t.suffix == EXACT && t.text == "(") && group_end(&all, 0) == all.len();
+    let mut out = if grouped { all[1..all.len() - 1].to_vec() } else { all };
+    let len = out.len();
+    if let Some(first) = out.first_mut().filter(|t| t.whole == len) {
+        first.whole = 0;
+    }
+    out
+}
+
 impl Parser {
     // Has a procedural macro do its work. The call is `self.call`.
-    pub fn run_proc(&mut self, id: usize, args: Option<Vec<Tok>>, input: Vec<Tok>) -> Vec<Tok> {
+    pub fn run_proc(&mut self, id: usize, args: Option<Vec<Tok>>, mut input: Vec<Tok>) -> Vec<Tok> {
+        if self.blank_end > 0 || input.iter().any(|t| t.blanks() > 0 || t.whole > 0 || t.kind == T::Life) {
+            input = grouped(input, std::mem::take(&mut self.blank_end));
+        }
         let def = Rc::clone(&self.macro_list[id]);
         let proc = def.proc.as_ref().unwrap();
         if self.local_marks.contains_key(&self.call.mark) {
@@ -246,11 +290,24 @@ impl Parser {
         };
         let mut out = self.bridge.call(call, args, input);
         if out.iter().any(|t| t.suffix == EXACT) {
-            let (seen, mut i) = (self.for_macros(&out), 0);
-            out.retain(|t| {
-                i += 1;
-                t.suffix != EXACT || seen.iter().any(|(from, to)| *from < i && i <= *to)
-            });
+            let seen = self.for_macros(&out);
+            let mut blanks = 0;
+            let mut left = Vec::new();
+            let mut quoted = 0; // up to where `stringify!` is given something: it shows that a group is there
+            for i in 0..out.len() {
+                let mut t = out[i].clone();
+                if i > 1 && is(&out, i - 1, "!") && out[i - 2].text == "stringify" && t.kind == T::Punct {
+                    quoted = quoted.max(group_end(&out, i));
+                }
+                if t.suffix != EXACT || seen.iter().any(|(from, to)| *from <= i && i < *to) {
+                    t.past += blanks * BLANK;
+                    blanks = 0;
+                    left.push(t);
+                } else {
+                    blanks += t.blanks() + (i < quoted && t.text == "(" && out[i + 1].suffix == EXACT && out[i + 1].text == ")") as usize;
+                }
+            }
+            out = left;
         }
         out
     }
@@ -344,10 +401,11 @@ impl Parser {
         }
         let line = if start < toks.len() { toks[start].line } else { return Ran::Nothing };
         let end = self.item_end(toks, start);
+        let item = bare_item(&toks[start..end]);
         let mut later = false;
         for (k, a) in attrs.list.iter().enumerate() {
             if a.name == "derive" {
-                match self.run_derives(&attrs.list, k, &toks[start..end].to_vec(), line) {
+                match self.run_derives(&attrs.list, k, &item, line) {
                     Ran::Nothing => continue,
                     Ran::Later => return Ran::Later,
                     Ran::Made(made, _) => return Ran::Made(made, end),
@@ -371,18 +429,18 @@ impl Parser {
                     rest[at].raw = other.args.first().map_or(String::new(), |t| t.raw.clone()); // still a comment
                 }
             }
-            rest.extend(toks[start..end].iter().cloned());
+            rest.extend(item.iter().cloned());
             self.call = a.path[a.path.len() - 1].clone();
             if !a.args.is_empty() && a.args[0].text == "=" {
                 die(self.call.line, "key-value macro attributes are not supported");
             }
             let derived = had.iter().any(|a| a.name == "derive");
-            let before = if derived { shape_of(&toks[start..end].to_vec(), &cfgs) } else { None };
+            let before = if derived { shape_of(&item, &cfgs) } else { None };
             let out = self.run_proc(id, Some(strip_brackets(&a.args)), rest);
             let mut made = Vec::new();
             if derived && (before.is_none() || shape_of(&out, &cfgs) != before) {
                 // They have seen it as it was.
-                let item = configured(&toks[start..end].to_vec(), &cfgs);
+                let item = configured(&item, &cfgs);
                 made.extend(out);
                 for d in had.iter().filter(|a| a.name == "derive").flat_map(|a| a.args.iter()).filter(|t| t.kind == T::Ident && !["std", "core", "fmt", "cmp", "clone", "marker", "hash", "default"].contains(&t.text.as_str())) {
                     match crate::derived::derived(&item, &d.text, self.mods.krate) {
@@ -455,6 +513,9 @@ impl Parser {
 
     // The end of the item, macro call or statement that starts at `at`, past its attributes.
     fn item_end(&self, toks: &Vec<Tok>, at: usize) -> usize {
+        if is(toks, at, "(") && toks[at].suffix == EXACT && item_at(toks, visibility(toks, at + 1).1).is_some() {
+            return group_end(toks, at);
+        }
         let at = visibility(toks, at).1;
         if let Some(it) = item_at(toks, at) {
             return it.end;
@@ -1065,7 +1126,7 @@ impl Parser {
         let name = segs[segs.len() - 1].clone();
         if let Some(id) = self.find_macro(&toks[at], &segs) {
             self.call = caller(&toks[i - 1], &toks[i]);
-            self.blank_end = toks[close - 1].past & BLANK > 0;
+            self.blank_end = toks[close - 1].blanks();
             let made = self.expansion(id, input, self.call.line);
             self.walk(made, place, out);
             return end;

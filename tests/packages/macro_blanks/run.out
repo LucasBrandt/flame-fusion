@@ -1,0 +1,141 @@
+[] [] [ ] [{  }] [ a  , ] [  a  , ]
+None<>
+[ ] [ ] [   ] [{   }] [ a  , ] [   a  , ]
+None<>|None<>
+[  ] [  ] [     ] [{    }] [ a  , ] [    a  , ]
+None<>|None<>|None<>
+[a  b] [a  b] [a  b a  b] [{ a  b }] [ a  , ] [a  b  a  , ]
+a|None<>|b
+[a   b] [a   b] [a   b a   b] [{ a   b }] [ a  , ] [a   b  a  , ]
+a|None<>|None<>|b
+[a ,  b] [a ,  b] [a ,  b a ,  b] [{ a ,  b }] [ a  , ] [a ,  b  a  , ]
+a|None<>|,Alone|None<>|b
+[a a] [a  a] [a a a a] [{ a a }] [ a  , ] [a a a  , ]
+a|None<>|a
+[a] [a ] [a a] [{ a }] [ a  , ] [a  a  , ]
+a|None<>
+[1 + 2  1 + 2] [1 + 2  1 + 2] [1 + 2  1 + 2 1 + 2  1 + 2] [{ 1 + 2  1 + 2 }] [ a  , ] [1 + 2  1 + 2  a  , ]
+None<1|+Alone|2>|None<>|None<1|+Alone|2>
+[ 1 + 2 ] [ 1 + 2 ] [ 1 + 2   1 + 2 ] [{  1 + 2  }] [ a  , ] [ 1 + 2   a  , ]
+None<>|None<1|+Alone|2>|None<>
+[ struct A {  a : u8,  b : u8 }] [ struct A {  a : u8,  b : u8 }] [ struct A {  a : u8,  b : u8 } struct A {  a : u8,  b : u8 }] [{  struct A {  a : u8,  b : u8 } }] [ a  , ] [ struct A {  a : u8,  b : u8 } a  , ]
+None<>|struct|A|Brace<None<>|a|:Alone|u8|,Alone|None<>|b|:Alone|u8>
+[() [ ] {} {  }] [() [ ] {  } {  }] [() [ ] {} {  }() [ ] {} {  }] [{ () [ ] {} {  } }] [ a  , ] [() [ ] {} {  } a  , ]
+Parenthesis<None<>>|Bracket<None<>|None<>>|Brace<None<>>|Brace<None<>>
+[a. b..;] [a. b..;] [a. b..; a. b..;] [{ a. b..; }] [ a  , ] [a. b..;  a  , ]
+a|.Alone|None<>|b|.Alone|None<>|.Alone|None<>|;Alone
+[<  > &  =] [<  > &  =] [<  > &  = <  > &  =] [{ <  > &  = }] [ a  , ] [<  > &  =  a  , ]
+<Alone|None<>|>Alone|&Alone|None<>|=Alone
+ a   b
+ a   b  
+6 6
+ a, b
+[] [] [ ] [{  }] [ a  , ] [  a  , ]
+None<>
+[ ] [ ] [   ] [{   }] [ a  , ] [   a  , ]
+None<>|None<>
+[  ] [  ] [     ] [{    }] [ a  , ] [    a  , ]
+None<>|None<>|None<>
+[a  b] [a  b] [a  b a  b] [{ a  b }] [ a  , ] [a  b  a  , ]
+a|None<>|b
+[a   b] [a   b] [a   b a   b] [{ a   b }] [ a  , ] [a   b  a  , ]
+a|None<>|None<>|b
+[a ,  b] [a ,  b] [a ,  b a ,  b] [{ a ,  b }] [ a  , ] [a ,  b  a  , ]
+a|None<>|,Alone|None<>|b
+[+ +] [+ +] [+ ++ +] [{ + + }] [ a  , ] [+ + a  , ]
++Joint|None<>|+Joint
+[+] [+] [+ +] [{ + }] [ a  , ] [+  a  , ]
++Joint|None<>
+[x  x] [x  x] [x  x x  x] [{ x  x }] [ a  , ] [x  x  a  , ]
+None<x>|None<>|None<x>
+[ x ] [ x ] [ x   x ] [{  x  }] [ a  , ] [ x   a  , ]
+None<>|None<x>|None<>
+[ struct A {  a : u8,  b : u8 }] [ struct A {  a : u8,  b : u8 }] [ struct A {  a : u8,  b : u8 } struct A {  a : u8,  b : u8 }] [{  struct A {  a : u8,  b : u8 } }] [ a  , ] [ struct A {  a : u8,  b : u8 } a  , ]
+None<>|struct|A|Brace<None<>|a|:Alone|u8|,Alone|None<>|b|:Alone|u8>
+[() [ ] {} {  }] [() [ ] {  } {  }] [() [ ] {} {  }() [ ] {} {  }] [{ () [ ] {} {  } }] [ a  , ] [() [ ] {} {  } a  , ]
+Parenthesis<None<>>|Bracket<None<>|None<>>|Brace<None<>>|Brace<None<>>
+[a. b..;] [a. b..;] [a. b..; a. b..;] [{ a. b..; }] [ a  , ] [a. b..;  a  , ]
+a|.Alone|None<>|b|.Alone|None<>|.Alone|None<>|;Alone
+[<  > &  =] [<  > &  =] [<  > &  = <  > &  =] [{ <  > &  = }] [ a  , ] [<  > &  =  a  , ]
+<Alone|None<>|>Alone|&Alone|None<>|=Alone
+ a   b
+ a   b  
+6 6
+ a, b
+[pub] [pub] [pub pub] [{ pub }] [ a  , ] [pub  a  , ]
+None<pub>
+[pub pub] [pub pub] [pub pub pub pub] [{ pub pub }] [ a  , ] [pub pub  a  , ]
+None<pub>|None<pub>
+[pub pub pub] [pub pub pub] [pub pub pub pub pub pub] [{ pub pub pub }] [ a  , ] [pub pub pub  a  , ]
+None<pub>|None<pub>|None<pub>
+[a pub b] [a pub b] [a pub b a pub b] [{ a pub b }] [ a  , ] [a pub b  a  , ]
+a|None<pub>|b
+[a pub pub b] [a pub pub b] [a pub pub b a pub pub b] [{ a pub pub b }] [ a  , ] [a pub pub b  a  , ]
+a|None<pub>|None<pub>|b
+[a pub, pub b] [a pub, pub b] [a pub, pub b a pub, pub b] [{ a pub, pub b }] [ a  , ] [a pub, pub b  a  , ]
+a|None<pub>|,Alone|None<pub>|b
+[apub a] [a pub a] [apub a apub a] [{ apub a }] [ a  , ] [apub a a  , ]
+a|None<pub>|a
+[apub] [a pub] [apub apub] [{ apub }] [ a  , ] [apub  a  , ]
+a|None<pub>
+[(1) pub (1)] [(1) pub (1)] [(1) pub (1) (1) pub (1)] [{ (1) pub (1) }] [ a  , ] [(1) pub (1)  a  , ]
+None<Parenthesis<1>>|None<pub>|None<Parenthesis<1>>
+[pub (1) pub] [pub (1) pub] [pub (1) pub pub (1) pub] [{ pub (1) pub }] [ a  , ] [pub (1) pub  a  , ]
+None<pub>|None<Parenthesis<1>>|None<pub>
+[pub struct A { pub a : u8, pub b : u8 }] [pub struct A { pub a : u8, pub b : u8 }] [pub struct A { pub a : u8, pub b : u8 }pub struct A { pub a : u8, pub b : u8 }] [{ pub struct A { pub a : u8, pub b : u8 } }] [ a  , ] [pub struct A { pub a : u8, pub b : u8 } a  , ]
+None<pub>|struct|A|Brace<None<pub>|a|:Alone|u8|,Alone|None<pub>|b|:Alone|u8>
+[(pub) [pub pub] {pub} { pub }] [(pub) [pub pub] { pub } { pub }] [(pub) [pub pub] {pub} { pub }(pub) [pub pub] {pub} { pub }] [{ (pub) [pub pub] {pub} { pub } }] [ a  , ] [(pub) [pub pub] {pub} { pub } a  , ]
+Parenthesis<None<pub>>|Bracket<None<pub>|None<pub>>|Brace<None<pub>>|Brace<None<pub>>
+[a.pub b.pub.pub;] [a.pub b.pub.pub;] [a.pub b.pub.pub; a.pub b.pub.pub;] [{ a.pub b.pub.pub; }] [ a  , ] [a.pub b.pub.pub;  a  , ]
+a|.Alone|None<pub>|b|.Alone|None<pub>|.Alone|None<pub>|;Alone
+[< pub > & pub =] [< pub > & pub =] [< pub > & pub = < pub > & pub =] [{ < pub > & pub = }] [ a  , ] [< pub > & pub =  a  , ]
+<Alone|None<pub>|>Alone|&Alone|None<pub>|=Alone
+pub a pub pub b
+pub a pub pub b pub pub
+6 6
+pub a, b
+[ u8 1 k u8] [ u8 1 k u8] [ u8 1 k u8  u8 1 k u8] [{  u8 1 k u8 }] [ a  , ] [ u8 1 k u8  a  , ]
+None<>|None<u8>|None<1>|k|None<u8>
+ struct T {  a : u8, b : [u8; 1], k : u8 } None<>|struct|T|Brace<None<>|a|:Alone|None<u8>|,Alone|b|:Alone|Bracket<None<u8>|;Alone|None<1>>|,Alone|k|:Alone|u8>
+[u8, 1, k] [ struct U {  a : u8, b : [u8; 1], k : u8 }] None<u8>|,Alone|None<1>|,Alone|k None<>|struct|U|Brace<None<>|a|:Alone|None<u8>|,Alone|b|:Alone|Bracket<u8|;Alone|None<1>>|,Alone|k|:Alone|u8>
+[pub Vec<u8> 1 + 1 k Vec<u8>] [pub Vec<u8> 1 + 1 k Vec<u8>] [pub Vec<u8> 1 + 1 k Vec<u8> pub Vec<u8> 1 + 1 k Vec<u8>] [{ pub Vec<u8> 1 + 1 k Vec<u8> }] [ a  , ] [pub Vec<u8> 1 + 1 k Vec<u8>  a  , ]
+None<pub>|None<Vec|<Alone|u8|>Joint>|None<1|+Alone|1>|k|None<Vec|<Alone|u8|>Joint>
+pub struct T { pub a : Vec<u8>, b : [Vec<u8>; 1 + 1], k : u8 } None<pub>|struct|T|Brace<None<pub>|a|:Alone|None<Vec|<Alone|u8|>Joint>|,Alone|b|:Alone|Bracket<None<Vec|<Alone|u8|>Joint>|;Alone|None<1|+Alone|1>>|,Alone|k|:Alone|u8>
+[Vec<u8>, 1 + 1, k] [pub struct U { pub a : Vec<u8>, b : [u8; 1 + 1], k : u8 }] None<Vec|<Alone|u8|>Joint>|,Alone|None<1|+Alone|1>|,Alone|k None<pub>|struct|U|Brace<None<pub>|a|:Alone|None<Vec|<Alone|u8|>Joint>|,Alone|b|:Alone|Bracket<u8|;Alone|None<1|+Alone|1>>|,Alone|k|:Alone|u8>
+[struct I; { 1 } _ let x = 1 inline 5 a::b 'a] [struct I; { 1 } _ let x = 1 inline 5 a::b 'a] [struct I; { 1 } _ let x = 1 inline 5 a::b 'a struct I; { 1 } _ let x = 1
+inline 5 a::b 'a] [{ struct I; { 1 } _ let x = 1 inline 5 a::b 'a }] [ a  , ] [struct I; { 1 } _ let x = 1 inline 5 a::b 'a  a  , ]
+None<struct|I|;Joint>|None<Brace<1>>|None<_>|None<let|x|=Alone|1>|None<inline>|None<5>|None<a|:Joint|:Alone|b>|None<'Joint|a>
+[struct I; { 1 } _ let x = 1 inline 5 a::b 'a] [struct I; { 1 } _ let x = 1 inline 5 a::b 'a] [struct I; { 1 } _ let x = 1 inline 5 a::b 'a struct I; { 1 } _ let x = 1
+inline 5 a::b 'a] [{ struct I; { 1 } _ let x = 1 inline 5 a::b 'a }] [ a  , ] [struct I; { 1 } _ let x = 1 inline 5 a::b 'a  a  , ]
+None<struct|I|;Joint>|None<Brace<1>>|None<_>|None<let|x|=Alone|1>|None<inline>|None<5>|None<a|:Joint|:Alone|b>|None<'Joint|a>
+[inline, a::b] [struct I;] None<inline>|,Alone|None<a|:Joint|:Alone|b> struct|I|;Joint
+[fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a] [fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a] [fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a fn f() {} {} Some(1) 5
+doc = "x" "s" Vec::<u8> 'a] [{ fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a }] [ a  , ] [fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a  a  , ]
+None<fn|f|Parenthesis<>|Brace<>>|None<Brace<>>|None<Some|Parenthesis<1>>|None<5>|None<doc|=Alone|"x">|None<"s">|None<Vec|:Joint|:Joint|<Alone|u8|>Joint>|None<'Joint|a>
+[fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a] [fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a] [fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a fn f() {} {} Some(1) 5
+doc = "x" "s" Vec::<u8> 'a] [{ fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a }] [ a  , ] [fn f() {} {} Some(1) 5 doc = "x" "s" Vec::<u8> 'a  a  , ]
+None<fn|f|Parenthesis<>|Brace<>>|None<Brace<>>|None<Some|Parenthesis<1>>|None<5>|None<doc|=Alone|"x">|None<"s">|None<Vec|:Joint|:Joint|<Alone|u8|>Joint>|None<'Joint|a>
+[doc = "x", Vec::<u8>] [fn f() {}] None<doc|=Alone|"x">|,Alone|None<Vec|:Joint|:Joint|<Alone|u8|>Joint> fn|f|Parenthesis<>|Brace<>
+ struct T {  a : u8,  b : u8 } None<>|struct|T|Brace<None<>|a|:Alone|u8|,Alone|None<>|b|:Alone|u8>
+[ x  ] [ struct U {  a : u8,  b : u8 }] None<>|x|None<>|None<> None<>|struct|U|Brace<None<>|a|:Alone|u8|,Alone|None<>|b|:Alone|u8>
+pub struct T { pub a : u8, pub(crate) b : u8 } None<pub>|struct|T|Brace<None<pub>|a|:Alone|u8|,Alone|None<pub|Parenthesis<crate>>|b|:Alone|u8>
+[pub(super) x pub(super) pub(super)] [pub(super) struct U { pub(super) a : u8,  b : u8 }] None<pub|Parenthesis<super>>|x|None<pub|Parenthesis<super>>|None<pub|Parenthesis<super>> None<pub|Parenthesis<super>>|struct|U|Brace<None<pub|Parenthesis<super>>|a|:Alone|u8|,Alone|None<>|b|:Alone|u8>
+ struct T {  a : u8,  b : u8 } None<>|struct|T|Brace<None<>|a|:Alone|u8|,Alone|None<>|b|:Alone|u8> 2
+ struct T {  a : u8,  b : u8 } None<>|struct|T|Brace<None<>|a|:Alone|None<u8>|,Alone|None<>|b|:Alone|None<u8>> 2
+pub struct T { pub a : u8,  b : u8 } None<pub>|struct|T|Brace<None<pub>|a|:Alone|None<u8>|,Alone|None<>|b|:Alone|None<u8>> 2
+[ struct T {  a : u8,   b : u8 }] [ struct T {  a : u8,   b : u8 }] [ struct T {  a : u8,   b : u8 } struct T {  a : u8,   b : u8 }] [{  struct T {  a : u8,   b : u8 } }] [ a  , ] [ struct T {  a : u8,   b : u8 } a  , ]
+None<>|struct|T|Brace<None<>|a|:Alone|u8|,Alone|None<>|None<>|b|:Alone|u8>
+[  struct struct T T {  a : u8,   b : u8 }{  a : u8,   b : u8 }] [  struct struct T T {  a : u8,   b : u8 } {  a : u8,   b : u8 }] [  struct struct T T {  a : u8,   b : u8 }{  a : u8,   b : u8 }  struct struct
+T T {  a : u8,   b : u8 }{  a : u8,   b : u8 }] [{   struct struct T T {  a : u8,   b : u8 }{  a : u8,   b : u8 } }] [ a  , ] [  struct struct T T {  a : u8,   b : u8 }{  a : u8,   b : u8 } a  , ]
+None<>|None<>|struct|struct|T|T|Brace<None<>|a|:Alone|u8|,Alone|None<>|None<>|b|:Alone|u8>|Brace<None<>|a|:Alone|u8|,Alone|None<>|None<>|b|:Alone|u8>
+ struct T {  a : u8,   b : u8 }; struct; T; {  a : u8,   b : u8 }
+ struct T {  a : u8,   b : u8 }
+[pub struct T { pub a : u8,   b : u8 }] [pub struct T { pub a : u8,   b : u8 }] [pub struct T { pub a : u8,   b : u8 }pub struct T { pub a : u8,   b : u8 }] [{ pub struct T { pub a : u8,   b : u8 } }] [ a  , ] [pub struct T { pub a : u8,   b : u8 } a  , ]
+None<pub>|struct|T|Brace<None<pub>|a|:Alone|u8|,Alone|None<>|None<>|b|:Alone|u8>
+[pub pub struct struct T T { pub a : u8,   b : u8 }{ pub a : u8,   b : u8 }] [pub pub struct struct T T { pub a : u8,   b : u8 } { pub a : u8,   b : u8 }] [pub pub struct struct T T { pub a : u8,   b : u8 }{ pub a : u8,   b : u8 }pub
+pub struct struct T T { pub a : u8,   b : u8 }{ pub a : u8,   b : u8 }] [{ pub pub struct struct T T { pub a : u8,   b : u8 }{ pub a : u8,   b : u8 } }] [ a  , ] [pub pub struct struct T T { pub a : u8,   b : u8 }{ pub a : u8,   b : u8 } a 
+, ]
+None<pub>|None<pub>|struct|struct|T|T|Brace<None<pub>|a|:Alone|u8|,Alone|None<>|None<>|b|:Alone|u8>|Brace<None<pub>|a|:Alone|u8|,Alone|None<>|None<>|b|:Alone|u8>
+pub struct T { pub a : u8,   b : u8 }pub; struct; T; { pub a : u8,   b : u8 }
+pub struct T { pub a : u8,   b : u8 }
+a b

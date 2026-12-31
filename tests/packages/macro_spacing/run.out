@@ -1,3 +1,182 @@
++Joint|-Alone|x|+Joint|-Alone|x|+Joint|x|-Alone|x|x|x|+Joint|=Alone|-Alone|=Alone|x|=Alone|x|+Joint|x|-Alone|x|x  +- x +- x +x - x x x += - = x = x +x - x x
++Joint|-Alone|x|+Joint|-Alone|x|+Joint|x|-Alone|x|x|x|+Joint|=Alone|-Alone|=Alone|x|=Alone|x|+Joint|x|-Alone|x|x
++Joint|-Alone|x|+Joint|-Alone|x|+Joint|x|-Alone|x|x|x|+Joint|=Alone|-Alone|=Alone|x|=Alone|x|+Joint|x|-Alone|x|x  +- x +- x +x - x x x += - = x = x +x - x x
++Joint|-Alone|x|+Joint|-Alone|x|+Joint|x|-Alone|x|x|x|+Joint|=Alone|-Alone|=Alone|x|=Alone|x|+Joint|x|-Alone|x|x  +- x +- x +x - x x x += - = x = x +x - x x
++Joint|-Alone|x|+Joint|-Alone|x|+Joint|x|-Alone|x|x|x|+Joint|=Alone|-Alone|=Alone|x|=Alone|x|+Joint|x|-Alone|x|x  +- x +- x +x - x x x += - = x = x +x - x x
++Alone|-Alone|x|+Alone|-Alone|x|+Alone|x|-Alone|x|x|x|+Alone|=Alone|-Alone|=Alone|x|=Alone|x|+Alone|x|-Alone|x|x  + - x + - x + x - x x x + = - = x = x + x - x x
++Alone|-Alone|x|+Alone|-Alone|x|+Alone|x|-Alone|x|x|x|+Alone|=Alone|-Alone|=Alone|x|=Alone|x|+Alone|x|-Alone|x|x
++Alone|-Alone|x|+Alone|-Alone|x|+Alone|x|-Alone|x|x|x|+Alone|=Alone|-Alone|=Alone|x|=Alone|x|+Alone|x|-Alone|x|x  + - x + - x + x - x x x + = - = x = x + x - x x
++Alone|-Alone|x|+Alone|-Alone|x|+Alone|x|-Alone|x|x|x|+Alone|=Alone|-Alone|=Alone|x|=Alone|x|+Alone|x|-Alone|x|x  + - x + - x + x - x x x + = - = x = x + x - x x
++Alone|-Alone|x|+Alone|-Alone|x|+Alone|x|-Alone|x|x|x|+Alone|=Alone|-Alone|=Alone|x|=Alone|x|+Alone|x|-Alone|x|x  + - x + - x + x - x x x + = - = x = x + x - x x
++Joint|=Alone|x|=Alone|+Joint|=Alone|x|=Alone|+Joint|=Alone|x|x|x|=Alone|x|+Joint|=Alone|=Alone|x|=Alone|=Alone|=Alone|x|+Joint|=Alone|x|x|x|=Alone  += x = += x = += x x x = x += = x = = = x += x x x =
++Joint|=Alone|x|=Alone|+Joint|=Alone|x|=Alone|+Joint|=Alone|x|x|x|=Alone|x|+Joint|=Alone|=Alone|x|=Alone|=Alone|=Alone|x|+Joint|=Alone|x|x|x|=Alone
++Joint|=Alone|x|=Alone|+Joint|=Alone|x|=Alone|+Joint|=Alone|x|x|x|=Alone|x|+Joint|=Alone|=Alone|x|=Alone|=Alone|=Alone|x|+Joint|=Alone|x|x|x|=Alone  += x = += x = += x x x = x += = x = = = x += x x x =
++Joint|=Alone|x|=Alone|+Joint|=Alone|x|=Alone|+Joint|=Alone|x|x|x|=Alone|x|+Joint|=Alone|=Alone|x|=Alone|=Alone|=Alone|x|+Joint|=Alone|x|x|x|=Alone  +=x = += x = += x x x = x += = x = = = x += x x x =
++Joint|=Alone|x|=Alone|+Joint|=Alone|x|=Alone|+Joint|=Alone|x|x|x|=Alone|x|+Joint|=Alone|=Alone|x|=Alone|=Alone|=Alone|x|+Joint|=Alone|x|x|x|=Alone  += x = += x = += x x x = x += = x = = = x += x x x =
+x|+Alone|(y)|x|+Alone|(y)|x|x|+Alone|x|(y)|x|x|=Alone|+Alone|=Alone|(y)|=Alone|x|x|x|+Alone|x|(y)  x + (y) x + (y) x x + x(y) x x = + = (y) = x x x + x(y)
+x|+Alone|(y)|x|+Alone|(y)|x|x|+Alone|x|(y)|x|x|=Alone|+Alone|=Alone|(y)|=Alone|x|x|x|+Alone|x|(y)
+x|+Alone|(y)|x|+Alone|(y)|x|x|+Alone|x|(y)|x|x|=Alone|+Alone|=Alone|(y)|=Alone|x|x|x|+Alone|x|(y)  x + (y) x + (y) x x + x(y) x x = + = (y) = x x x + x(y)
+x|+Alone|(y)|x|+Alone|(y)|x|x|+Alone|x|(y)|x|x|=Alone|+Alone|=Alone|(y)|=Alone|x|x|x|+Alone|x|(y)  x+ (y) x + (y) x x + x(y) x x = + = (y) = x x x + x(y)
+x|+Alone|(y)|x|+Alone|(y)|x|x|+Alone|x|(y)|x|x|=Alone|+Alone|=Alone|(y)|=Alone|x|x|x|+Alone|x|(y)  x + (y) x + (y) x x + x(y) x x = + = (y) = x x x + x(y)
+<Alone|=Alone|>Alone|<Alone|=Alone|>Alone|<Alone|x|=Alone|x|>Alone|x|<Alone|=Alone|=Alone|=Alone|>Alone|=Alone|x|<Alone|x|=Alone|x|>Alone  < = > < = > < x = x > x < = = = > = x < x = x >
+<Alone|=Alone|>Alone|<Alone|=Alone|>Alone|<Alone|x|=Alone|x|>Alone|x|<Alone|=Alone|=Alone|=Alone|>Alone|=Alone|x|<Alone|x|=Alone|x|>Alone
+<Alone|=Alone|>Alone|<Alone|=Alone|>Alone|<Alone|x|=Alone|x|>Alone|x|<Alone|=Alone|=Alone|=Alone|>Alone|=Alone|x|<Alone|x|=Alone|x|>Alone  < = > < = > < x = x > x < = = = > = x < x = x >
+<Alone|=Alone|>Alone|<Alone|=Alone|>Alone|<Alone|x|=Alone|x|>Alone|x|<Alone|=Alone|=Alone|=Alone|>Alone|=Alone|x|<Alone|x|=Alone|x|>Alone  < = > < = > < x = x > x < = = = > = x < x = x >
+<Alone|=Alone|>Alone|<Alone|=Alone|>Alone|<Alone|x|=Alone|x|>Alone|x|<Alone|=Alone|=Alone|=Alone|>Alone|=Alone|x|<Alone|x|=Alone|x|>Alone  < = > < = > < x = x > x < = = = > = x < x = x >
+<Joint|=Joint|>Alone|<Joint|=Joint|>Alone|<Joint|=Joint|x|>Alone|x|<Joint|=Joint|=Alone|>Alone|=Alone|x|<Joint|=Joint|x|>Alone  <=> <=> <=x > x <== > = x <=x >
+<Joint|=Joint|>Alone|<Joint|=Joint|>Alone|<Joint|=Joint|x|>Alone|x|<Joint|=Joint|=Alone|>Alone|=Alone|x|<Joint|=Joint|x|>Alone
+<Joint|=Joint|>Alone|<Joint|=Joint|>Alone|<Joint|=Joint|x|>Alone|x|<Joint|=Joint|=Alone|>Alone|=Alone|x|<Joint|=Joint|x|>Alone  <=> <=> <=x > x <== > = x <=x >
+<Joint|=Joint|>Alone|<Joint|=Joint|>Alone|<Joint|=Joint|x|>Alone|x|<Joint|=Joint|=Alone|>Alone|=Alone|x|<Joint|=Joint|x|>Alone  <=> <=> <=x > x <== > = x <=x >
+<Joint|=Joint|>Alone|<Joint|=Joint|>Alone|<Joint|=Joint|x|>Alone|x|<Joint|=Joint|=Alone|>Alone|=Alone|x|<Joint|=Joint|x|>Alone  <=> <=> <=x > x <== > = x <=x >
+'Joint|a|+Alone|'Joint|b|'Joint|a|+Alone|'Joint|b|'Joint|a|x|+Alone|x|'Joint|b|x|'Joint|a|=Alone|+Alone|=Alone|'Joint|b|=Alone|x|'Joint|a|x|+Alone|x|'Joint|b  'a + 'b 'a + 'b 'a x + x 'b x 'a = + = 'b = x 'a x + x 'b
+'Joint|a|+Alone|'Joint|b|'Joint|a|+Alone|'Joint|b|'Joint|a|x|+Alone|x|'Joint|b|x|'Joint|a|=Alone|+Alone|=Alone|'Joint|b|=Alone|x|'Joint|a|x|+Alone|x|'Joint|b
+'Joint|a|+Alone|'Joint|b|'Joint|a|+Alone|'Joint|b|'Joint|a|x|+Alone|x|'Joint|b|x|'Joint|a|=Alone|+Alone|=Alone|'Joint|b|=Alone|x|'Joint|a|x|+Alone|x|'Joint|b  'a + 'b 'a + 'b 'a x + x 'b x 'a = + = 'b = x 'a x + x 'b
+'Joint|a|+Alone|'Joint|b|'Joint|a|+Alone|'Joint|b|'Joint|a|x|+Alone|x|'Joint|b|x|'Joint|a|=Alone|+Alone|=Alone|'Joint|b|=Alone|x|'Joint|a|x|+Alone|x|'Joint|b  'a+ 'b 'a + 'b 'a x + x 'b x 'a = + = 'b = x 'a x + x 'b
+'Joint|a|+Alone|'Joint|b|'Joint|a|+Alone|'Joint|b|'Joint|a|x|+Alone|x|'Joint|b|x|'Joint|a|=Alone|+Alone|=Alone|'Joint|b|=Alone|x|'Joint|a|x|+Alone|x|'Joint|b  'a + 'b 'a + 'b 'a x + x 'b x 'a = + = 'b = x 'a x + x 'b
++Alone|'Joint|b|+Alone|'Joint|b|+Alone|x|'Joint|b|x|+Alone|=Alone|'Joint|b|=Alone|x|+Alone|x|'Joint|b  + 'b + 'b + x 'b x + = 'b = x + x 'b
++Alone|'Joint|b|+Alone|'Joint|b|+Alone|x|'Joint|b|x|+Alone|=Alone|'Joint|b|=Alone|x|+Alone|x|'Joint|b
++Alone|'Joint|b|+Alone|'Joint|b|+Alone|x|'Joint|b|x|+Alone|=Alone|'Joint|b|=Alone|x|+Alone|x|'Joint|b  + 'b + 'b + x 'b x + = 'b = x + x 'b
++Alone|'Joint|b|+Alone|'Joint|b|+Alone|x|'Joint|b|x|+Alone|=Alone|'Joint|b|=Alone|x|+Alone|x|'Joint|b  +'b + 'b + x 'b x + = 'b = x + x 'b
++Alone|'Joint|b|+Alone|'Joint|b|+Alone|x|'Joint|b|x|+Alone|=Alone|'Joint|b|=Alone|x|+Alone|x|'Joint|b  + 'b + 'b + x 'b x + = 'b = x + x 'b
++Alone|"s"|+Alone|1|+Alone|"s"|+Alone|1|+Alone|x|"s"|x|+Alone|x|1|x|+Alone|=Alone|"s"|=Alone|+Alone|=Alone|1|=Alone|x|+Alone|x|"s"|x|+Alone|x|1  + "s" + 1 + "s" + 1 + x "s" x + x 1 x + = "s" = + = 1 = x + x "s" x + x 1
++Alone|"s"|+Alone|1|+Alone|"s"|+Alone|1|+Alone|x|"s"|x|+Alone|x|1|x|+Alone|=Alone|"s"|=Alone|+Alone|=Alone|1|=Alone|x|+Alone|x|"s"|x|+Alone|x|1
++Alone|"s"|+Alone|1|+Alone|"s"|+Alone|1|+Alone|x|"s"|x|+Alone|x|1|x|+Alone|=Alone|"s"|=Alone|+Alone|=Alone|1|=Alone|x|+Alone|x|"s"|x|+Alone|x|1  + "s" + 1 + "s" + 1 + x "s" x + x 1 x + = "s" = + = 1 = x + x "s" x + x 1
++Alone|"s"|+Alone|1|+Alone|"s"|+Alone|1|+Alone|x|"s"|x|+Alone|x|1|x|+Alone|=Alone|"s"|=Alone|+Alone|=Alone|1|=Alone|x|+Alone|x|"s"|x|+Alone|x|1  +"s" + 1 + "s" + 1 + x "s" x + x 1 x + = "s" = + = 1 = x + x "s" x + x 1
++Alone|"s"|+Alone|1|+Alone|"s"|+Alone|1|+Alone|x|"s"|x|+Alone|x|1|x|+Alone|=Alone|"s"|=Alone|+Alone|=Alone|1|=Alone|x|+Alone|x|"s"|x|+Alone|x|1  + "s" + 1 + "s" + 1 + x "s" x + x 1 x + = "s" = + = 1 = x + x "s" x + x 1
+a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1|x|a|=Alone|.Alone|=Alone|b|=Alone|.Alone|=Alone|0|=Alone|.Joint|.Alone|=Alone|1|=Alone|x|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1  a.b.0 .. 1 a.b.0 .. 1 a x.x b x.x 0 x .. x 1 x a = . = b = . = 0 = .. = 1 = x
+a x.x b x.x 0 x .. x 1
+a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1|x|a|=Alone|.Alone|=Alone|b|=Alone|.Alone|=Alone|0|=Alone|.Joint|.Alone|=Alone|1|=Alone|x|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1
+a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1|x|a|=Alone|.Alone|=Alone|b|=Alone|.Alone|=Alone|0|=Alone|.Joint|.Alone|=Alone|1|=Alone|x|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1  a.b.0 .. 1 a.b.0 .. 1 a x.x b x.x 0 x .. x 1 x a = . = b = . = 0 = .. = 1 = x
+a x.x b x.x 0 x .. x 1
+a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1|x|a|=Alone|.Alone|=Alone|b|=Alone|.Alone|=Alone|0|=Alone|.Joint|.Alone|=Alone|1|=Alone|x|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1  a.b.0 .. 1 a.b.0 .. 1 a x.x b x.x 0 x .. x 1 x a = . = b = . = 0 = .. = 1 = x
+a x.x b x.x 0 x .. x 1
+a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|.Alone|b|.Alone|0|.Joint|.Alone|1|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1|x|a|=Alone|.Alone|=Alone|b|=Alone|.Alone|=Alone|0|=Alone|.Joint|.Alone|=Alone|1|=Alone|x|a|x|.Alone|x|b|x|.Alone|x|0|x|.Joint|.Alone|x|1  a.b.0 .. 1 a.b.0 .. 1 a x.x b x.x 0 x .. x 1 x a = . = b = . = 0 = .. = 1 = x
+a x.x b x.x 0 x .. x 1
+[+]|+Alone|[-=]|[+]|+Alone|[-=]|[+]|x|+Alone|x|[-=]|x|[+]|=Alone|+Alone|=Alone|[-=]|=Alone|x|[+]|x|+Alone|x|[-=]  [+] + [-=] [+] + [-=] [+] x + x [-=] x [+] = + = [-=] = x [+] x + x [-=]
+[+]|+Alone|[-=]|[+]|+Alone|[-=]|[+]|x|+Alone|x|[-=]|x|[+]|=Alone|+Alone|=Alone|[-=]|=Alone|x|[+]|x|+Alone|x|[-=]
+[+]|+Alone|[-=]|[+]|+Alone|[-=]|[+]|x|+Alone|x|[-=]|x|[+]|=Alone|+Alone|=Alone|[-=]|=Alone|x|[+]|x|+Alone|x|[-=]  [+] + [-=] [+] + [-=] [+] x + x [-=] x [+] = + = [-=] = x [+] x + x [-=]
+[+]|+Alone|[-=]|[+]|+Alone|[-=]|[+]|x|+Alone|x|[-=]|x|[+]|=Alone|+Alone|=Alone|[-=]|=Alone|x|[+]|x|+Alone|x|[-=]  [+]+ [-=] [+] + [-=] [+] x + x [-=] x [+] = + = [-=] = x [+] x + x [-=]
+[+]|+Alone|[-=]|[+]|+Alone|[-=]|[+]|x|+Alone|x|[-=]|x|[+]|=Alone|+Alone|=Alone|[-=]|=Alone|x|[+]|x|+Alone|x|[-=]  [+] + [-=] [+] + [-=] [+] x + x [-=] x [+] = + = [-=] = x [+] x + x [-=]
++Joint|-Alone|+Joint|+Joint|-Alone|x|+Joint|=Alone|+Joint|x|-Alone|+Joint|-Alone|x  +- ++- x += +x - +- x
++Joint|-Alone|+Joint|+Joint|-Alone|x|+Joint|=Alone|+Joint|x|-Alone|+Joint|-Alone|x
++Joint|-Alone|+Joint|+Joint|-Alone|x|+Joint|=Alone|+Joint|x|-Alone|+Joint|-Alone|x  +- ++- x += +x - +- x
++Joint|-Alone|+Joint|+Joint|-Alone|x|+Joint|=Alone|+Joint|x|-Alone|+Joint|-Alone|x  +- ++- x += +x - +- x
++Joint|-Alone|+Joint|+Joint|-Alone|x|+Joint|=Alone|+Joint|x|-Alone|+Joint|-Alone|x  +- ++- x += +x - +- x
++Joint|;Alone|+Joint|+Joint|;Alone|+Joint|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  +; ++; += ; = - = - x = x x = x
++Joint|;Alone|+Joint|+Joint|;Alone|+Joint|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x
++Joint|;Alone|+Joint|+Joint|;Alone|+Joint|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  +; ++; += ; = - = - x = x x = x
++Joint|;Alone|+Joint|+Joint|;Alone|+Joint|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  +; ++; += ; = - = - x = x x = x
++Joint|;Alone|+Joint|+Joint|;Alone|+Joint|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  +; ++; += ; = - = - x = x x = x
++Joint|-Alone|+Joint|+Joint|-Alone|+Joint|=Alone|-Alone|=Alone|x|=Alone|x  +- ++- += - = x = x
++Joint|-Alone|+Joint|+Joint|-Alone|+Joint|=Alone|-Alone|=Alone|x|=Alone|x
++Joint|-Alone|+Joint|+Joint|-Alone|+Joint|=Alone|-Alone|=Alone|x|=Alone|x  +- ++- += - = x = x
++Joint|-Alone|+Joint|+Joint|-Alone|+Joint|=Alone|-Alone|=Alone|x|=Alone|x  +- ++- += - = x = x
++Joint|-Alone|+Joint|+Joint|-Alone|+Joint|=Alone|-Alone|=Alone|x|=Alone|x  +- ++- += - = x = x
++Alone|-Alone|+Alone|+Alone|-Alone|x|+Alone|=Alone|+Alone|x|-Alone|+Alone|-Alone|x  + - + + - x + = + x - + - x
++Alone|-Alone|+Alone|+Alone|-Alone|x|+Alone|=Alone|+Alone|x|-Alone|+Alone|-Alone|x
++Alone|-Alone|+Alone|+Alone|-Alone|x|+Alone|=Alone|+Alone|x|-Alone|+Alone|-Alone|x  + - + + - x + = + x - + - x
++Alone|-Alone|+Alone|+Alone|-Alone|x|+Alone|=Alone|+Alone|x|-Alone|+Alone|-Alone|x  + - + + - x + = + x - + - x
++Alone|-Alone|+Alone|+Alone|-Alone|x|+Alone|=Alone|+Alone|x|-Alone|+Alone|-Alone|x  + - + + - x + = + x - + - x
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  + ; + + ; + = ; = - = - x = x x = x
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  + ; + + ; + = ; = - = - x = x x = x
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  + ; + + ; + = ; = - = - x = x x = x
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|-Alone|=Alone|-Alone|x|=Alone|x|x|=Alone|x  + ; + + ; + = ; = - = - x = x x = x
++Alone|-Alone|+Alone|+Alone|-Alone|+Alone|=Alone|-Alone|=Alone|x|=Alone|x  + - + + - + = - = x = x
++Alone|-Alone|+Alone|+Alone|-Alone|+Alone|=Alone|-Alone|=Alone|x|=Alone|x
++Alone|-Alone|+Alone|+Alone|-Alone|+Alone|=Alone|-Alone|=Alone|x|=Alone|x  + - + + - + = - = x = x
++Alone|-Alone|+Alone|+Alone|-Alone|+Alone|=Alone|-Alone|=Alone|x|=Alone|x  + - + + - + = - = x = x
++Alone|-Alone|+Alone|+Alone|-Alone|+Alone|=Alone|-Alone|=Alone|x|=Alone|x  + - + + - + = - = x = x
++Alone|x|+Alone|+Alone|x|+Alone|+Alone|=Alone|+Alone|x|x|+Alone|x|+Alone  + x + + x + + = + x x + x +
++Alone|x|+Alone|+Alone|x|+Alone|+Alone|=Alone|+Alone|x|x|+Alone|x|+Alone
++Alone|x|+Alone|+Alone|x|+Alone|+Alone|=Alone|+Alone|x|x|+Alone|x|+Alone  + x + + x + + = + x x + x +
++Alone|x|+Alone|+Alone|x|+Alone|+Alone|=Alone|+Alone|x|x|+Alone|x|+Alone  +x + + x + + = + x x + x +
++Alone|x|+Alone|+Alone|x|+Alone|+Alone|=Alone|+Alone|x|x|+Alone|x|+Alone  + x + + x + + = + x x + x +
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|x|=Alone|x|x|=Alone|x|+Alone|=Alone|+Alone  + ; + + ; + = ; = x = x x = x + = +
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|x|=Alone|x|x|=Alone|x|+Alone|=Alone|+Alone
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|x|=Alone|x|x|=Alone|x|+Alone|=Alone|+Alone  + ; + + ; + = ; = x = x x = x + = +
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|x|=Alone|x|x|=Alone|x|+Alone|=Alone|+Alone  +; + + ; + = ; = x = x x = x + = +
++Alone|;Alone|+Alone|+Alone|;Alone|+Alone|=Alone|;Alone|=Alone|x|=Alone|x|x|=Alone|x|+Alone|=Alone|+Alone  + ; + + ; + = ; = x = x x = x + = +
++Alone|x|+Alone|+Alone|x|+Alone|=Alone|x|=Alone|+Alone|=Alone|+Alone  + x + + x + = x = + = +
++Alone|x|+Alone|+Alone|x|+Alone|=Alone|x|=Alone|+Alone|=Alone|+Alone
++Alone|x|+Alone|+Alone|x|+Alone|=Alone|x|=Alone|+Alone|=Alone|+Alone  + x + + x + = x = + = +
++Alone|x|+Alone|+Alone|x|+Alone|=Alone|x|=Alone|+Alone|=Alone|+Alone  +x + + x + = x = + = +
++Alone|x|+Alone|+Alone|x|+Alone|=Alone|x|=Alone|+Alone|=Alone|+Alone  + x + + x + = x = + = +
+&Alone|a|&Alone|&Alone|a|=Alone|&Alone|=Alone|&Alone|x|a|&Alone|a|=Alone  & a & & a = & = & x a & a =
+&Alone|a|&Joint|&Alone|a|=Alone|&Alone|=Alone|&Alone|x|a|&Alone|a|=Alone
+&Alone|a|&Alone|&Alone|a|=Alone|&Alone|=Alone|&Alone|x|a|&Alone|a|=Alone  & a & & a = & = & x a & a =
+&Alone|a|&Alone|&Alone|a|=Alone|&Alone|=Alone|&Alone|x|a|&Alone|a|=Alone  &a & & a = & = & x a & a =
+&Alone|a|&Joint|&Alone|a|=Alone|&Alone|=Alone|&Alone|x|a|&Alone|a|=Alone  & a && a = & = & x a & a =
+&Alone|;Alone|&Alone|&Alone|;Alone|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|=Alone|=Alone|=Alone  & ; & & ; & = ; = a = a x = x = = =
+&Alone|;Alone|&Joint|&Alone|;Alone|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|=Alone|=Alone|=Alone
+&Alone|;Alone|&Alone|&Alone|;Alone|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|=Alone|=Alone|=Alone  & ; & & ; & = ; = a = a x = x = = =
+&Alone|;Alone|&Alone|&Alone|;Alone|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|=Alone|=Alone|=Alone  &; & & ; & = ; = a = a x = x = = =
+&Alone|;Alone|&Joint|&Alone|;Alone|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|=Alone|=Alone|=Alone  & ; && ; & = ; = a = a x = x = = =
+&Alone|a|&Alone|&Alone|a|&Alone|=Alone|a|=Alone|=Alone|=Alone|=Alone  & a & & a & = a = = = =
+&Alone|a|&Joint|&Alone|a|&Alone|=Alone|a|=Alone|=Alone|=Alone|=Alone
+&Alone|a|&Alone|&Alone|a|&Alone|=Alone|a|=Alone|=Alone|=Alone|=Alone  & a & & a & = a = = = =
+&Alone|a|&Alone|&Alone|a|&Alone|=Alone|a|=Alone|=Alone|=Alone|=Alone  &a & & a & = a = = = =
+&Alone|a|&Joint|&Alone|a|&Alone|=Alone|a|=Alone|=Alone|=Alone|=Alone  & a && a & = a = = = =
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|-Alone|.Joint|.Joint|=Alone|=Alone|.Joint|.Joint|=Alone|x|a|.Joint|.Joint|=Alone|a|-Alone  ..= a ..= ..= a - ..= = ..= x a ..= a -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|-Alone|.Joint|.Joint|=Alone|=Alone|.Joint|.Joint|=Alone|x|a|.Joint|.Joint|=Alone|a|-Alone
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|-Alone|.Joint|.Joint|=Alone|=Alone|.Joint|.Joint|=Alone|x|a|.Joint|.Joint|=Alone|a|-Alone  ..= a ..= ..= a - ..= = ..= x a ..= a -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|-Alone|.Joint|.Joint|=Alone|=Alone|.Joint|.Joint|=Alone|x|a|.Joint|.Joint|=Alone|a|-Alone  ..=a ..= ..= a - ..= = ..= x a ..= a -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|-Alone|.Joint|.Joint|=Alone|=Alone|.Joint|.Joint|=Alone|x|a|.Joint|.Joint|=Alone|a|-Alone  ..= a ..= ..= a - ..= = ..= x a ..= a -
+.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|-Alone|=Alone|-Alone  ..= ; ..= ..= ; ..= = ; = a = a x = x - = -
+.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|-Alone|=Alone|-Alone
+.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|-Alone|=Alone|-Alone  ..= ; ..= ..= ; ..= = ; = a = a x = x - = -
+.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|-Alone|=Alone|-Alone  ..=; ..= ..= ; ..= = ; = a = a x = x - = -
+.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|;Alone|.Joint|.Joint|=Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|-Alone|=Alone|-Alone  ..= ; ..= ..= ; ..= = ; = a = a x = x - = -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|=Alone|a|=Alone|-Alone|=Alone|-Alone  ..= a ..= ..= a ..= = a = - = -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|=Alone|a|=Alone|-Alone|=Alone|-Alone
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|=Alone|a|=Alone|-Alone|=Alone|-Alone  ..= a ..= ..= a ..= = a = - = -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|=Alone|a|=Alone|-Alone|=Alone|-Alone  ..=a ..= ..= a ..= = a = - = -
+.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|.Joint|.Joint|=Alone|a|.Joint|.Joint|=Alone|=Alone|a|=Alone|-Alone|=Alone|-Alone  ..= a ..= ..= a ..= = a = - = -
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|;Alone|&Joint|&Alone|=Alone|&Joint|&Alone|x|a|&Joint|&Alone|a|;Alone  && a && && a; && = && x a && a;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|;Alone|&Joint|&Alone|=Alone|&Joint|&Alone|x|a|&Joint|&Alone|a|;Alone
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|;Alone|&Joint|&Alone|=Alone|&Joint|&Alone|x|a|&Joint|&Alone|a|;Alone  && a && && a; && = && x a && a;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|;Alone|&Joint|&Alone|=Alone|&Joint|&Alone|x|a|&Joint|&Alone|a|;Alone  &&a && && a; && = && x a && a;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|;Alone|&Joint|&Alone|=Alone|&Joint|&Alone|x|a|&Joint|&Alone|a|;Alone  && a && && a; && = && x a && a;
+&Joint|&Alone|;Alone|&Joint|&Alone|&Joint|&Alone|;Alone|&Joint|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|;Alone|=Alone|;Alone  && ; && && ; && = ; = a = a x = x; = ;
+&Joint|&Alone|;Alone|&Joint|&Alone|&Joint|&Alone|;Alone|&Joint|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|;Alone|=Alone|;Alone
+&Joint|&Alone|;Alone|&Joint|&Alone|&Joint|&Alone|;Alone|&Joint|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|;Alone|=Alone|;Alone  && ; && && ; && = ; = a = a x = x; = ;
+&Joint|&Alone|;Alone|&Joint|&Alone|&Joint|&Alone|;Alone|&Joint|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|;Alone|=Alone|;Alone  &&; && && ; && = ; = a = a x = x; = ;
+&Joint|&Alone|;Alone|&Joint|&Alone|&Joint|&Alone|;Alone|&Joint|&Alone|=Alone|;Alone|=Alone|a|=Alone|a|x|=Alone|x|;Alone|=Alone|;Alone  && ; && && ; && = ; = a = a x = x; = ;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|&Joint|&Alone|=Alone|a|=Alone|;Alone|=Alone|;Alone  && a && && a && = a = ; = ;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|&Joint|&Alone|=Alone|a|=Alone|;Alone|=Alone|;Alone
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|&Joint|&Alone|=Alone|a|=Alone|;Alone|=Alone|;Alone  && a && && a && = a = ; = ;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|&Joint|&Alone|=Alone|a|=Alone|;Alone|=Alone|;Alone  &&a && && a && = a = ; = ;
+&Joint|&Alone|a|&Joint|&Alone|&Joint|&Alone|a|&Joint|&Alone|=Alone|a|=Alone|;Alone|=Alone|;Alone  && a && && a && = a = ; = ;
+#Alone|$Alone|#Alone|#Alone|$Alone|?Alone|#Alone|=Alone|#Alone|x|$Alone|#Alone|$Alone|?Alone  # $ # # $ ? # = # x $ # $ ?
+#Alone|$Alone|#Alone|#Alone|$Alone|?Alone|#Alone|=Alone|#Alone|x|$Alone|#Alone|$Alone|?Alone
+#Alone|$Alone|#Alone|#Alone|$Alone|?Alone|#Alone|=Alone|#Alone|x|$Alone|#Alone|$Alone|?Alone  # $ # # $ ? # = # x $ # $ ?
+#Alone|$Alone|#Alone|#Alone|$Alone|?Alone|#Alone|=Alone|#Alone|x|$Alone|#Alone|$Alone|?Alone  # $ # # $ ? # = # x $ # $ ?
+#Alone|$Alone|#Alone|#Alone|$Alone|?Alone|#Alone|=Alone|#Alone|x|$Alone|#Alone|$Alone|?Alone  # $ # # $ ? # = # x $ # $ ?
+#Alone|;Alone|#Alone|#Alone|;Alone|#Alone|=Alone|;Alone|=Alone|$Alone|=Alone|$Alone|x|=Alone|x|?Alone|=Alone|?Alone  # ; # # ; # = ; = $ = $x = x ? = ?
+#Alone|;Alone|#Alone|#Alone|;Alone|#Alone|=Alone|;Alone|=Alone|$Alone|=Alone|$Alone|x|=Alone|x|?Alone|=Alone|?Alone
+#Alone|;Alone|#Alone|#Alone|;Alone|#Alone|=Alone|;Alone|=Alone|$Alone|=Alone|$Alone|x|=Alone|x|?Alone|=Alone|?Alone  # ; # # ; # = ; = $ = $x = x ? = ?
+#Alone|;Alone|#Alone|#Alone|;Alone|#Alone|=Alone|;Alone|=Alone|$Alone|=Alone|$Alone|x|=Alone|x|?Alone|=Alone|?Alone  # ; # # ; # = ; = $ = $x = x ? = ?
+#Alone|;Alone|#Alone|#Alone|;Alone|#Alone|=Alone|;Alone|=Alone|$Alone|=Alone|$Alone|x|=Alone|x|?Alone|=Alone|?Alone  # ; # # ; # = ; = $ = $x = x ? = ?
+#Alone|$Alone|#Alone|#Alone|$Alone|#Alone|=Alone|$Alone|=Alone|?Alone|=Alone|?Alone  # $ # # $ # = $ = ? = ?
+#Alone|$Alone|#Alone|#Alone|$Alone|#Alone|=Alone|$Alone|=Alone|?Alone|=Alone|?Alone
+#Alone|$Alone|#Alone|#Alone|$Alone|#Alone|=Alone|$Alone|=Alone|?Alone|=Alone|?Alone  # $ # # $ # = $ = ? = ?
+#Alone|$Alone|#Alone|#Alone|$Alone|#Alone|=Alone|$Alone|=Alone|?Alone|=Alone|?Alone  # $ # # $ # = $ = ? = ?
+#Alone|$Alone|#Alone|#Alone|$Alone|#Alone|=Alone|$Alone|=Alone|?Alone|=Alone|?Alone  # $ # # $ # = $ = ? = ?
+#Joint|$Joint|#Joint|#Joint|$Joint|?Alone|#Joint|=Alone|#Joint|x|$Joint|#Joint|$Joint|?Alone  #$##$? #= #x $#$?
+#Joint|$Joint|#Joint|#Joint|$Joint|?Alone|#Joint|=Alone|#Joint|x|$Joint|#Joint|$Joint|?Alone
+#Joint|$Joint|#Joint|#Joint|$Joint|?Alone|#Joint|=Alone|#Joint|x|$Joint|#Joint|$Joint|?Alone  #$##$? #= #x $#$?
+#Joint|$Joint|#Joint|#Joint|$Joint|?Alone|#Joint|=Alone|#Joint|x|$Joint|#Joint|$Joint|?Alone  #$##$? #= #x $#$?
+#Joint|$Joint|#Joint|#Joint|$Joint|?Alone|#Joint|=Alone|#Joint|x|$Joint|#Joint|$Joint|?Alone  #$##$? #= #x $#$?
+#Joint|;Alone|#Joint|#Joint|;Alone|#Joint|=Alone|;Alone|=Alone|$Joint|=Alone|$Joint|x|=Alone|x|?Alone|=Alone|?Alone  #; ##; #= ; = $= $x = x ? = ?
+#Joint|;Alone|#Joint|#Joint|;Alone|#Joint|=Alone|;Alone|=Alone|$Joint|=Alone|$Joint|x|=Alone|x|?Alone|=Alone|?Alone
+#Joint|;Alone|#Joint|#Joint|;Alone|#Joint|=Alone|;Alone|=Alone|$Joint|=Alone|$Joint|x|=Alone|x|?Alone|=Alone|?Alone  #; ##; #= ; = $= $x = x ? = ?
+#Joint|;Alone|#Joint|#Joint|;Alone|#Joint|=Alone|;Alone|=Alone|$Joint|=Alone|$Joint|x|=Alone|x|?Alone|=Alone|?Alone  #; ##; #= ; = $= $x = x ? = ?
+#Joint|;Alone|#Joint|#Joint|;Alone|#Joint|=Alone|;Alone|=Alone|$Joint|=Alone|$Joint|x|=Alone|x|?Alone|=Alone|?Alone  #; ##; #= ; = $= $x = x ? = ?
+#Joint|$Joint|#Joint|#Joint|$Joint|#Joint|=Alone|$Joint|=Alone|?Alone|=Alone|?Alone  #$##$#= $= ? = ?
+#Joint|$Joint|#Joint|#Joint|$Joint|#Joint|=Alone|$Joint|=Alone|?Alone|=Alone|?Alone
+#Joint|$Joint|#Joint|#Joint|$Joint|#Joint|=Alone|$Joint|=Alone|?Alone|=Alone|?Alone  #$##$#= $= ? = ?
+#Joint|$Joint|#Joint|#Joint|$Joint|#Joint|=Alone|$Joint|=Alone|?Alone|=Alone|?Alone  #$##$#= $= ? = ?
+#Joint|$Joint|#Joint|#Joint|$Joint|#Joint|=Alone|$Joint|=Alone|?Alone|=Alone|?Alone  #$##$#= $= ? = ?
 a|<Alone|=Alone|b  a < = b
 a|<Joint|=Alone|b
 a|<Alone|=Alone|b  a < = b

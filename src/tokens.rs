@@ -1,5 +1,5 @@
 // stringify!: tokens back to text, spaced and wrapped the way rustc's pretty printer does it.
-use crate::lexer::{Tok, BLANK, BLANKS, GIVEN, T};
+use crate::lexer::{Tok, BLANK, GIVEN, T};
 use crate::modules::group_end;
 
 pub const KEYWORDS: [&str; 33] = [
@@ -16,15 +16,22 @@ pub enum Node {
     Fragment(Vec<Node>), // an expression, a type or so that a macro was given
 }
 
-pub fn tokens_text(toks: &Vec<Tok>) -> String {
+// `blanks`: how many empty `$v:vis` are at the end.
+pub fn tokens_text(toks: &Vec<Tok>, blanks: usize) -> String {
     // Brackets the expander put around an operand were never written.
     let is_shown = |t: &&Tok| !t.suffix.starts_with('~');
     let mut shown: Vec<Tok> = Vec::new();
-    for (i, t) in toks.iter().enumerate().filter(|(_, t)| is_shown(t)) {
+    let mut before = 0;
+    for (i, t) in toks.iter().enumerate() {
+        before += t.blanks();
+        if !is_shown(&t) {
+            continue;
+        }
         let whole = if t.whole > 1 { toks[i..toks.len().min(i + t.whole)].iter().filter(is_shown).count() } else { t.whole };
-        shown.push(Tok { whole, ..t.clone() });
+        shown.push(Tok { whole, past: t.past % BLANK + before * BLANK, ..t.clone() });
+        before = 0;
     }
-    crate::pretty::tokens(&nodes(&shown))
+    crate::pretty::tokens(&nodes(&shown, before + blanks))
 }
 
 pub fn text_of(t: &Tok) -> String {
@@ -47,29 +54,44 @@ fn is(t: &Tok, s: &str) -> bool {
     t.kind == T::Punct && t.text == s
 }
 
-fn nodes(toks: &Vec<Tok>) -> Vec<Node> {
+fn nodes(toks: &Vec<Tok>, blanks: usize) -> Vec<Node> {
     let mut out = Vec::new();
     let mut i = 0;
-    while i < toks.len() {
-        let t = &toks[i];
-        if t.past & BLANK > 0 && ![",", ";", "."].contains(&t.text.as_str()) {
-            out.push(Node::Space);
-            if t.past & BLANKS > 0 {
+    let mut fragment = false; // was the last one a fragment?
+    loop {
+        let (last, next) = (if i > 0 { toks.get(i - 1) } else { None }, toks.get(i));
+        let between = next.map_or(blanks, |t| t.blanks());
+        let mut space = match (last, next) {
+            (Some(a), _) if between > 0 => a.gap && !is(a, ".") && !(is_comment(a) && a.text.starts_with("//")),
+            (Some(a), Some(b)) => if fragment { spaced_after(a, b) } else { spaced(a, b) },
+            _ => false,
+        };
+        // Each of these is something, if nothing to see.
+        for k in 1..=between {
+            if space {
                 out.push(Node::Space);
             }
+            out.push(Node::Text(String::new()));
+            space = k < between || next.is_some_and(|t| t.whole > 0 || !(is(t, ",") || is(t, ";") || is(t, ".")));
         }
-        let end = if t.whole > 0 && i + t.whole <= toks.len() {
+        if space {
+            out.push(Node::Space);
+        }
+        let Some(t) = next else { return out };
+        fragment = t.whole > 0;
+        i = if t.whole > 0 && i + t.whole <= toks.len() {
             let mut inside = toks[i..i + t.whole].to_vec();
             inside[0].whole = 0;
-            inside[0].past &= GIVEN;
-            out.push(Node::Fragment(nodes(&inside)));
+            inside[0].past %= BLANK;
+            out.push(Node::Fragment(nodes(&inside, 0)));
             i + t.whole
         } else if is(t, "(") || is(t, "[") || is(t, "{") {
             let end = group_end(toks, i);
             if end > i + 1 && end <= toks.len() {
                 let inside = toks[i + 1..end - 1].to_vec();
-                let roomy = t.text == "{" && t.gap && !inside.is_empty();
-                out.push(Node::Group(t.text.clone(), nodes(&inside), toks[end - 1].text.clone(), roomy));
+                let blanks = toks[end - 1].blanks();
+                let roomy = t.text == "{" && t.gap && (blanks > 0 || !inside.is_empty());
+                out.push(Node::Group(t.text.clone(), nodes(&inside, blanks), toks[end - 1].text.clone(), roomy));
                 end
             } else {
                 out.push(Node::Text(text_of(t)));
@@ -82,12 +104,7 @@ fn nodes(toks: &Vec<Tok>) -> Vec<Node> {
             }
             i + 1
         };
-        if end < toks.len() && (if t.whole > 0 { spaced_after(&toks[end - 1], &toks[end]) } else { spaced(&toks[end - 1], &toks[end]) }) {
-            out.push(Node::Space);
-        }
-        i = end;
     }
-    out
 }
 
 // The end of an expression or a type that a macro was given is no operator, whatever it looks like.
@@ -251,7 +268,7 @@ fn pretty(toks: &[Tok], types: bool, arms: bool) -> String {
             let of_macro = i > 1 && is(&all[i - 1], "!") && all[i - 2].kind == T::Ident && !operand;
             if of_macro {
                 // What a macro is given stays as it was written.
-                put(&tokens_text(&all[i..end].to_vec()), word == "{", &mut out);
+                put(&tokens_text(&all[i..end].to_vec(), 0), word == "{", &mut out);
                 operand = true;
                 i = end;
                 continue;

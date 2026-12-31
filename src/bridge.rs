@@ -20,8 +20,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use crate::ast::{die, file_of, file_path, line_in_file};
-use crate::lexer::{lex, lex_docs, lex_for, raw_name, Tok, T, JOINED};
-use crate::macros::{hidden, is_hidden, joins, punct, settle, shown_only, unwrap_lone, EXACT};
+use crate::lexer::{lex, lex_docs, lex_for, raw_name, Tok, BLANK, HIDDEN, JOINT, T, JOINED};
+use crate::macros::{hidden, is_hidden, joins, punct, settled, shown_only, unwrap_lone, EXACT};
 use crate::modules::group_end;
 use crate::tokens::tokens_text;
 
@@ -313,7 +313,7 @@ impl Bridge {
             let line = self.hear(i);
             let (word, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
             let reply = match word {
-                "done" => return self.receive(i),
+                "done" => return self.receive(i, false).0,
                 "panic" => {
                     let what = match c.kind {
                         ProcKind::Bang => "proc macro",
@@ -324,8 +324,8 @@ impl Bridge {
                     die(c.at.line, &format!("{} panicked{}", what, help));
                 }
                 "print" => {
-                    let toks = self.receive(i);
-                    one_line(&tokens_text(&with_comments(toks)))
+                    let (toks, blanks) = self.receive(i, true);
+                    one_line(&tokens_text(&with_comments(toks), blanks))
                 }
                 "lex" => match lexed(&rest.replace("\r", "\n"), &at) {
                     Ok(mut toks) => {
@@ -383,7 +383,8 @@ impl Bridge {
                 T::Punct if bracket(t) => out.push_str(&t.text),
                 T::Punct => {
                     let inner = t.text == "#" && toks.get(i + 5).is_some_and(|s| s.kind == T::Str && s.suffix == "///"); // `//! x`
-                    let joint = !t.gap && !inner && next.is_some_and(|n| joins(n) || is_hidden(n) && n.text == ")");
+                    let joins = |n: &Tok| t.past & HIDDEN == 0 && (joins(n) || is_hidden(n) && n.text == ")");
+                    let joint = !inner && (t.past & JOINT > 0 || !t.gap && next.is_some_and(joins));
                     // (`h` could have gone on, had there been something to go on with.)
                     out.push(if joint { 'P' } else if t.gap || inner { 'p' } else { 'h' });
                     out.push_str(&t.text);
@@ -400,37 +401,47 @@ impl Bridge {
         self.table.push(punct(")", 0));
     }
 
-    // Reads the tokens of an answer or a question, up to `end`.
-    fn receive(&mut self, i: usize) -> Vec<Tok> {
+    // Reads the tokens of an answer or a question, up to `end`, and how many empty `$v:vis` are behind them. Only what is
+    // printed shows groups without brackets that the macro itself left empty: a parser does not see them.
+    fn receive(&mut self, i: usize, print: bool) -> (Vec<Tok>, usize) {
         let krate = self.servers[i].krate;
         let mut out: Vec<Tok> = Vec::new();
         let mut joint = false; // could the last token go on?
+        let mut blanks = 0;
         loop {
             let line = self.hear(i);
             if line == "end" || line.is_empty() {
-                return out;
+                return (out, blanks);
             }
             let kind = line.as_bytes()[0] as char;
+            if print && [">", "N"].contains(&&line[..1]) && out.last().is_some_and(|t| t.suffix == EXACT && t.text == "(") {
+                blanks += 1;
+            }
             let (place, text) = line[1..].split_once(' ').unwrap();
             if kind == '=' {
                 let (from, to): (usize, usize) = (place.parse().unwrap(), text.parse().unwrap());
-                let mut toks = settle(&self.table[from..to]);
+                let (mut toks, more) = settled(&self.table[from..to]);
+                if let Some(first) = toks.first_mut() {
+                    first.past += std::mem::take(&mut blanks) * BLANK;
+                }
+                blanks += more;
                 if let (true, Some(last), Some(first)) = (joint, out.last_mut(), toks.first()) {
                     let both = format!("{}{}", last.text, first.text);
-                    if first.kind == T::Punct && JOINED.contains(&both.as_str()) {
+                    if first.kind == T::Punct && first.blanks() == 0 && JOINED.contains(&both.as_str()) {
                         last.text = both;
                         last.gap = first.gap;
                         toks.remove(0);
                     }
                 }
                 out.extend(toks);
-                joint = out.last().is_some_and(|t| t.kind == T::Punct && !t.gap && !bracket(t) && !is_hidden(t));
+                joint = blanks == 0 && out.last().is_some_and(|t| t.kind == T::Punct && !t.gap && !bracket(t) && !is_hidden(t));
                 continue;
             }
             let (at, names) = place.split_once('/').unwrap_or((place, place));
             let from = &self.table[at.parse::<usize>().unwrap()];
             let scope = &self.table[names.parse::<usize>().unwrap()];
             let mut t = Tok { kind: T::Punct, line: from.line, col: from.col, krate: scope.krate, edition: scope.edition, mark: scope.mark, gap: true, ..Tok::default() };
+            t.past = std::mem::take(&mut blanks) * BLANK;
             let was_joint = std::mem::replace(&mut joint, false);
             if let ('>' | 'N', Some(last)) = (kind, out.last_mut().filter(|t| !t.suffix.starts_with('~') || t.text != "(")) {
                 last.gap = true; // whatever comes next is not in there
@@ -455,6 +466,7 @@ impl Bridge {
                         t.gap = false;
                         out.push(t.clone());
                         t.gap = true;
+                        t.past = 0;
                     }
                     if !digits.is_empty() && digits.len() < 10 && digits.bytes().all(|b| b.is_ascii_digit()) {
                         t.kind = T::Int;
@@ -481,9 +493,9 @@ impl Bridge {
                     }
                 }
                 // The parser needs no brackets around a type or so, or must not see them.
-                'n' | 'N' => t = shown_only(if kind == 'n' { "(" } else { ")" }, t.line),
-                '<' | '>' if from.suffix == EXACT => t = shown_only(if kind == '<' { "(" } else { ")" }, t.line),
-                '<' => t = hidden("(", t.line),
+                'n' | 'N' => t = Tok { past: t.past, ..shown_only(if kind == 'n' { "(" } else { ")" }, t.line) },
+                '<' | '>' if from.suffix == EXACT => t = Tok { past: t.past, ..shown_only(if kind == '<' { "(" } else { ")" }, t.line) },
+                '<' => t = Tok { past: t.past, ..hidden("(", t.line) },
                 '>' => {
                     out.push(hidden(")", t.line));
                     let from = out.len() - out.len().min(3);
