@@ -1705,7 +1705,11 @@ module Rust
     end
 
     def find
-      try_each { |x| return Some[x] if @owned ? Rust.or_toss(self, x) { yield x } : yield(x); toss(x) }
+      if @owned
+        try_each { |x| return Some[x] if Rust.or_toss(self, x) { yield x }; toss(x) }
+      else
+        try_each { |x| return Some[x] if yield(x) }
+      end
       None
     end
 
@@ -2064,6 +2068,13 @@ module Rust
     def to_a(*)
       return super if @owned || !simple?
       rest_array.tap { @i = @j }
+    end
+
+    # The items are there, and nobody has to drop any: Ruby can do that by itself.
+    def to_set
+      return super if @owned || !simple? && !instance_of?(Pieces)
+      Rust.fits_table(hint[0], 8)
+      Set.new(rest_array).tap { @i = @j }
     end
 
     def fork
@@ -7154,8 +7165,9 @@ module Rust
 
     def drop_each(list, i = 0)
       while i < list.size
+        x = list[i]
         i += 1
-        drop(list[i - 1])
+        drop(x) unless x.nil?
       end
       nil
     ensure
@@ -7180,6 +7192,8 @@ module Rust
         f = x.instance_variable_get(:@cleanup)
         x.instance_variable_set(:@cleanup, nil) if f
         f&.call
+      # (Early on, since the others are asked one after the other, and in many a program these are most of what is dropped.)
+      when Rc, Iter, Weak, Guard, Entry, Sender, Receiver, Future, Waker, TableWaker, JoinHandle then x.release
       when ::Integer, Float, Symbol, ::String, true, false then nil
       when Option::Some, Result, Poll then x.is_a?(Poll) && x.is_pending ? nil : drop(x.move_out(0))
       when Reverse then drop(x.move_out(0))
@@ -7199,7 +7213,6 @@ module Rust
       # Of these std leaks the rest if dropping one panics.
       when Hash, HashTable then x.to_a.each { |k, v| drop_all(k, v) }
       when Set, BTreeSet, HashTableSet, BinaryHeap then drop_each(x.to_a)
-      when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, TableWaker, JoinHandle then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
       when Lazy then drop(x.peek)
@@ -8883,7 +8896,7 @@ class Hash
   def iter_mut_ref = Rust::Iter.of(keys.map { |k| Tuple[k, Rust::IndexRef.new(self, k)] })
   def values_mut = Rust::Iter.of(values)
   def values_mut_ref = Rust::Iter.of(keys.map { |k| Rust::IndexRef.new(self, k) })
-  def get(k) = key?(k) ? Some[self[k]] : None
+  def get(k) = equal?(v = fetch(k, self)) ? None : Some[v] # (it is in no table itself, but nil may be)
   alias get_mut get
   def get_mut_ref(k) = key?(k) ? Some[Rust::IndexRef.new(self, k)] : None
   def get_disjoint_mut(ks) = Rust.disjoint(ks) { |k| get(k) }

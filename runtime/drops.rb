@@ -583,7 +583,7 @@ module Rust
 end
 
 class Hash
-  def deep_dup = Rust.dup_pairs(keys, values) { |x, _| x.deep_dup }.transpose.to_h
+  def deep_dup = empty? ? {} : Rust.dup_pairs(keys, values) { |x, _| x.deep_dup }.transpose.to_h
 end
 
 class Array
