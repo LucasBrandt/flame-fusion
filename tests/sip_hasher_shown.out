@@ -1,0 +1,20 @@
+SipHasher(SipHasher24 { hasher: Hasher { k0: 3, k1: 4, length: 0, state: State { v0: 8317987319222330742, v2: 7816392313619706466, v1: 7237128888997146473, v3: 8387220255154660727 }, tail: 0, ntail: 0, _marker: PhantomData<core::hash::sip::Sip24Rounds> } })
+SipHasher(SipHasher24 { hasher: Hasher { k0: 3, k1: 4, length: 12, state: State { v0: 3876954907686141341, v2: 1115462934815178856, v1: 8135194927818280386, v3: 9320415885177039600 }, tail: 1684828783, ntail: 4, _marker: PhantomData<core::hash::sip::Sip24Rounds> } })
+SipHasher(
+    SipHasher24 {
+        hasher: Hasher {
+            k0: 3,
+            k1: 4,
+            length: 25,
+            state: State {
+                v0: 4346508532639856265,
+                v2: 11960716095516102402,
+                v1: 7219841924588717720,
+                v3: 12468475482662962694,
+            },
+            tail: 255,
+            ntail: 1,
+            _marker: PhantomData<core::hash::sip::Sip24Rounds>,
+        },
+    },
+) 11055273517883495078

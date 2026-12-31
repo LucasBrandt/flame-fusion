@@ -74,6 +74,33 @@ impl SipHasher {
     pub fn new_with_keys(key0: u64, key1: u64) -> SipHasher {
         SipHasher { k0: key0, k1: key1, seen: Vec::new() }
     }
+
+    // After all whole words, and what is left over.
+    fn state(&self) -> ([u64; 4], u64) {
+        let mut v = [self.k0 ^ 0x736f6d6570736575, self.k1 ^ 0x646f72616e646f6d, self.k0 ^ 0x6c7967656e657261, self.k1 ^ 0x7465646279746573];
+        let mut words = self.seen.chunks_exact(8);
+        for w in words.by_ref() {
+            sip_word(&mut v, w.iter().rev().fold(0, |m, b| m << 8 | *b as u64));
+        }
+        (v, words.remainder().iter().rev().fold(0, |m, b| m << 8 | *b as u64))
+    }
+}
+
+pub struct Sip24Rounds;
+
+impl std::fmt::Debug for SipHasher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        #[derive(Debug)]
+        struct State { v0: u64, v2: u64, v1: u64, v3: u64 }
+        #[derive(Debug)]
+        struct Hasher { k0: u64, k1: u64, length: usize, state: State, tail: u64, ntail: usize, _marker: PhantomData<Sip24Rounds> }
+        #[derive(Debug)]
+        struct SipHasher24 { hasher: Hasher }
+        let ([v0, v1, v2, v3], tail) = self.state();
+        let length = self.seen.len();
+        let hasher = Hasher { k0: self.k0, k1: self.k1, length, state: State { v0, v2, v1, v3 }, tail, ntail: length % 8, _marker: PhantomData };
+        f.debug_tuple("SipHasher").field(&SipHasher24 { hasher }).finish()
+    }
 }
 
 impl Default for SipHasher {
@@ -88,12 +115,7 @@ impl Hasher for SipHasher {
     }
 
     fn finish(&self) -> u64 {
-        let mut v = [self.k0 ^ 0x736f6d6570736575, self.k1 ^ 0x646f72616e646f6d, self.k0 ^ 0x6c7967656e657261, self.k1 ^ 0x7465646279746573];
-        let mut words = self.seen.chunks_exact(8);
-        for w in words.by_ref() {
-            sip_word(&mut v, w.iter().rev().fold(0, |m, b| m << 8 | *b as u64));
-        }
-        let rest = words.remainder().iter().rev().fold(0, |m, b| m << 8 | *b as u64);
+        let (mut v, rest) = self.state();
         sip_word(&mut v, (self.seen.len() as u64) << 56 | rest);
         v[2] ^= 0xff;
         for _ in 0..4 {

@@ -124,7 +124,7 @@ const HOMES: [(&str, &str); 125] = [
     ("core::future::poll_fn", "PollFn"),
     ("core::future::ready", "Ready"),
     ("core::hash", "BuildHasher BuildHasherDefault Hash Hasher"),
-    ("core::hash::sip", "SipHasher"),
+    ("core::hash::sip", "Sip24Rounds SipHasher"),
     ("core::io::cursor", "io::Cursor"),
     ("core::io::error", "ErrorKind io::Error"),
     ("core::io::io_slice", "IoSlice' IoSliceMut'"),
