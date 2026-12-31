@@ -3,7 +3,7 @@
 **A Rust-to-Ruby compiler.**
 
 [Several](https://github.com/roundhouse-rb/roundhouse) [fine](https://github.com/c0ze/Rutile) [projects](https://intertwingly.net/blog/2026/04/16/Railcar-Rust.html) will take your Ruby code and turn it into Rust, for some reason.
-Flame Fusion gives you the opposite: finally, you can experience all the ergonomic benefits of developing in Rust,
+Flame Fusion does the opposite: finally, you can experience all the ergonomic benefits of developing in Rust,
 then execute with the blistering performance of your preferred Ruby runtime.
 
 Flame Fusion takes a Rust program and turns it into functionally identical Ruby:
