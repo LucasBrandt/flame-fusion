@@ -1212,11 +1212,12 @@ impl Parser {
     }
 
     pub fn eat(&mut self, s: &str) -> bool {
-        if self.is(s) {
-            self.pos += 1;
-            return true;
+        let t = &self.toks[self.pos]; // (as in `is`, which is a call less: this is asked a million times)
+        if t.text != s || t.kind != T::Punct && t.kind != T::Ident {
+            return false;
         }
-        false
+        self.pos += 1;
+        true
     }
 
     pub fn expect(&mut self, s: &str) {

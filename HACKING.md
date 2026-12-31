@@ -580,6 +580,10 @@ no warnings from rustc: what is not used any more goes.
 - Too slow: `dev/profile tests/hello.rs` shows where the compiler's time goes, `-r -l` by line, `-a` which lines make the most objects.
   A method of the runtime that runs all the time must not make a Range, a block or a list to do its work: `(@a, @b = a, b)` as the last thing in an
   `initialize` makes one to give back, and with `; nil` after it does not. Above 2^62 every number is an object.
+  Small gains drown in the noise of YJIT (0.1 to 0.3 units on `src/main.rs`): to compare two compilers, measure them without it as well.
+- What the compiler remembers, and when that is over: `Modules::found` (where a path leads) until the module changes, so whoever adds to a
+  module or takes from it calls `Modules::changes`; `Gen::own_types` until `Cx::clear` begins with another body, since `types` is
+  filled anew for each instance of a generic function. A new cache beside `types` has to go by `Cx::inferred`, too: expressions alone do not tell instances apart.
   What makes Ruby slow is mostly copying: look at a type before cloning it. Text that is not all ASCII is much slower to cut up, `match` on
   plain values without guards much faster than any other. On an enum it asks one class after the other: the common ones go first.
   A guard on one arm makes all of them slower; an `if` inside, or a `match` without any before it, does not.

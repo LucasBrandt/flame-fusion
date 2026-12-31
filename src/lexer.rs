@@ -302,6 +302,17 @@ impl Lexer<'_> {
                 end = self.pos;
                 continue;
             }
+            if self.lone(b) {
+                // Most of the rest.
+                if n > 0 {
+                    self.toks[n - 1].gap = from > end;
+                }
+                let col = if ascii { from - bol + 1 } else { self.src[bol..from].chars().count() + 1 };
+                self.toks.push(Tok { kind: T::Punct, text: (b as char).to_string(), line, krate: self.krate, col, ..Tok::default() });
+                self.pos = from + 1;
+                end = self.pos;
+                continue;
+            }
             self.step();
             if self.toks.len() > n {
                 if n > 0 {
@@ -674,15 +685,17 @@ impl Lexer<'_> {
         }
     }
 
+    // Is this punctuation of one character?
+    fn lone(&self, a: u8) -> bool {
+        PLAIN[a as usize] && self.pos + 1 < self.bytes.len() && {
+            let b = self.bytes[self.pos + 1];
+            WORD[b as usize] || matches!(b, b' ' | b'\n' | b';' | b',' | b')')
+        }
+    }
+
     // See JOINED.
     fn punct(&mut self) {
         let (a, b) = (self.peek(0), self.peek(1));
-        if PLAIN[a as usize] && (WORD[b as usize] || b == b' ' || b == b'\n' || b == b';' || b == b',' || b == b')') {
-            let s = (a as char).to_string();
-            self.pos += 1;
-            self.push(T::Punct, s);
-            return;
-        }
         let n = match b {
             b'.' | b'<' | b'>' | b':' | b'&' | b'|' | b'=' | b'-' => self.joined(a, b),
             _ => 0,
