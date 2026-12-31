@@ -1080,7 +1080,7 @@ impl Gen {
             if sig.rb == "$1.$U" {
                 // What collect() does.
                 let items = payload(ret);
-                let item = if sig.owner.ends_with("Map") { tuple(items.into_iter().take(2).collect()) } else { items[0].clone() };
+                let item = if sig.generics.last().is_some_and(|g| g == "U") { self.cx.full(&c.args[c.args.len() - 1]) } else if sig.owner.ends_with("Map") { tuple(items.into_iter().take(2).collect()) } else { items[0].clone() };
                 // `map(HashSet::from_iter)` passes what may not be an iterator yet.
                 let from = if is_word(&args[0]) { format!("Rust.iter({})", args[0]) } else { atom(&args[0]) };
                 let anew = std::mem::take(&mut self.anew);

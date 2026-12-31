@@ -43,7 +43,7 @@ pub fn is_known(sig: &Sig) -> bool {
 }
 
 #[rustfmt::skip]
-const KNOWN: [(&str, &str); 68] = [
+const KNOWN: [(&str, &str); 69] = [
     ("Any", "itself neg not add sub mul div rem bitand bitor bitxor shl shr add_assign sub_assign mul_assign div_assign rem_assign bitand_assign \
         bitor_assign bitxor_assign shl_assign shr_assign borrow_mut clone_from into into_future into_iter_itself map_unchecked try_into try_from max min as_mut get_mut clamp \
         downcast_mut downcast"),
@@ -72,11 +72,11 @@ const KNOWN: [(&str, &str); 68] = [
         try_fold try_rfold try_for_each for_each all any find rfind find_map position rposition min max min_by max_by min_by_key \
         max_by_key eq ne lt le gt ge cmp partial_cmp is_sorted is_sorted_by is_sorted_by_key into_string as_mut_slice into_slice \
         into_remainder"),
-    ("Option", "unwrap_unchecked map_or_default iter_mut as_mut_slice unzip from is_some_and unwrap expect unwrap_or unwrap_or_else \
+    ("Option", "from_iter unwrap_unchecked map_or_default iter_mut as_mut_slice unzip from is_some_and unwrap expect unwrap_or unwrap_or_else \
         unwrap_or_default map map_or map_or_else and_then or or_else ok_or ok_or_else filter as_mut as_pin_mut as_pin_ref as_deref_mut cloned copied \
         into_iter take replace insert get_or_insert_with zip xor and is_none_or inspect take_if get_or_insert_default get_or_insert \
         flatten transpose"),
-    ("Result", "unwrap_unchecked unwrap_err_unchecked map_or_default as_deref_mut iter_mut copied flatten ok err unwrap unwrap_err expect \
+    ("Result", "from_iter unwrap_unchecked unwrap_err_unchecked map_or_default as_deref_mut iter_mut copied flatten ok err unwrap unwrap_err expect \
         unwrap_or unwrap_or_else unwrap_or_default map map_err and_then or_else expect_err map_or map_or_else is_ok_and is_err_and or \
         and inspect inspect_err into_iter cloned as_mut transpose"),
     ("HashMap", "from_iter with_hasher with_capacity_and_hasher get_disjoint_mut get_disjoint_unchecked_mut try_reserve shrink_to reserve shrink_to_fit \
@@ -96,7 +96,7 @@ const KNOWN: [(&str, &str); 68] = [
     ("RangeInclusive", "new into_inner"),
     ("tuple", "extend"),
     ("Bound", "map cloned copied"),
-    ("Rc", "downcast try_unwrap into_inner unwrap_or_clone map new_cyclic from new clone_from"),
+    ("Rc", "from_iter downcast try_unwrap into_inner unwrap_or_clone map new_cyclic from new clone_from"),
     ("RefCell", "new into_inner replace get_mut replace_with"),
     ("Ref", "map filter_map map_split"),
     ("RefMut", "map filter_map map_split"),
@@ -135,7 +135,8 @@ const KNOWN: [(&str, &str); 68] = [
     ("cmp", "max_by min_by max_by_key min_by_key max min"),
     ("iter", "repeat repeat_n repeat_with once once_with from_fn successors zip chain"),
     ("array", "repeat from_fn from_ref from_mut"),
-    ("Cow", "into_owned to_mut from"),
+    ("Cow", "into_owned to_mut from from_iter"),
+    ("()", "from_iter"),
     ("mem", "transmute forget replace drop"),
     ("Rc", "into_raw from_raw increment_strong_count decrement_strong_count assume_init write"), // low mode
     ("Weak", "into_raw from_raw"), // low mode

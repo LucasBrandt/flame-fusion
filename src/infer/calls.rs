@@ -177,6 +177,9 @@ impl Cx {
                 }
             }
         }
+        if let ("from_iter", false, Some(item)) = (sig.name.as_str(), sig.user, map.get("U")) {
+            self.pending.push(Pending::Collect(st.clone(), item.clone())); // `Option::from_iter(it)`: as for collect()
+        }
         if sig.in_trait {
             let object = self.shallow(&strip(&st));
             let own: Vec<Ty> = self.traits.get(&sig.trait_name).map(|def| def.generics.iter().filter_map(|g| map.get(&g.name).cloned()).collect()).unwrap_or_default();

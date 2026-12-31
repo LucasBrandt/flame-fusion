@@ -1918,6 +1918,7 @@ module Rust
     end
 
     def to_rc = Rc.new(trusted? ? anew.to_a(true) : to_a)
+    def to_cow(how) = Cow::Owned[gather(how)]
     def to_unit = (for_each { |x| toss(x) }; nil)
 
     def try_collect(ok, into)

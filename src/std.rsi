@@ -1051,6 +1051,7 @@ impl<T> Iter<T> {
 }
 
 impl<T> Option<T> {
+    #[rb("$1.$U")] fn from_iter<U>(it: Iter<U>) -> Option<T>;
     #[rb("$0.unwrap")] fn unwrap_unchecked(self) -> T;
     #[rb("$0.map_or($D)")] fn map_or_default<U, F: Fn(T) -> U>(self, f: F) -> U;
     fn iter_mut(&mut self) -> Iter<&mut T>;
@@ -1102,6 +1103,7 @@ impl<T> Option<T> {
 }
 
 impl<T, E> Result<T, E> {
+    #[rb("$1.$U")] fn from_iter<U>(it: Iter<U>) -> Result<T, E>;
     #[rb("$0.unwrap")] fn unwrap_unchecked(self) -> T;
     #[rb("$0.unwrap_err")] fn unwrap_err_unchecked(self) -> E;
     #[rb("$0.map_or($D)")] fn map_or_default<U, F: Fn(T) -> U>(self, f: F) -> U;
@@ -1368,6 +1370,7 @@ impl<T> RangeInclusive<T> {
 }
 
 impl () {
+    #[rb("$1.$U")] fn from_iter<U>(it: Iter<U>) -> ();
     #[rb("$1.each { nil } && nil")] fn extend(&mut self, it: Iter<()>);
 }
 
@@ -1415,6 +1418,10 @@ impl<T> Rc<T> {
     #[rb("Rust.rc_ptr($1.v, $L0)$V")] fn get_mut_unchecked(r: &mut Rc<T>) -> &mut T;
     #[rb("Rust::Rc.new(Rust::MaybeUninit.uninit($LU))")] fn new_uninit() -> Rc<MaybeUninit<T>>;
     #[rb("Rust::Rc.new(Rust::MaybeUninit.zeroed($LU))")] fn new_zeroed() -> Rc<MaybeUninit<T>>;
+}
+
+impl<T> Rc<[T]> {
+    #[rb("$1.$U")] fn from_iter<U>(it: Iter<U>) -> Rc<[T]>;
 }
 
 #[cfg(low)]
@@ -2176,6 +2183,7 @@ impl DefaultHasher {
 }
 
 impl<B> Cow<B> {
+    #[rb("$1.$U")] fn from_iter<U>(it: Iter<U>) -> Cow<B>;
     #[rb("$0.into_owned")] fn into_owned(self) -> <B as ToOwned>::Owned;
     #[rb("Rust::Cow.to_mut($0)")] fn to_mut(&mut self) -> &mut <B as ToOwned>::Owned;
     #[rb("Rust::Cow::Borrowed[$1]")] fn from<U>(x: U) -> Cow<B>;

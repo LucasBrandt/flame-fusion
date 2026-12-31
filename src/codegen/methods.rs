@@ -1789,6 +1789,12 @@ impl Gen {
                 "String" => "to_string",
                 "Rc" => "to_rc",
                 "()" => "to_unit",
+                "Cow" => {
+                    // (Always one that owns.)
+                    let held = &args[args.len() - 1];
+                    let own = if is_slice(held) { con1("Vec", payload(held)[0].clone()) } else { con("String") };
+                    return format!("to_cow({})", self.how(&own, item, line));
+                }
                 "tuple" => {
                     let parts: Vec<String> = args.iter().zip(payload(item)).map(|(a, x)| self.how(a, &x, line)).collect();
                     return format!("unzip({})", parts.join(", "));

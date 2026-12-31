@@ -1,0 +1,18 @@
+['x', 'x', 'x'] "yyy" Some([1, 1]) Ok("abab") Err(7)
+[5, 5] [6, 6] [7, 7]
+()
+None
+Ok({1: 'a', 2: 'b'})
+['a', 'b', 'c']
+[Some("ab"), None]
+[0, 1, 2] [(0, 1), (1, 2)]
+[0, 1, 2, 9] 4 true
+jéh ab cd true
+pq [3, 4]
+Some("az")
+d1 d2 [Loud(11), Loud(12)]
+d11 d12 one
+d23 d21 None
+d33 d31 Err(Loud(32))
+[Loud(1), Loud(2)]
+d1 d2 d32 d1 d2 

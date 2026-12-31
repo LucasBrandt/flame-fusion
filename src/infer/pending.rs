@@ -643,6 +643,7 @@ impl Cx {
                     self.pending.push(Pending::Collect(args[0].clone(), some));
                 }
                 "String" | "()" => {}
+                "Cow" if !is_slice(&args[args.len() - 1]) => {} // text
                 "tuple" => {
                     let parts: Vec<Ty> = args.iter().map(|_| self.fresh()).collect();
                     self.unify(&tuple(parts.clone()), item);
@@ -661,8 +662,8 @@ impl Cx {
                 }
                 _ => {
                     if !args.is_empty() {
-                        // (An `Rc<[T]>` has its items one level down.)
-                        let made = self.resolved(&args[0]);
+                        // (An `Rc<[T]>` and a `Cow<[T]>` have their items one level down.)
+                        let made = self.resolved(&args[args.len() - 1]);
                         let one = if is_slice(&made) { payload(&made)[0].clone() } else { made };
                         self.unify(&one, item);
                     }
