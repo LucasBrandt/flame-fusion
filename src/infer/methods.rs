@@ -8,11 +8,11 @@ pub(super) fn camel(name: &str) -> String {
 
 impl Cx {
     pub(super) fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
-        let outer = self.block_at.replace(self.trait_blocks.get(&e.id).copied());
+        let outer = self.asked_at.replace(e.id);
         let only = self.only_of.replace("");
         let t = self.method_in(e, recv, name, gens, args);
         self.only_of.set(only);
-        self.block_at.set(outer);
+        self.asked_at.set(outer);
         let made = self.raw(&t);
         if ["as_ref", "as_mut", "into_ref", "as_deref_mut"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
             let made = if let (Ty::RefMut(x), true) = (&made, !name.ends_with("_mut")) { ref_to((**x).clone()) } else { made };

@@ -387,7 +387,7 @@ impl Cx {
         let each = if name == "into_iter" { each } else { made.as_str() };
         let from_name = con_name(&from);
         let kind = match from_name.as_str() {
-            // (That is a `&mut` to it, and rustc looks for methods accordingly: see `Cx::contested_now`.)
+            // (That is a `&mut` to it, and rustc looks for methods accordingly: see `Cx::search_contested`.)
             "Iter" if name == "by_ref" => format!("&mut {}", payload(&from).get(2).map(con_name).unwrap_or_default()),
             _ if owner == "iter" => format!("iter::{}", made),
             "Iter" if ["into_iter", "clone"].contains(&name) => match payload(&from).get(2) {

@@ -1,0 +1,8 @@
+[package]
+name = "seen_from_afar"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+far = { path = "far" }
+old = { path = "old" }

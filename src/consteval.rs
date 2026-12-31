@@ -614,7 +614,7 @@ impl Cx {
                 Ty::Con(n, _) if self.enums.get(n).is_some_and(|d| d.variants.iter().any(|v| v.name == *name)) => return Ok(Val::Data(n.clone(), name.clone(), Vec::new())),
                 _ => {}
             }
-            if let Some(at) = self.const_at(&owner, name, by.as_ref()) {
+            if let Some(at) = self.const_at(&owner, name, by.as_ref(), e.id) {
                 let env = self.const_env(&at, &owner);
                 let v = self.const_vals.get(&at.key).ok_or(if at.in_trait { Stop::Unknown } else { Stop::Clever(e.line) })?;
                 // Once for each type: `T::NUM + 1` asks the types within the type, and whoever asks about one asks about the next.

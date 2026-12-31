@@ -200,7 +200,7 @@ pub struct Cx {
     hides: RefCell<String>, // the type whose own methods the receiver at hand does not have: all that is known of it is `T: Clone`
     only_named: RefCell<String>, // `<A as Clone>::clone(&a)`: the trait that all methods of the program have to be of while that is looked up
     only_of: Cell<&'static str>, // the trait that the method being looked at has to be of, if the program says so
-    block_at: Cell<Option<usize>>, // the one around the method call being looked at
+    asked_at: Cell<usize>, // the method call or path being looked at, whose block says which traits count; 0 if it is none
     pub held: RefCell<HashSet<String>>, // variables that a macro still means after another took their name
     pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand

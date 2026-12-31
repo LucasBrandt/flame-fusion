@@ -1,5 +1,5 @@
 # 987 of 989 pass, 2 rejected, 0 wrong of rust-1.101.0
-# compiled only: 2009 of 2020 pass, 10 rejected, 1 refused while running, 0 wrong
+# compiled only: 2010 of 2020 pass, 9 rejected, 1 refused while running, 0 wrong
 asm/asm-with-nested-closure.rs reject: error: there is no assembler in Ruby
 asm/binary_asm_labels_allowed.rs reject: error: there is no assembler in Ruby
 asm/generic-const.rs reject: error: there is no assembler in Ruby
@@ -8,7 +8,6 @@ asm/global-asm-with-lifetimes.rs reject: error: there is no assembler in Ruby
 asm/naked-functions/ffi.rs reject: error: there is no assembler in Ruby
 asm/noreturn.rs reject: error: there is no assembler in Ruby
 consts/extra-const-ub/detect-extra-ub.rs#no_flag refuse: exit 1: /target/accepts/consts_extra-const-ub_detect-extra-ub.rs#no_flag.rb:in 'Rust::EnumType#build': these bytes are not a valid `PtrSized
-imports/remove-unused-private-import-errors.rs#keep reject: error: cannot find `Ident`, or Verneuil has not learned it yet
 macros/expand-full-asm.rs reject: error: there is no assembler in Ruby
 macros/macro-expanded-include/test.rs reject: error: there is no assembler in Ruby
 macros/out-of-scope-calls-false-positives.rs reject: error: there is no assembler in Ruby

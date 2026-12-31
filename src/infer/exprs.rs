@@ -77,6 +77,7 @@ impl Cx {
             }
             ExprKind::Path(p) => {
                 self.want = want;
+                let outer = self.asked_at.replace(e.id);
                 let t = match self.box_from(p) {
                     Some(there) => {
                         let (made, t) = (self.owner_ty(p), self.path(e, &there));
@@ -89,6 +90,7 @@ impl Cx {
                     }
                     None => self.path(e, p),
                 };
+                self.asked_at.set(outer);
                 self.want = None;
                 match &t {
                     Ty::Fn(ps, r) if self.iter_kinds => Ty::Fn(ps.clone(), Box::new(self.kind_by_path(e, ps.first(), *r.clone()))),

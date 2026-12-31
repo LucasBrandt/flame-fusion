@@ -245,7 +245,16 @@ impl Cx {
 
     fn traits_here(&self) -> Rc<HashSet<String>> {
         // Two blocks can each import a trait with the same method.
-        let scope = self.block_at.get().map(|home| Within { home, from: 0, to: 0 }).unwrap_or(self.scope_of);
+        let id = self.asked_at.get();
+        if id == 0 || self.scope_of.to == 0 && !self.trait_blocks.contains_key(&id) {
+            return self.traits_within(self.scope_of);
+        }
+        // Without an entry it is in no block that declares or imports anything.
+        let home = self.trait_blocks.get(&id).copied().unwrap_or(self.scope_of.home);
+        self.traits_within(Within { home, from: 0, to: 0 })
+    }
+
+    pub(super) fn traits_within(&self, scope: Within) -> Rc<HashSet<String>> {
         let known = self.scopes.borrow().get(&scope).cloned();
         known.unwrap_or_else(|| {
             let found = Rc::new(self.names.traits_at(&scope));
@@ -1377,17 +1386,6 @@ impl Cx {
     // Whose method is `x.name()`, if a trait of the program's has one of a name that std knows as well? The program's is
     // found here, or else `std_first` says that it is std's. If that is not clear, the search goes on without this.
     fn search_contested(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
-        // What is imported in a block further in does not count here.
-        let block = self.block_at.get();
-        if block.is_none() && self.scope_of.to > 0 {
-            self.block_at.set(Some(self.scope_of.home));
-        }
-        let found = self.contested_now(ty, name, line);
-        self.block_at.set(block);
-        found
-    }
-
-    fn contested_now(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr) && self.can_call(tr)));
         if !mine || !self.known_to_std(name) {
             return None;

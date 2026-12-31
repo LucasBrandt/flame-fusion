@@ -3,6 +3,7 @@
 // always carry its crate's name.
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::ast::{con, Within};
 use crate::codegen::float_const;
@@ -12,12 +13,17 @@ use crate::lexer::{Tok, T};
 use crate::library::is_lib;
 use crate::parser::iter_item;
 
-// How far a declaration can be seen: 0 its module, 1 its crate, 2 everywhere.
+// How far something can be seen, `scope` everywhere in here: 0 is everywhere, and n is module n - 1 with all that is in it. As a
+// module comes after the one it is in, the larger of two scopes that both hold in one place is the narrower one.
 #[derive(Clone, Debug)]
 pub struct Import {
     pub path: Vec<String>,
-    pub vis: usize,
+    pub scope: usize,
     pub std: usize, // where in the path is what comes after `std`; 0 if it does not begin with that. In 2015 there is a `::` before it
+    pub only_type: bool, // `use a::b::{self}`: no function of that name
+    pub order: usize, // the first in the program is 1
+    pub late: bool, // written by a macro, see `Modules::late`
+    leads: Cell<usize>, // to module n - 1, if it is a glob import and that is known
 }
 
 #[derive(Clone, Debug, Default)]
@@ -36,16 +42,33 @@ pub struct Module {
     pub other_uses: HashMap<String, Vec<Import>>, // `use a::Error; use b::Error`, where one is a macro and the other a type
     pub globs: Vec<Import>,
     pub children: HashMap<String, usize>,
-    pub vis: HashMap<String, usize>, // of items and children
+    pub scope: usize, // where the module itself can be seen
+    pub late: bool, // written by a macro
     pub macros: HashMap<String, usize>,
     pub macro_uses: HashMap<String, Import>, // imports from macro crates, which can share a name with a trait
     pub exports: HashSet<String>, // macros other crates can see
+}
+
+impl Module {
+    // Is there anything of that name, but for what glob imports bring? Or, `inside`, something to go on into?
+    fn has(&self, name: &String, inside: bool) -> bool {
+        self.items.contains_key(name) || self.uses.contains_key(name) || if inside { self.children.contains_key(name) || self.macro_uses.contains_key(name) } else { self.vals.contains_key(name) }
+    }
 }
 
 #[derive(Default)]
 pub struct Modules {
     pub list: Vec<Module>,
     pub variants: HashMap<String, Vec<String>>,
+    type_names: HashSet<String>, // what types are called, wherever they are
+    braced: HashMap<String, Vec<String>>, // those of them that are no functions or constants: `V { x: u8 }`
+    scopes: HashMap<String, usize>, // of items that are not seen everywhere, by full name
+    late: HashMap<String, usize>, // items that rustc sees only after it has followed all imports a first time: macros write them, or have to read them first; numbered with `imports`
+    makers: HashMap<String, usize>, // the same for `S(..)`, if a field is seen less far than S
+    imports: usize, // how many there have been
+    pub clashes: Cell<bool>, // some name came from two glob imports: what it leads to is called `name?`
+    pub in_call: bool, // what is read is in `println!(..)` or the like
+    trait_lists: RefCell<HashMap<usize, Rc<Vec<Named>>>>, // what `traits_in` found for whole modules
     pub taken: HashSet<String>,
     pub homes: crate::typename::Homes,
     pub here: String, // the full path of the function being parsed
@@ -72,8 +95,61 @@ pub struct Modules {
     want_value: Cell<bool>, // the path being resolved is in an expression or a pattern
 }
 
+// One go through modules for the traits that they have, see `Modules::traits_of`.
+#[derive(Default)]
+struct Round {
+    done: HashMap<usize, Rc<Vec<Named>>>,
+    before: HashMap<usize, Rc<Vec<Named>>>, // what the last one found
+    open: HashSet<usize>,
+    cyclic: bool,
+}
+
+// A trait that a module has.
+#[derive(Clone, PartialEq)]
+struct Named {
+    name: String, // here
+    canon: String,
+    scope: usize,
+    order: usize, // of the import that brought it from where it is declared; 0 there
+    under: Option<usize>, // the scope of what hides it from all but those who had it before, see `Modules::late`
+}
+
+// Added to the order of what macros write, and twice to that of imports which have to wait for them.
+const LATE: usize = 1 << 40;
+
+// How a path was followed.
+#[derive(Default)]
+struct Trail {
+    seen: Vec<(usize, String, bool)>, // where we are, to notice circles
+    scopes: Vec<usize>, // where the names on the path can be seen, by how many come after each
+    early: usize, // as if no late imports or modules were there yet in crate n - 1..
+    upto: usize,  // .. and of late items only those before that one
+    by: usize,    // who asks: crate n - 1
+    done: HashMap<(usize, String, bool), Option<(Found, Vec<usize>)>>, // what has been looked up on the way, with its scopes
+    before: HashMap<(usize, String, bool), Option<(Found, Vec<usize>)>>, // the same as the last round left it, see `Modules::find`
+    cut: bool, // was there a circle?
+}
+
+impl Trail {
+    // The same answer as before.
+    fn again(&mut self, known: Option<(Found, Vec<usize>)>) -> Option<Found> {
+        let (found, scopes) = known?;
+        for (at, scope) in scopes.iter().enumerate() {
+            self.put(at, *scope);
+        }
+        Some(found)
+    }
+
+    fn put(&mut self, at: usize, scope: usize) {
+        while self.scopes.len() <= at {
+            self.scopes.push(0);
+        }
+        self.scopes[at] = scope;
+    }
+}
+
 // What a path led to.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Found {
     Item(Vec<String>),
     Module(usize),
@@ -83,6 +159,9 @@ pub enum Found {
 fn plain(name: &str) -> &str {
     if name.starts_with("r#") { &name[2..] } else { name }
 }
+
+// Functions and variants that nobody has to import.
+pub const PRELUDE_VALUES: [&str; 9] = ["Some", "None", "Ok", "Err", "drop", "size_of", "size_of_val", "align_of", "align_of_val"];
 
 pub const STD_MODULES: [&str; 49] = [
     "alloc", "any", "arch", "array", "ascii", "backtrace", "borrow", "boxed", "cell", "char", "clone", "cmp", "collections", "convert", "default", "env",
@@ -113,6 +192,16 @@ pub fn group_end(toks: &Vec<Tok>, i: usize) -> usize {
         }
     }
     i.max(toks.len())
+}
+
+// How many `<` this opens, or closes.
+fn angle(t: &Tok) -> i32 {
+    match t.text.as_str() {
+        "<" if t.kind == T::Punct => 1,
+        ">" if t.kind == T::Punct => -1,
+        ">>" if t.kind == T::Punct => -2,
+        _ => 0,
+    }
 }
 
 fn is(toks: &Vec<Tok>, i: usize, s: &str) -> bool {
@@ -286,6 +375,30 @@ impl Modules {
         self.list.len() - 1
     }
 
+    // Past `pub`, `pub(crate)`, `pub(in a::b)` in module `m`: the scope, and where the item starts.
+    pub fn scope(&self, toks: &Vec<Tok>, i: usize, m: usize) -> (usize, usize) {
+        if !is(toks, i, "pub") {
+            return (m + 1, i);
+        }
+        let (vis, at) = visibility(toks, i);
+        (if vis == 2 { 0 } else if vis == 0 { m + 1 } else { self.seen_in(toks, i, at, m).unwrap_or(m) + 1 }, at)
+    }
+
+    // The module that `pub(crate)`, `pub(super)` or `pub(in crate::a::b)` names.
+    pub fn seen_in(&self, toks: &Vec<Tok>, from: usize, to: usize, m: usize) -> Option<usize> {
+        if is(toks, from + 2, "crate") && to == from + 4 {
+            return Some(self.crates[self.list[m].krate].root);
+        }
+        let mut path: Vec<String> = toks[from + 2..to - 1].iter().filter(|t| t.text != "::").map(|t| t.text.clone()).collect();
+        if path[0] == "in" {
+            path.remove(0);
+            if self.edition_of(&toks[from]) < 2018 && !["crate", "self", "super"].contains(&path[0].as_str()) {
+                path.insert(0, "crate".to_string());
+            }
+        }
+        self.module(m, &path)
+    }
+
     // `found` knows nothing of blocks.
     pub fn changes(&mut self, m: usize) {
         if !self.list[m].is_block {
@@ -384,10 +497,18 @@ impl Modules {
         let mut i = from;
         let mut found = 0;
         let mut start = true;
+        let (mut closed, mut late) = (false, false); // is there a `#[non_exhaustive]` in front, or work for a macro?
         while i < to {
             if start && is(toks, i, "#") {
                 let mut attrs = Attrs::default();
                 i = attrs.read(toks, i, &self.crates[self.krate].cfgs);
+                for a in &attrs.list {
+                    match a.name.as_str() {
+                        "derive" | "test" | "bench" | "global_allocator" => late = true,
+                        "non_exhaustive" => closed = true,
+                        _ => {}
+                    }
+                }
                 if attrs.off {
                     let (_, at) = visibility(toks, i);
                     if let Some(it) = item_at(toks, at) {
@@ -397,13 +518,25 @@ impl Modules {
                 continue;
             }
             if start && toks[i].kind == T::Ident {
-                let (vis, at) = visibility(toks, i);
+                let (scope, at) = self.scope(toks, i, m);
                 if let Some(it) = item_at(toks, at) {
                     if off_inside(toks, at, &self.crates[self.krate].cfgs) {
                         i = it.end;
                         continue;
                     }
-                    self.declare(toks, &it, at, vis, m);
+                    self.declare(toks, &it, at, scope, m);
+                    if late && ["struct", "enum", "union", "fn", "static"].contains(&it.kind.as_str()) {
+                        let canon = self.define(m, &toks[it.name].text, ["fn", "static"].contains(&it.kind.as_str()));
+                        self.imports += 1;
+                        self.late.insert(canon, self.imports);
+                    }
+                    late = false;
+                    if closed && it.kind == "struct" {
+                        let canon = self.define(m, &toks[it.name].text, false);
+                        let scope = self.makers.get(&canon).copied().unwrap_or(scope).max(self.crates[self.krate].root + 1);
+                        self.makers.insert(canon, scope);
+                    }
+                    closed = false;
                     if it.kind != "impl" && it.kind != "macro_rules" {
                         found += 1;
                     }
@@ -430,9 +563,10 @@ impl Modules {
         found
     }
 
-    pub fn declare(&mut self, toks: &Vec<Tok>, it: &ItemAt, at: usize, vis: usize, m: usize) {
+    pub fn declare(&mut self, toks: &Vec<Tok>, it: &ItemAt, at: usize, scope: usize, m: usize) {
         self.changes(m);
         let name = plain(&toks[it.name].text).to_string();
+        let late = self.in_call || toks[at].mark > 0 || self.list[m].late;
         match it.kind.as_str() {
             "mod" => {
                 let child = self.child(m, &toks[it.name]);
@@ -440,7 +574,8 @@ impl Modules {
                     self.scan(toks, it.name + 2, it.end - 1, child);
                 }
                 self.unread = self.unread || toks[it.name + 1].suffix.is_empty();
-                self.list[m].vis.insert(name, vis);
+                self.list[child].scope = scope;
+                self.list[child].late |= late;
             }
             "fn" | "struct" | "trait" | "enum" | "union" | "const" | "static" | "type" => {
                 if name == "_" {
@@ -448,11 +583,23 @@ impl Modules {
                 }
                 let value = ["fn", "const", "static"].contains(&it.kind.as_str());
                 let canon = self.define(m, &name, value);
-                self.list[m].vis.insert(name, vis);
+                if scope > 0 {
+                    self.scopes.insert(canon.clone(), scope);
+                }
+                if late {
+                    self.imports += 1;
+                    self.late.insert(canon.clone(), self.imports);
+                }
+                if it.kind == "struct" {
+                    let maker = self.maker_scope(toks, it, scope, m);
+                    if maker != scope {
+                        self.makers.insert(canon.clone(), maker);
+                    }
+                }
                 if value {
                     self.values.insert(canon.clone());
                 }
-                if it.kind == "const" || it.kind == "static" || it.kind == "struct" && is(toks, it.name + 1, ";") {
+                if it.kind == "const" || it.kind == "struct" && is(toks, it.name + 1, ";") {
                     self.constants.insert(canon.clone());
                 }
                 if it.kind == "trait" {
@@ -460,6 +607,7 @@ impl Modules {
                 }
                 if ["struct", "enum", "union", "type"].contains(&it.kind.as_str()) {
                     self.types.insert(canon.clone());
+                    self.type_names.insert(name.clone());
                 }
                 if ["struct", "enum", "union", "type", "trait"].contains(&it.kind.as_str()) {
                     if is(toks, it.name + 1, "<") {
@@ -481,11 +629,11 @@ impl Modules {
                 let mut k = it.name + 1;
                 while k < it.end - 1 {
                     k = Attrs::default().read(toks, k, &HashSet::new());
-                    let (vis, start) = visibility(toks, k);
+                    let (scope, start) = self.scope(toks, k, m);
                     let start = if is(toks, start, "safe") { start + 1 } else { start };
                     match item_at(toks, start) {
                         Some(inner) => {
-                            self.declare(toks, &inner, start, vis, m);
+                            self.declare(toks, &inner, start, scope, m);
                             k = inner.end;
                         }
                         None => k += 1,
@@ -493,7 +641,7 @@ impl Modules {
                 }
             }
             "use" => {
-                self.scan_use(toks, it.name, m, &Vec::new(), vis);
+                self.scan_use(toks, it.name, m, &Vec::new(), scope);
             }
             "extern crate" => {
                 let new = if is(toks, it.name + 1, "as") { toks[it.name + 2].text.clone() } else { name.clone() };
@@ -507,11 +655,46 @@ impl Modules {
                     }
                 }
                 if new != "_" {
-                    self.list[m].uses.insert(new, import(path, vis));
+                    self.imports += 1;
+                    self.list[m].uses.insert(new, import(path, scope, true, self.imports, late));
                 }
             }
             _ => {}
         }
+    }
+
+    // Where `S(..)` can be written: wherever all the fields can be seen.
+    fn maker_scope(&self, toks: &Vec<Tok>, it: &ItemAt, scope: usize, m: usize) -> usize {
+        let mut i = it.name + 1;
+        let mut angles = 0;
+        while i < it.end && (angles > 0 || !is(toks, i, "(")) {
+            if angles <= 0 && ["{", ";", "where"].contains(&toks[i].text.as_str()) {
+                return scope;
+            }
+            angles += angle(&toks[i]);
+            i += 1;
+        }
+        let end = group_end(toks, i) - 1;
+        let mut out = scope;
+        i += 1;
+        while i < end {
+            while is(toks, i, "#") {
+                i = group_end(toks, i + 1);
+            }
+            if i >= end {
+                break;
+            }
+            let (field, at) = self.scope(toks, i, m);
+            out = out.max(field);
+            i = at;
+            angles = 0;
+            while i < end && (angles > 0 || !is(toks, i, ",")) {
+                angles += angle(&toks[i]);
+                i = if toks[i].kind == T::Punct && opens(&toks[i].text) { group_end(toks, i) } else { i + 1 };
+            }
+            i += 1;
+        }
+        out
     }
 
     fn scan_variants(&mut self, toks: &Vec<Tok>, from: usize, end: usize, canon: &str) {
@@ -521,6 +704,7 @@ impl Modules {
         }
         i += 1;
         let mut names = Vec::new();
+        let mut braced = Vec::new();
         let mut fresh = true;
         while i + 1 < end {
             if is(toks, i, "#") {
@@ -529,15 +713,21 @@ impl Modules {
             }
             if fresh && toks[i].kind == T::Ident {
                 names.push(toks[i].text.clone());
+                if is(toks, i + 1, "{") {
+                    braced.push(toks[i].text.clone());
+                }
             }
             fresh = is(toks, i, ",");
             i = if toks[i].kind == T::Punct && opens(&toks[i].text) { group_end(toks, i) } else { i + 1 };
         }
         self.variants.insert(canon.to_string(), names);
+        if !braced.is_empty() {
+            self.braced.insert(canon.to_string(), braced);
+        }
     }
 
     // Returns the index after the tree.
-    pub fn scan_use(&mut self, toks: &Vec<Tok>, from: usize, m: usize, prefix: &Vec<String>, vis: usize) -> usize {
+    pub fn scan_use(&mut self, toks: &Vec<Tok>, from: usize, m: usize, prefix: &Vec<String>, scope: usize) -> usize {
         self.changes(m);
         let mut path = prefix.clone();
         let mut i = from;
@@ -551,12 +741,14 @@ impl Modules {
         if is(toks, i, "::") {
             i += 1;
         }
+        let mut only_type = false;
+        let late = self.in_call || from > 0 && toks[from - 1].mark > 0 || self.list[m].late;
         loop {
             if is(toks, i, "{") {
                 i += 1;
                 while !is(toks, i, "}") {
                     let next = if path.is_empty() { Vec::new() } else { path.clone() };
-                    i = self.scan_use(toks, i, m, &next, vis);
+                    i = self.scan_use(toks, i, m, &next, scope);
                     if is(toks, i, ",") {
                         i += 1;
                     }
@@ -567,14 +759,19 @@ impl Modules {
                 if path.is_empty() {
                     path.push("crate".to_string());
                 }
-                if !self.list[m].globs.iter().any(|g| g.path == path) {
-                    self.list[m].globs.push(import(path, vis));
+                self.imports += 1;
+                let order = self.imports;
+                match self.list[m].globs.iter_mut().find(|g| g.path == path) {
+                    Some(g) => g.scope = g.scope.min(scope), // `use a::*; pub use a::*;`
+                    None => self.list[m].globs.push(import(path, scope, false, order, late)),
                 }
                 return i + 1;
             }
             let seg = plain(&toks[i].text).to_string();
             i += 1;
-            if !(seg == "self" && !path.is_empty()) {
+            if seg == "self" && !path.is_empty() {
+                only_type = true;
+            } else {
                 path.push(seg);
             }
             if !is(toks, i, "::") {
@@ -585,6 +782,7 @@ impl Modules {
         let mut name = path[path.len() - 1].clone();
         if is(toks, i, "as") {
             name = plain(&toks[i + 1].text).to_string();
+            self.type_names.insert(name.clone());
             i += 2;
         }
         if name == "_" {
@@ -596,7 +794,9 @@ impl Modules {
         let from_macros = head.and_then(|h| self.crates[self.krate].deps.get(h)).is_some_and(|d| self.crates[*d].proc_macro);
         let list = if from_macros { &mut self.list[m].macro_uses } else { &mut self.list[m].uses };
         let same = list.get(&name).is_none_or(|u| u.path == path);
-        let before = list.insert(name.clone(), import(path, vis));
+        self.imports += 1;
+        let order = list.get(&name).filter(|_| same).map_or(self.imports, |u| u.order);
+        let before = list.insert(name.clone(), import(path, scope, only_type, order, late));
         if let (Some(u), false) = (before, same || from_macros) {
             self.list[m].other_uses.entry(name).or_default().push(u);
         }
@@ -626,40 +826,109 @@ impl Modules {
     // in it declare or import.
     pub fn traits_at(&self, s: &Within) -> HashSet<String> {
         let mut out = HashSet::new();
-        let mut seen = HashSet::new();
         let mut m = s.home;
         loop {
-            self.gather_traits(m, m, &mut seen, &mut out);
+            self.add_traits(m, &mut out);
             if !self.list[m].is_block {
                 break;
             }
             m = self.list[m].parent;
         }
         for k in s.from..s.to {
-            self.gather_traits(k, k, &mut seen, &mut out);
+            self.add_traits(k, &mut out);
         }
         out
     }
 
-    // What `m` has to offer to a glob import in `by`, or to itself.
-    fn gather_traits(&self, by: usize, m: usize, seen: &mut HashSet<usize>, out: &mut HashSet<String>) {
-        if !seen.insert(m) {
-            return;
+    fn add_traits(&self, m: usize, out: &mut HashSet<String>) {
+        out.extend(self.traits_of(m).iter().filter(|t| t.under.is_none()).map(|t| t.canon.clone()));
+    }
+
+    fn traits_of(&self, m: usize) -> Rc<Vec<Named>> {
+        let mut round = Round::default();
+        let mut left = 20;
+        loop {
+            let out = self.traits_in(m, &mut round);
+            left -= 1;
+            // Modules that import each other: once more with what is known now, until that brings nothing new.
+            if !round.cyclic || round.done == round.before || left == 0 {
+                self.trait_lists.borrow_mut().extend(round.done.into_iter().filter(|(k, _)| !self.list[*k].is_block));
+                return out;
+            }
+            round = Round { before: round.done, ..Round::default() };
+        }
+    }
+
+    // The traits that `m` declares or imports. What is explicit hides what a glob import brings, and of two of those with one
+    // name only that counts which rustc comes across first: it goes through all imports in order, and hands on what each finds.
+    fn traits_in(&self, m: usize, round: &mut Round) -> Rc<Vec<Named>> {
+        if let Some(known) = round.done.get(&m) {
+            return Rc::clone(known);
+        }
+        if let Some(known) = self.trait_lists.borrow().get(&m) {
+            return Rc::clone(known);
+        }
+        if !round.open.insert(m) {
+            round.cyclic = true;
+            return round.before.get(&m).cloned().unwrap_or_default();
         }
         let module = &self.list[m];
-        out.extend(module.items.iter().filter(|(name, c)| self.traits.contains(*c) && (by == m || self.sees(by, m, name))).map(|(_, c)| c.clone()));
-        for u in module.uses.values().filter(|u| by == m || self.reaches(by, m, u.vis)) {
-            if let Some(Found::Item(r)) = self.lookup(m, &u.path, false, &mut Vec::new()) {
-                if r.len() == 1 && self.traits.contains(&r[0]) {
-                    out.insert(r[0].clone());
-                } else if r.len() > 1 && module.krate != self.main + 1 {
-                    out.insert(r[r.len() - 1].clone()); // `std::ops::Deref`, which no file declares
-                }
+        let scope_of = |c: &String| self.scopes.get(c).copied().unwrap_or(0);
+        let mut out: Vec<Named> = module.items.iter().filter(|(_, c)| self.traits.contains(*c)).map(|(name, c)| Named { name: name.clone(), canon: c.clone(), scope: scope_of(c), order: 0, under: None }).collect();
+        for (name, u) in module.uses.iter().chain(module.other_uses.iter().flat_map(|(name, all)| all.iter().map(move |u| (name, u)))) {
+            let mut trail = Trail::default();
+            trail.put(0, 0);
+            let Some(Found::Item(r)) = self.lookup(m, &u.path, false, &mut trail) else { continue };
+            let last = &r[r.len() - 1];
+            // (`std::ops::Deref` is one that no file declares.)
+            if self.reaches(m, trail.scopes[0]) && if r.len() == 1 { self.traits.contains(last) } else { module.krate != self.main + 1 } {
+                out.push(Named { name: name.clone(), canon: last.clone(), scope: u.scope.max(trail.scopes[0]), order: if u.late || self.late.contains_key(last) { 2 * LATE + u.order } else { u.order }, under: None });
             }
         }
-        for g in module.globs.iter().filter(|g| by == m || self.reaches(by, m, g.vis)) {
-            if let Some(target) = self.module(m, &g.path) {
-                self.gather_traits(by, target, seen, out);
+        for g in &module.globs {
+            if let Some(target) = self.target(m, g) {
+                let theirs = self.traits_in(target, round);
+                for t in theirs.iter().filter(|t| self.reaches(m, t.scope)) {
+                    let near = self.list[target].krate == module.krate;
+                    if t.under.is_some_and(|by| g.late || !near || self.reaches(m, by)) {
+                        continue;
+                    }
+                    let mut order = if !near || t.order == 0 { g.order } else { t.order };
+                    if let Some(at) = self.late.get(&t.canon).filter(|_| near && t.order == 0) {
+                        order = LATE + at;
+                    }
+                    if g.late {
+                        order = order.max(2 * LATE + g.order);
+                    } else if let Some(o) = theirs.iter().find(|o| o.under.is_some() && t.under.is_none() && near && o.name == t.name && self.reaches(m, o.scope)) {
+                        order = o.order; // it takes the place of what this import had brought before
+                    }
+                    let mut new = Named { scope: g.scope.max(t.scope), order, under: None, ..t.clone() };
+                    if self.type_names.contains(&t.name) {
+                        // Next to a type of that name the trait still counts in here, but how far it is seen says the first of the two.
+                        new.scope = self.type_before(m, g.order, &t.name).unwrap_or(new.scope);
+                    }
+                    if !t.name.starts_with("_ ") {
+                        if let Some((by, since)) = self.type_scope(m, &t.name) {
+                            if order >= since {
+                                continue;
+                            }
+                            new.under = Some(by);
+                        }
+                    }
+                    if let Some(same) = out.iter_mut().find(|o| o.name == t.name && o.canon == t.canon && o.under == new.under) {
+                        same.scope = new.scope.min(same.scope);
+                        same.order = order.min(same.order);
+                        continue;
+                    }
+                    if new.under.is_none() && !t.name.starts_with("_ ") {
+                        let other = |o: &Named| o.name == t.name && o.canon != t.canon && o.under.is_none();
+                        if out.iter().any(|o| other(o) && o.order < order) {
+                            continue;
+                        }
+                        out.retain(|o| !other(o));
+                    }
+                    out.push(new);
+                }
             }
             if g.std > 0 && g.path.len() > g.std {
                 // No file declares these either.
@@ -671,9 +940,41 @@ impl Modules {
                     "hash" => &["Hash"],
                     _ => &[],
                 };
-                out.extend(has.iter().map(|t| t.to_string()));
+                out.extend(has.iter().map(|t| Named { name: t.to_string(), canon: t.to_string(), scope: g.scope, order: g.order, under: None }));
             }
         }
+        let out = Rc::new(out);
+        round.done.insert(m, Rc::clone(&out));
+        out
+    }
+
+    // The scope of what the glob imports in front of that one bring under that name, if it is no trait.
+    fn type_before(&self, m: usize, order: usize, name: &String) -> Option<usize> {
+        for g in self.list[m].globs.iter().filter(|g| g.order < order && !g.late) {
+            let mut trail = Trail::default();
+            trail.put(0, 0);
+            if let Some((Found::Item(r), true)) = self.through_glob(m, g, name, &[name.clone()], false, &mut trail) {
+                return if self.traits.contains(&r[r.len() - 1]) || self.values.contains(&r[r.len() - 1]) { None } else { Some(g.scope.max(trail.scopes[0])) };
+            }
+        }
+        None
+    }
+
+    // Does `m` itself declare or import a type, trait or module of that name? This is its scope, and since when: 0 is from the start.
+    fn type_scope(&self, m: usize, name: &String) -> Option<(usize, usize)> {
+        let module = &self.list[m];
+        if let Some(c) = module.items.get(name).filter(|c| !self.values.contains(*c)) {
+            return Some((self.scopes.get(c).copied().unwrap_or(0), self.late.get(c).map_or(0, |at| LATE + at)));
+        }
+        if module.children.contains_key(name) {
+            return Some((0, 0));
+        }
+        let others = module.other_uses.get(name).into_iter().flatten();
+        let found = module.uses.get(name).into_iter().chain(others).find(|u| match self.lookup(m, &u.path, false, &mut Trail::default()) {
+            Some(Found::Item(r)) => !self.values.contains(&r[r.len() - 1]),
+            _ => false,
+        });
+        found.map(|u| (u.scope, if u.late { 2 * LATE + u.order } else { 0 }))
     }
 
     // The full name of an item, or the path as it was if it is not one of the program's.
@@ -706,17 +1007,34 @@ impl Modules {
         out
     }
 
-    // Where the block starts that declares what `name` stands for in `m`, if a block does.
+    // Where the block starts that declares or imports the value `name`, if a block does.
     pub fn block_of(&self, m: usize, name: &str) -> Option<usize> {
         let mut k = m;
         while self.list[k].is_block {
             let b = &self.list[k];
-            if b.items.contains_key(name) || b.vals.contains_key(name) || b.uses.contains_key(name) {
-                return Some(b.since);
+            if b.items.contains_key(name) || b.vals.contains_key(name) || b.uses.contains_key(name) || !b.globs.is_empty() {
+                let was = self.want_value.replace(true);
+                let found = self.find(k, &[name.to_string()], false, &mut Trail::default());
+                let known = found.is_some_and(|f| !self.lacks(&f));
+                self.want_value.set(was);
+                if known {
+                    return Some(b.since);
+                }
             }
             k = b.parent;
         }
         None
+    }
+
+    // What a path is that stands where a pattern does, unless it names nothing that is a value.
+    pub fn known_value(&self, m: usize, segs: &Vec<String>) -> Option<Vec<String>> {
+        self.want_value.set(true);
+        let found = self.lookup(m, segs, false, &mut Trail::default()).filter(|f| !self.lacks(f));
+        self.want_value.set(false);
+        match found {
+            Some(Found::Item(r)) => Some(r),
+            _ => None,
+        }
     }
 
     pub fn is_type(&self, name: &str) -> bool {
@@ -724,14 +1042,14 @@ impl Modules {
     }
 
     pub fn known(&self, m: usize, segs: &Vec<String>) -> Option<Vec<String>> {
-        match self.lookup(m, segs, false, &mut Vec::new()) {
+        match self.lookup(m, segs, false, &mut Trail::default()) {
             Some(Found::Item(r)) => Some(r),
             _ => None,
         }
     }
 
     pub fn module(&self, m: usize, segs: &Vec<String>) -> Option<usize> {
-        match self.lookup(m, segs, true, &mut Vec::new()) {
+        match self.lookup(m, segs, true, &mut Trail::default()) {
             Some(Found::Module(k)) => Some(k),
             _ => None,
         }
@@ -746,18 +1064,20 @@ impl Modules {
     }
 
     // A crate by the name `m`'s crate knows it under.
-    fn external(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+    fn external(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
         let krate = &self.crates[self.list[m].krate];
         // (What is in front of the last name in `use ::name;` is nothing.)
         if let Some(d) = krate.deps.get(segs.first()?) {
             let root = self.crates[*d].root;
-            return if segs.len() == 1 { Some(Found::Module(root)) } else { self.find(root, &segs[1..], as_mod, seen) };
+            let found = if segs.len() == 1 { Some(Found::Module(root)) } else { self.find(root, &segs[1..], as_mod, trail) };
+            trail.put(segs.len() - 1, 0);
+            return found;
         }
         if segs[0] == "proc_macro" {
             // `proc_macro::Span` is `std::proc_macro::Span` in here.
             let mut inside = vec!["std".to_string()];
             inside.extend(segs.to_vec());
-            return self.external(m, &inside, as_mod, seen);
+            return self.external(m, &inside, as_mod, trail);
         }
         if ["Option", "Result"].contains(&segs[0].as_str()) {
             return Some(Found::Item(segs.to_vec())); // `use Option::{None as Done}`: from the prelude
@@ -779,24 +1099,49 @@ impl Modules {
         if segs.len() > 3 && segs[2].starts_with("hash_") && ["RandomState", "DefaultHasher"].contains(&segs[3].as_str()) {
             let mut moved = vec!["std".to_string(), "hash".to_string()];
             moved.extend(segs[3..].to_vec());
-            return self.external(m, &moved, as_mod, seen);
+            return self.external(m, &moved, as_mod, trail);
         }
         self.has_arch.set(self.has_arch.get() || segs[1] == "arch");
-        let found = self.find(own, &segs[1..], as_mod, seen);
-        if found.is_some() { found } else { Some(Found::Item(segs[1..].to_vec())) }
-    }
-
-    // `Err(Err::Failure(e))`, where `Err` was imported and is an enum: the first one is still Result's.
-    fn is_weak(&self, found: &Option<Found>) -> bool {
-        match found {
-            Some(Found::Item(r)) => self.want_value.get() && r.len() == 1 && self.no_value.contains(&r[0]),
-            _ => false,
+        let found = self.find(own, &segs[1..], as_mod, trail);
+        // (Not what a file of ours has imported for itself: `std::num::FpCategory` is in std.rsi.)
+        if found.is_some() && trail.scopes.iter().take(segs.len() - 1).all(|s| self.reaches(m, *s)) {
+            trail.put(segs.len() - 1, 0);
+            return found;
         }
+        for at in 0..segs.len() {
+            trail.put(at, 0);
+        }
+        Some(Found::Item(segs[1..].to_vec()))
     }
 
-    fn lookup(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+    // Types and values live apart. Is this nothing that a value can be, or, if a type is wanted, nothing that a type can?
+    // Then what has the name is still to be found, further out or behind a glob import: `Err(Err::Failure(e))`, where
+    // `Err` was imported and is an enum.
+    fn lacks(&self, found: &Found) -> bool {
+        let value = self.want_value.get();
+        let Found::Item(r) = found else { return value };
+        let last = &r[r.len() - 1];
+        if r.len() == 1 {
+            return if value { self.no_value.contains(last) } else { self.values.contains(last) };
+        }
+        if value && r.len() == 2 && self.braced.get(&r[0]).is_some_and(|b| b.contains(last)) {
+            return true;
+        }
+        // One of std's that no file declares: `["cell", "Cell"]`, `["consts", "E"]`.
+        let small = |c: char| c.is_lowercase();
+        let of = &r[r.len() - 2];
+        if !of.starts_with(small) || of.contains("::") || last.starts_with(small) {
+            return false;
+        }
+        last.contains(small) == value && !(value && ["Wrapping", "Saturating", "Reverse", "PhantomData", "PhantomPinned", "RangeFull", "AssertUnwindSafe", "Error", "Global", "System"].contains(&last.as_str()))
+    }
+
+    fn lookup(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
         if segs.is_empty() || self.list.is_empty() {
             return None;
+        }
+        if trail.by == 0 {
+            trail.by = self.list[m].krate + 1;
         }
         let mut k = m;
         let mut i = 0;
@@ -811,12 +1156,12 @@ impl Modules {
                 root @ ("::" | "::either" | "::crates") => {
                     let krate = self.list[k].krate;
                     if root == "::either" || root == "::" && self.crates[krate].edition < 2018 {
-                        let found = self.find(self.crates[krate].root, &segs[i + 1..], as_mod, seen);
+                        let found = self.find(self.crates[krate].root, &segs[i + 1..], as_mod, trail);
                         if found.is_some() {
                             return found;
                         }
                     }
-                    return self.external(k, &segs[i + 1..], as_mod, seen);
+                    return self.external(k, &segs[i + 1..], as_mod, trail);
                 }
                 s if s.starts_with("$crate#") => k = self.crates[s[7..].parse::<usize>().unwrap()].root,
                 _ => break,
@@ -834,59 +1179,65 @@ impl Modules {
                     let Some(c) = self.list[at].children.get(plain(&segs[n])) else { break };
                     at = *c;
                     n += 1;
+                    trail.put(segs.len() - n, self.list[at].scope);
                 }
                 if n == segs.len() {
                     return Some(Found::Module(at));
                 }
             }
-            return self.find(k, &segs[i..], as_mod, seen);
+            let found = self.find(k, &segs[i..], as_mod, trail);
+            trail.put(segs.len() - i, 0);
+            return found;
         }
         let mut second = None;
         loop {
             if !self.list[k].is_block {
-                return self.at_home(k, segs, as_mod, seen, second);
+                return self.at_home(k, segs, as_mod, trail, second);
             }
-            let found = self.find(k, segs, as_mod, seen);
-            if self.is_weak(&found) {
-                second = second.or(found);
-            } else if found.is_some() {
-                return found;
+            if let Some(found) = self.find(k, segs, as_mod, trail) {
+                if segs.len() > 1 || as_mod || !self.lacks(&found) {
+                    return Some(found);
+                }
+                second = second.or(Some((found, trail.scopes[0])));
             }
             k = self.list[k].parent;
         }
     }
 
     // The same from a module that is no block. The same few names are looked up there again and again.
-    fn at_home(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
-        if !self.all_declared || as_mod || second.is_some() || !seen.is_empty() {
-            return self.find_at_home(m, segs, as_mod, seen, second);
+    fn at_home(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail, second: Option<(Found, usize)>) -> Option<Found> {
+        if !self.all_declared || as_mod || second.is_some() || !trail.seen.is_empty() {
+            return self.find_at_home(m, segs, as_mod, trail, second);
         }
         let name = if segs.len() == 1 { segs[0].clone() } else { segs.join("::") };
         let of = (m, self.want_value.get());
         if let Some(known) = self.found.borrow().get(&of).and_then(|names| names.get(&name)) {
             return known.clone();
         }
-        let out = self.find_at_home(m, segs, as_mod, seen, second);
+        let out = self.find_at_home(m, segs, as_mod, trail, second);
         self.found.borrow_mut().entry(of).or_default().insert(name, out.clone());
         out
     }
 
-    fn find_at_home(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
+    fn find_at_home(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail, second: Option<(Found, usize)>) -> Option<Found> {
         let mut second = second;
-        let found = self.find(m, segs, as_mod, seen);
-        if self.is_weak(&found) {
-            second = second.or(found);
-        } else if found.is_some() {
-            return found;
+        if let Some(found) = self.find(m, segs, as_mod, trail) {
+            if segs.len() > 1 || as_mod || !self.lacks(&found) {
+                return Some(found);
+            }
+            second = second.or(Some((found, trail.scopes[0])));
         }
-        if second.is_some() {
-            return if segs.len() == 1 && ["Some", "None", "Ok", "Err"].contains(&segs[0].as_str()) { None } else { second };
+        let Some((found, scope)) = second else { return self.external(m, segs, as_mod, trail) };
+        // There may be one in the prelude that is what is wanted.
+        if if self.want_value.get() { PRELUDE_VALUES.contains(&segs[0].as_str()) } else { self.std.contains(&segs[0]) } {
+            return None;
         }
-        self.external(m, segs, as_mod, seen)
+        trail.put(0, scope);
+        Some(found)
     }
 
     // `segs` starting from what module `m` itself declares or imports.
-    fn find(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+    fn find(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
         if segs.is_empty() {
             return as_mod.then_some(Found::Module(m)); // `use *;` and `use ::*;`
         }
@@ -894,39 +1245,94 @@ impl Modules {
         let through = segs.len() > 1 || as_mod;
         // The same name with something else behind it is no circle: `packed::Searcher` can be a
         // `use crate::packed::api::Searcher`. One that keeps growing is.
-        let key = (m, segs.join("::"), through);
-        if seen.len() > 50 || seen.contains(&key) {
-            return None;
+        let name_of = segs.join("::");
+        let key = (m, if trail.early > 0 { format!("{} {}", trail.upto, name_of) } else { name_of }, through);
+        if trail.seen.len() > 50 || trail.seen.contains(&key) {
+            trail.cut = true;
+            let known = trail.before.get(&key).cloned();
+            return trail.again(known?);
         }
-        seen.push(key);
-        let found = self.find_inner(m, name, segs, as_mod, seen);
-        seen.pop();
-        found
-    }
-
-    fn find_inner(&self, m: usize, name: &String, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
-        let module = &self.list[m];
-        if segs.len() > 1 || as_mod {
-            if let Some(c) = module.children.get(name) {
-                return if segs.len() == 1 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, seen) };
+        // Many modules that have globs for each other are many ways to the same place.
+        let far = trail.seen.len() > 1 && !self.list[m].globs.is_empty();
+        if far {
+            if let Some(known) = trail.done.get(&key).cloned() {
+                return trail.again(known);
             }
         }
-        if segs.len() == 1 && !as_mod && self.want_value.get() {
-            if let Some(c) = module.vals.get(name) {
+        if !trail.seen.is_empty() {
+            trail.seen.push(key);
+            let found = self.find_inner(m, name, segs, as_mod, trail);
+            let key = trail.seen.pop().unwrap();
+            if far {
+                let known = found.as_ref().map(|f| (f.clone(), trail.scopes.iter().take(segs.len()).copied().collect()));
+                trail.done.insert(key, known);
+            }
+            return found;
+        }
+        let (mut key, mut left) = (key, 10);
+        loop {
+            trail.cut = false;
+            trail.seen.push(key);
+            let found = self.find_inner(m, name, segs, as_mod, trail);
+            key = trail.seen.pop().unwrap();
+            left -= 1;
+            // In a circle something may have been asked for before it was known: once more, until that brings nothing new.
+            if trail.done.is_empty() {
+                return found;
+            }
+            let done = std::mem::take(&mut trail.done);
+            if !trail.cut || left == 0 || done.values().all(|f| f.is_none()) || done == trail.before {
+                trail.before.clear();
+                return found;
+            }
+            trail.before = done;
+        }
+    }
+
+    // Whatever is found leaves its scope in `trail`, for each name on the path. Who imports something asks that first: a glob
+    // import brings nothing that cannot be seen there, but what is explicit in a module, private or not, hides what the
+    // module's own glob imports bring under that name, from everybody.
+    fn is_there(&self, late: &String, trail: &Trail) -> bool {
+        self.late.get(late).is_none_or(|at| *at < trail.upto)
+    }
+
+    fn find_inner(&self, m: usize, name: &String, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
+        let module = &self.list[m];
+        let at = segs.len() - 1;
+        let inside = at > 0 || as_mod;
+        let early = trail.early > 0 && trail.early == module.krate + 1;
+        if inside {
+            if let Some(c) = module.children.get(name) {
+                if !early || !self.list[*c].late {
+                    let found = if at == 0 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, trail) };
+                    trail.put(at, self.list[*c].scope);
+                    return found;
+                }
+            }
+        }
+        let value = self.want_value.get() && !inside;
+        let scope_of = |c: &String| self.scopes.get(c).copied().unwrap_or(0);
+        if value {
+            if let Some(c) = module.vals.get(name).filter(|c| !early || self.is_there(c, trail)) {
+                trail.put(at, scope_of(c));
                 return Some(Found::Item(vec![c.clone()]));
             }
         }
         let mut second = None;
         // A function can share its name with a crate or module, but nothing is inside it.
-        let inside = segs.len() > 1 || as_mod;
-        if let Some(c) = module.items.get(name).filter(|c| !inside || !self.values.contains(*c)) {
+        if let Some(c) = module.items.get(name).filter(|c| (!inside || !self.values.contains(*c)) && (!early || self.is_there(c, trail))) {
             let mut out = vec![c.clone()];
             out.extend(segs[1..].to_vec());
-            second = Some(Found::Item(out));
+            let found = Found::Item(out);
+            let scope = if value { self.makers.get(c).copied().unwrap_or(scope_of(c)) } else { scope_of(c) };
             // `fn Ident` does not hide the type that `use other::Ident` brings in.
-            if (self.want_value.get() || !self.values.contains(c)) && !self.is_weak(&second) {
-                return second;
+            if inside || !self.lacks(&found) {
+                for k in 0..at + 1 {
+                    trail.put(k, scope); // a variant is seen as far as its enum
+                }
+                return Some(found);
             }
+            second = Some((found, scope));
         }
         // Next to `use std::thread_local;`, a macro, `thread_local::ThreadLocal` is still the crate's, and
         // `format::Format` what `use crate::format;` brought in next to `use alloc::format;`.
@@ -934,192 +1340,258 @@ impl Modules {
             let from_std = u.std > 0 && u.path.len() == u.std + 1 && !STD_MODULES.contains(&u.path[u.path.len() - 1].as_str());
             !(inside && from_std && (self.crates[module.krate].deps.contains_key(name) || module.other_uses.contains_key(name)))
         });
-        if let Some(p) = brought {
+        let others = module.other_uses.get(name);
+        let uses = if brought.is_none() && others.is_none() { 0 } else { 1 + others.map_or(0, |o| o.len()) };
+        for n in 0..uses {
+            let Some(p) = (if n == 0 { brought } else { others.map(|o| &o[n - 1]) }) else { continue };
+            if value && p.only_type || early && p.late {
+                continue;
+            }
             let mut full = p.path.clone();
             full.extend(segs[1..].to_vec());
-            if full != *segs {
-                let found = self.lookup(m, &full, as_mod, seen);
-                // `use a::Pair; use b::Pair`, a struct and a function.
-                let function = matches!(&found, Some(Found::Item(c)) if c.len() == 1 && self.values.contains(&c[0]));
-                if self.is_weak(&found) || function && !self.want_value.get() {
-                    second = second.or(found);
-                } else if found.is_some() {
-                    return found;
-                } else if p.path.len() == 1 && !as_mod && p.path[0] != *name {
+            let same = full == *segs;
+            if same && n > 0 {
+                continue;
+            }
+            trail.put(at, 0);
+            let upto = trail.upto;
+            trail.upto = 0; // an import has to wait for what is late
+            let found = if same { self.external(m, segs, as_mod, trail) } else { self.lookup(m, &full, as_mod, trail) };
+            trail.upto = upto;
+            let scope = trail.scopes[at];
+            match found.filter(|_| self.reaches(m, scope)) {
+                Some(found) if !inside && self.lacks(&found) => second = second.or(Some((found, scope.max(p.scope)))),
+                Some(found) => {
+                    trail.put(at, scope.max(p.scope));
+                    return Some(found);
+                }
+                None if n == 0 && !same && p.path.len() == 1 && !as_mod && p.path[0] != *name && !module.macros.contains_key(name) => {
+                    trail.put(at, p.scope);
                     return Some(Found::Item(full)); // `use Vec as List;`, from the prelude
                 }
-            } else {
-                let found = self.external(m, segs, as_mod, seen);
-                return if found.is_some() { found } else { second };
+                None => {}
             }
-        }
-        for p in module.other_uses.get(name).unwrap_or(&Vec::new()) {
-            let mut full = p.path.clone();
-            full.extend(segs[1..].to_vec());
-            if full != *segs {
-                let found = self.lookup(m, &full, as_mod, seen);
-                if self.is_weak(&found) {
-                    second = second.or(found);
-                } else if found.is_some() {
-                    return found;
+            if early {
+                // What an import still waits for, it hides already.
+                trail.early = 0;
+                let later = self.lookup(m, &full, as_mod, trail);
+                (trail.early, trail.upto) = (module.krate + 1, upto);
+                if later.is_some_and(|f| inside || !self.lacks(&f)) {
+                    return None;
                 }
+            }
+            if same && !value {
+                let (found, scope) = second?;
+                trail.put(at, scope);
+                return Some(found);
             }
         }
         // `use rstest_reuse;`, after which `crate::rstest_reuse::merge_attrs!` is a macro.
         if let Some(p) = module.macro_uses.get(name).filter(|_| inside) {
             let mut full = p.path.clone();
             full.extend(segs[1..].to_vec());
-            let found = if full == *segs { self.external(m, segs, as_mod, seen) } else { self.lookup(m, &full, as_mod, seen) };
+            let found = if full == *segs { self.external(m, segs, as_mod, trail) } else { self.lookup(m, &full, as_mod, trail) };
             if found.is_some() {
+                trail.put(at, p.scope);
                 return found;
             }
         }
-        if !module.globs.iter().any(|g| g.path[0] == *name) {
-            return self.through_globs(m, name, segs, as_mod, seen, second);
-        }
         // What `use std::a::*` brings in may depend on what `std` is, and that on `use std::b::*`; but
         // looking for `std` in there again while doing so gets nowhere, and takes n! steps for n of them.
-        let key = (m, format!("{}*", name), false);
-        if seen.contains(&key) {
-            return second;
+        let mut found = None;
+        if module.globs.iter().any(|g| g.path[0] == *name) {
+            let key = (m, format!("{}*", name), false);
+            if !trail.seen.contains(&key) {
+                trail.seen.push(key);
+                found = self.through_globs(m, name, segs, as_mod, trail, &mut second);
+                trail.seen.pop();
+            }
+        } else if !module.globs.is_empty() {
+            found = self.through_globs(m, name, segs, as_mod, trail, &mut second);
         }
-        seen.push(key);
-        let found = self.through_globs(m, name, segs, as_mod, seen, second);
-        seen.pop();
-        found
+        let (found, scope) = found.or(second)?;
+        trail.put(at, scope);
+        Some(found)
     }
 
-    fn through_globs(&self, m: usize, name: &String, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
-        let mut second = second;
+    // What the glob imports of `m` bring under that name, and its scope. `second` is for what will do if there is nothing better.
+    fn through_globs(&self, m: usize, name: &String, segs: &[String], as_mod: bool, trail: &mut Trail, second: &mut Option<(Found, usize)>) -> Option<(Found, usize)> {
+        let at = segs.len() - 1;
+        let mut first: Option<(Found, usize)> = None;
         for g in &self.list[m].globs {
+            if g.late && trail.early == self.list[m].krate + 1 {
+                continue;
+            }
+            let Some((found, sure)) = self.through_glob(m, g, name, segs, as_mod, trail) else { continue };
+            let scope = trail.scopes[at].max(g.scope);
+            if !sure || at == 0 && !as_mod && self.lacks(&found) {
+                if second.is_none() {
+                    *second = Some((found, scope));
+                }
+                continue;
+            }
+            match &mut first {
+                // The same thing may come once more, for more to see: `use a::*; pub use b::*;`.
+                Some((one, seen)) => {
+                    let same = match (&*one, &found) {
+                        (Found::Item(a), Found::Item(b)) => a == b,
+                        (Found::Module(a), Found::Module(b)) => a == b,
+                        _ => false,
+                    };
+                    if same {
+                        *seen = scope.min(*seen);
+                    } else if self.is_own(one) && self.is_own(&found) {
+                        // Two things of one name are an error for whoever sees the first, but another crate gets that.
+                        if self.since(&found) < self.since(one) {
+                            (*one, *seen) = (found, scope);
+                        }
+                        if trail.by == 0 || trail.by == self.list[m].krate + 1 {
+                            *one = Found::Item([vec![format!("{}?", name)], segs[1..].to_vec()].concat());
+                            self.clashes.set(true);
+                        }
+                    }
+                }
+                None => first = Some((found, scope)),
+            }
+        }
+        first
+    }
+
+    // Of two things that are late the first is the one that is written first.
+    fn since(&self, found: &Found) -> usize {
+        match found {
+            Found::Module(k) => if self.list[*k].late { 1 } else { 0 },
+            Found::Item(r) => self.late.get(&r[0]).copied().unwrap_or(0),
+        }
+    }
+
+    // Is this something of the program's, known by its one full name? (Or a clash of such.)
+    fn is_own(&self, found: &Found) -> bool {
+        match found {
+            Found::Module(k) => self.list[*k].krate != self.main + 1,
+            Found::Item(r) => !is_lib(&r[0]) && (r[0].ends_with('?') || self.types.contains(&r[0]) || self.values.contains(&r[0]) || self.traits.contains(&r[0])),
+        }
+    }
+
+    // Where that glob import leads, if to a module.
+    fn target(&self, m: usize, g: &Import) -> Option<usize> {
+        let known = g.leads.get();
+        if known > 0 { Some(known - 1) } else { self.module(m, &g.path) }
+    }
+
+    // The same for one of them. False if another one may know better.
+    fn through_glob(&self, m: usize, g: &Import, name: &String, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<(Found, bool)> {
+        let at = segs.len() - 1;
+        let from_std = g.std > 0;
+        let value = self.want_value.get();
+        if from_std {
+            trail.put(at, 0);
             // `use std::thread::*;`
             let of = &g.path[g.path.len() - 1];
-            let from_std = g.std > 0;
-            if from_std && segs.len() == 1 && self.std_fns.contains(&format!("{}::{}", of, name)) {
-                second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
-                continue;
+            if at == 0 && self.std_fns.contains(&format!("{}::{}", of, name)) {
+                return Some((Found::Item(vec![of.clone(), name.clone()]), false));
             }
             // There is another Weak in std, another Ordering, and more than one Error.
             let one = match (of.as_str(), name.as_str()) {
-                ("fmt", "Error") if segs.len() == 1 => Some(vec!["FmtError".to_string()]),
-                ("fmt", "Result") if segs.len() == 1 && !self.want_value.get() => Some(vec![of.clone(), name.clone()]),
-                ("sync", "Weak") | ("atomic", "Ordering") if segs.len() == 1 => Some(vec![of.clone(), name.clone()]),
-                ("sync", "atomic") if segs.len() > 1 => Some([vec![of.clone()], segs.to_vec()].concat()),
+                ("fmt", "Error") if at == 0 => Some(vec!["FmtError".to_string()]),
+                ("fmt", "Result") if at == 0 && !value => Some(vec![of.clone(), name.clone()]),
+                ("sync", "Weak") | ("atomic", "Ordering") if at == 0 => Some(vec![of.clone(), name.clone()]),
+                ("sync", "atomic") if at > 0 => Some([vec![of.clone()], segs.to_vec()].concat()),
                 _ => None,
             };
-            if let (true, Some(one)) = (from_std, one) {
-                second = second.or(Some(Found::Item(one)));
-                continue;
+            if let Some(one) = one {
+                return Some((Found::Item(one), false));
             }
             // `use std::iter::*;`, for the name of an iterator: here those are types only by way of their module.
-            if from_std && name.starts_with(|c: char| c.is_uppercase()) && iter_item(of, name, &vec![con("_"), con("_")]).is_some() {
-                second = second.or(Some(Found::Item([vec![of.clone()], segs.to_vec()].concat())));
-                continue;
-            }
-            match self.lookup(m, &g.path, true, seen) {
-                Some(Found::Module(target)) => {
-                    if target != m && self.sees(m, target, name) {
-                        let found = self.find(target, segs, as_mod, seen);
-                        let from = &self.list[target];
-                        if found.is_none() && self.want_value.get() && segs.len() == 1 && from.krate == self.main + 1 && from.path.contains("::arch::") && is_instruction(&g.path, name) {
-                            // One that src/std/arch.rs does not have.
-                            self.has_arch.set(true);
-                            second = second.or(Some(Found::Item([vec!["arch".to_string(), from.path.clone()], segs.to_vec()].concat())));
-                            continue;
-                        }
-                        if self.is_weak(&found) {
-                            second = second.or(found);
-                        } else if found.is_some() {
-                            return found;
-                        }
-                    } else if target != m && segs.len() == 1 && self.hides_other(target, name) {
-                        // (Two modules may have globs for each other.)
-                        let key = (target, format!("*{}", name), as_mod);
-                        if seen.contains(&key) {
-                            continue;
-                        }
-                        seen.push(key);
-                        let found = self.through_globs(target, name, segs, as_mod, seen, None);
-                        seen.pop();
-                        if found.is_some() && !self.is_weak(&found) {
-                            return found;
-                        }
-                    }
-                    // `use std::*;`, where most of std is no module of ours.
-                    if self.main + 1 < self.crates.len() && target == self.crates[self.main + 1].root && STD_MODULES.contains(&name.as_str()) {
-                        if segs == ["fmt", "Error"] {
-                            return Some(Found::Item(vec!["FmtError".to_string()]));
-                        }
-                        return Some(Found::Item(segs.to_vec()));
-                    }
-                }
-                Some(Found::Item(e)) => {
-                    if e[0] == "arch" && self.want_value.get() && segs.len() == 1 && is_instruction(&e, name) {
-                        self.has_arch.set(true);
-                        second = second.or(Some(Found::Item([e, segs.to_vec()].concat())));
-                        continue;
-                    }
-                    if e.len() > 1 && e[e.len() - 1] == "consts" && !float_const(false, name).is_empty() {
-                        return Some(Found::Item(vec![e[e.len() - 2].clone(), "consts".to_string(), name.clone()]));
-                    }
-                    let known = match self.variants.get(&e[e.len() - 1]) {
-                        Some(names) => names.contains(name),
-                        None => false,
-                    };
-                    if known {
-                        let mut out = vec![e[e.len() - 1].clone()];
-                        out.extend(segs.to_vec());
-                        return Some(Found::Item(out));
-                    }
-                    // `use super::Entry::Vacant`, where `super` has a `pub use std::collections::hash_map::*`.
-                    if from_std && segs.len() == 2 && self.variants.get(name).is_some_and(|v| v.contains(&segs[1])) {
-                        second = second.or(Some(Found::Item(segs.to_vec())));
-                    }
-                }
-                // `use Ordering::*`, where the Ordering came with a `use std::sync::atomic::*`.
-                None if g.path.len() == 1 && segs.len() == 1 && self.variants.get(&g.path[0]).is_some_and(|v| v.contains(name)) => {
-                    return Some(Found::Item(vec![g.path[0].clone(), name.clone()]));
-                }
-                None => {}
+            if name.starts_with(|c: char| c.is_uppercase()) && iter_item(of, name, &vec![con("_"), con("_")]).is_some() {
+                return Some((Found::Item([vec![of.clone()], segs.to_vec()].concat()), false));
             }
         }
-        second
+        let known = if trail.early == 0 { g.leads.get() } else { 0 };
+        let to = if known > 0 { Some(Found::Module(known - 1)) } else { self.lookup(m, &g.path, true, trail) };
+        match to {
+            Some(Found::Module(target)) => {
+                if known == 0 && trail.early == 0 && self.all_declared && !self.list[m].is_block {
+                    g.leads.set(target + 1);
+                }
+                if target != m {
+                    let from = &self.list[target];
+                    let found = if from.globs.is_empty() && !from.has(name, at > 0 || as_mod) { None } else { self.find(target, segs, as_mod, trail) };
+                    if found.is_none() && from.krate <= self.main {
+                        return None; // (std comes after the program)
+                    }
+                    if found.is_none() && value && at == 0 && !from.globs.is_empty() && from.krate == self.main + 1 && from.path.contains("::arch::") && is_instruction(&g.path, name) {
+                        // One that src/std/arch.rs does not have.
+                        self.has_arch.set(true);
+                        trail.put(0, 0);
+                        return Some((Found::Item([vec!["arch".to_string(), from.path.clone()], segs.to_vec()].concat()), false));
+                    }
+                    let hidden = found.is_some() && !self.reaches(m, trail.scopes[at]);
+                    if found.is_some() && !hidden {
+                        return found.map(|f| (f, true));
+                    }
+                    // What a macro writes hides what came by a glob import from those who ask later, but who has that by a glob import
+                    // of its own keeps it.
+                    if hidden && !from.globs.is_empty() && !g.late && trail.early == 0 && from.krate == self.list[m].krate {
+                        trail.early = from.krate + 1;
+                        trail.upto = match &found {
+                            Some(Found::Item(r)) => self.late.get(&r[0]).copied().unwrap_or(usize::MAX),
+                            _ => usize::MAX,
+                        };
+                        let found = self.find(target, segs, as_mod, trail);
+                        trail.early = 0;
+                        if let Some(found) = found.filter(|_| self.reaches(m, trail.scopes[at])) {
+                            return Some((found, true));
+                        }
+                    }
+                }
+                // `use std::*;`, where most of std is no module of ours.
+                if self.main + 1 < self.crates.len() && target == self.crates[self.main + 1].root && STD_MODULES.contains(&name.as_str()) {
+                    trail.put(segs.len() - 1, 0);
+                    return Some((Found::Item(if segs == ["fmt", "Error"] { vec!["FmtError".to_string()] } else { segs.to_vec() }), true));
+                }
+                None
+            }
+            Some(Found::Item(e)) => {
+                trail.put(segs.len() - 1, 0);
+                if e[0] == "arch" && value && segs.len() == 1 && is_instruction(&e, name) {
+                    self.has_arch.set(true);
+                    return Some((Found::Item([e, segs.to_vec()].concat()), false));
+                }
+                if e.len() > 1 && e[e.len() - 1] == "consts" && !float_const(false, name).is_empty() {
+                    return Some((Found::Item(vec![e[e.len() - 2].clone(), "consts".to_string(), name.clone()]), true));
+                }
+                if self.variants.get(&e[e.len() - 1]).is_some_and(|names| names.contains(name)) && !(trail.early == self.list[m].krate + 1 && self.late.contains_key(&e[e.len() - 1])) {
+                    let mut out = vec![e[e.len() - 1].clone()];
+                    trail.put(segs.len() - 1, self.scopes.get(&out[0]).copied().unwrap_or(0));
+                    out.extend(segs.to_vec());
+                    return Some((Found::Item(out), true));
+                }
+                // `use super::Entry::Vacant`, where `super` has a `pub use std::collections::hash_map::*`.
+                if from_std && segs.len() == 2 && self.variants.get(name).is_some_and(|v| v.contains(&segs[1])) {
+                    return Some((Found::Item(segs.to_vec()), false));
+                }
+                None
+            }
+            // `use Ordering::*`, where the Ordering came with a `use std::sync::atomic::*`.
+            None if g.path.len() == 1 && segs.len() == 1 && self.variants.get(&g.path[0]).is_some_and(|v| v.contains(name)) => {
+                trail.put(0, 0);
+                Some((Found::Item(vec![g.path[0].clone(), name.clone()]), true))
+            }
+            None => None,
+        }
     }
 
-    // Is the private item of that name a value where a type is wanted, or the other way round? Then what a glob import there
-    // brings in is not hidden by it.
-    fn hides_other(&self, target: usize, name: &str) -> bool {
-        let t = &self.list[target];
-        !t.globs.is_empty() && t.items.get(name).is_some_and(|c| if self.want_value.get() { self.no_value.contains(c) } else { self.values.contains(c) })
-    }
-
-    // Does a glob import in `m` bring in what `target` calls `name`?
-    fn sees(&self, m: usize, target: usize, name: &str) -> bool {
-        let t = &self.list[target];
-        let vis = if let Some(v) = t.vis.get(name) {
-            if let Some(u) = t.uses.get(name) { u.vis.max(*v) } else { *v }
-        } else if let Some(u) = t.uses.get(name) {
-            u.vis
-        } else {
-            return t.globs.iter().any(|g| self.reaches(m, target, g.vis)) || t.items.contains_key(name);
-        };
-        self.reaches(m, target, vis)
-    }
-
-    fn reaches(&self, m: usize, target: usize, vis: usize) -> bool {
-        if vis == 2 || (vis == 1 && self.list[m].krate == self.list[target].krate) {
+    // Is what has this scope seen in `m`?
+    fn reaches(&self, m: usize, scope: usize) -> bool {
+        if scope == 0 {
             return true;
         }
         let mut k = m;
-        loop {
-            if k == target {
-                return true;
-            }
-            if self.list[k].parent == k || self.list[k].krate != self.list[target].krate {
-                return false;
-            }
+        while k + 1 > scope && self.list[k].parent != k {
             k = self.list[k].parent;
         }
+        k + 1 == scope
     }
 
     // The macro a path names, if it is one of the program's.
@@ -1137,11 +1609,11 @@ impl Modules {
         let name = &segs[segs.len() - 1];
         if segs.len() > 1 {
             let at = self.module(m, &segs[..segs.len() - 1].to_vec())?;
-            return self.macro_in(at, name, &mut Vec::new());
+            return self.macro_in(at, name, &mut Vec::new()).map(|f| f.0);
         }
         let mut k = m;
         loop {
-            let found = self.macro_in(k, name, &mut Vec::new());
+            let found = self.macro_in(k, name, &mut Vec::new()).map(|f| f.0);
             if found.is_some() || !self.list[k].is_block {
                 return found;
             }
@@ -1163,42 +1635,65 @@ impl Modules {
         if segs.len() > 1 && !is(toks, from, "::") && self.find_macro(m, &segs).is_some() { None } else { Some(at) }
     }
 
-    fn macro_in(&self, m: usize, name: &String, seen: &mut Vec<(usize, String)>) -> Option<usize> {
-        if seen.iter().any(|(k, n)| *k == m && n == name) {
-            return None;
-        }
-        seen.push((m, name.clone()));
+    // With its scope. `seen` has what is known of the modules that were asked already: nothing, while they are being asked.
+    fn macro_in(&self, m: usize, name: &String, seen: &mut Vec<(usize, String, Option<(usize, usize)>)>) -> Option<(usize, usize)> {
         let module = &self.list[m];
-        if let Some(k) = module.macros.get(name) {
-            return Some(*k);
+        let own = module.macros.get(name);
+        if own.is_none() {
+            if module.globs.is_empty() && !module.uses.contains_key(name) && !module.macro_uses.contains_key(name) {
+                return None;
+            }
+            for (k, n, known) in seen.iter() {
+                if *k == m && n == name {
+                    return *known;
+                }
+            }
         }
-        let others = module.other_uses.get(name).into_iter().flatten();
-        for u in [module.macro_uses.get(name), module.uses.get(name)].into_iter().flatten().chain(others) {
+        let others = module.other_uses.get(name).map_or(&[][..], |all| all);
+        let uses = [module.macro_uses.get(name), module.uses.get(name)];
+        if let Some(k) = own {
+            // `pub(crate) use name;`, or it is there for other crates.
+            let mut all = uses.into_iter().flatten().chain(others);
+            let lifted = if module.exports.contains(name) { None } else { all.find(|u| u.path.len() == 1) };
+            return Some((*k, lifted.map_or(0, |u| u.scope)));
+        }
+        let n = seen.len();
+        seen.push((m, name.clone(), None));
+        for k in 0..2 + others.len() {
+            let Some(u) = (if k < 2 { uses[k] } else { Some(&others[k - 2]) }) else { continue };
+            if u.only_type {
+                continue;
+            }
             let last = &u.path[u.path.len() - 1];
-            if u.path.len() > 1 {
-                if let Some(at) = self.module(m, &u.path[..u.path.len() - 1].to_vec()) {
-                    let found = self.macro_in(at, last, seen);
-                    if found.is_some() {
-                        return found;
+            let found = if u.path.len() > 1 {
+                self.module(m, &u.path[..u.path.len() - 1].to_vec()).and_then(|at| self.macro_in(at, last, seen))
+            } else if last != name {
+                self.find_macro(m, &vec![last.clone()]).map(|id| (id, 0)) // `pub use anyhow as format_err;`
+            } else {
+                None
+            };
+            if let Some((id, scope)) = found.filter(|f| self.reaches(m, f.1)) {
+                seen[n].2 = Some((id, scope.max(u.scope)));
+                return seen[n].2;
+            }
+        }
+        let mut first: Option<(usize, usize)> = None;
+        for g in &module.globs {
+            if let Some(at) = self.target(m, g) {
+                if let Some((id, scope)) = self.macro_in(at, name, seen).filter(|f| self.reaches(m, f.1)) {
+                    let scope = scope.max(g.scope);
+                    first = match first {
+                        Some((one, seen)) => Some((one, if one == id { seen.min(scope) } else { seen })),
+                        None => Some((id, scope)),
+                    };
+                    if first.is_some_and(|f| f.1 == 0) || n == 0 {
+                        break;
                     }
                 }
-            } else if last != name {
-                // `pub use anyhow as format_err;`
-                let found = self.find_macro(m, &vec![last.clone()]);
-                if found.is_some() {
-                    return found;
-                }
             }
         }
-        for g in &module.globs {
-            if let Some(at) = self.module(m, &g.path) {
-                let found = self.macro_in(at, name, seen);
-                if found.is_some() {
-                    return found;
-                }
-            }
-        }
-        None
+        seen[n].2 = first;
+        first
     }
 
     // The macros at the root of a crate: its own, and what it passes on, as in `pub use darling_macro::*`.
@@ -1209,13 +1704,13 @@ impl Modules {
         seen.push(m);
         let module = &self.list[m];
         let mut out = Vec::new();
-        for g in module.globs.iter().filter(|g| self.reaches(by, m, g.vis)) {
+        for g in module.globs.iter().filter(|g| self.reaches(by, g.scope)) {
             if let Some(at) = self.module(m, &g.path) {
                 out.extend(self.macros_at(at, by, seen));
             }
         }
-        for (name, _) in module.macro_uses.iter().chain(&module.uses).filter(|(_, u)| self.reaches(by, m, u.vis)) {
-            if let Some(id) = self.macro_in(m, name, &mut Vec::new()) {
+        for (name, _) in module.macro_uses.iter().chain(&module.uses).filter(|(_, u)| self.reaches(by, u.scope)) {
+            if let Some((id, _)) = self.macro_in(m, name, &mut Vec::new()).filter(|f| self.reaches(by, f.1)) {
                 out.push((name.clone(), id));
             }
         }
@@ -1274,10 +1769,10 @@ impl Modules {
 
 // Does this look like something `use core::arch::aarch64::*` brings in? There are thousands, and none
 // that Ruby could run.
-fn import(path: Vec<String>, vis: usize) -> Import {
+fn import(path: Vec<String>, scope: usize, only_type: bool, order: usize, late: bool) -> Import {
     let at = usize::from(path[0].starts_with("::"));
     let std = if path.get(at).is_some_and(|s| ["std", "core", "alloc"].contains(&s.as_str())) { at + 1 } else { 0 };
-    Import { path, vis, std }
+    Import { path, scope, std, only_type, order, late, leads: Cell::new(0) }
 }
 
 fn is_instruction(from: &Vec<String>, name: &str) -> bool {

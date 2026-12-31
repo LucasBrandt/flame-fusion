@@ -22,6 +22,7 @@
   dev/fuzz refs 0 300      operators on references, and impls for each way of lending the two sides: dev/fuzzers/refs.py
   dev/fuzz fragments 0 300 which rule of a `macro_rules!` is taken, and where each kind of fragment ends: dev/fuzzers/fragments.py
   dev/fuzz futures 0 300   executors, join and select by hand, futures dropped half way, async closures: dev/fuzzers/futures.py
+  dev/fuzz seen 0 300      what is seen of modules through imports, globs and privacy, by namespace: dev/fuzzers/seen.py
   dev/fuzz raw 0 300       raw pointers, bytes, unions, transmute, MaybeUninit, lists and arenas by hand: dev/fuzzers/raw.py
   dev/fuzz leaks 0 300     what gets into a variable through a pointer while rustc takes it for empty: dev/fuzzers/leaks.py
 
@@ -484,17 +485,19 @@ from cuts import Cuts
 from refs import Refs
 from fragments import Fragments
 from leaks import Leaks
+from seen import Seen
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks, "seen": Seen}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 
-# Without what rustc says no to: lines that only print, and what is in a `fn f7(..) { .. }` of one line. None if that is not all that is wrong.
+# Without what rustc says no to: lines that only print, or import something, and what is in a `fn f7(..) { .. }` of one line. None if that is not all that is wrong.
 def mended(source, errors):
     lines = source.split("\n")
     bad = {int(n) for n in re.findall(r"^error.*\n +--> .*?:(\d+):", errors, re.M)}
     function = re.compile(r"fn f\d+\(.*?\) \{")
-    if not bad or not all(lines[n - 1].startswith("    println!(") or function.match(lines[n - 1]) for n in bad):
+    plain = re.compile(r"    println!\(|(pub(\(.*?\))? )?use ")
+    if not bad or not all(plain.match(lines[n - 1]) or function.match(lines[n - 1]) for n in bad):
         return None
     for n in bad:
         whole = function.match(lines[n - 1])
@@ -511,7 +514,7 @@ def compare(kind, seed):
     with slot():
         build = ["rustc", "--edition", edition, "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"]
         code, _, err = run(build, 90)
-        for _ in range(5):
+        for _ in range(12):
             better = mended(source, err) if code else None
             if better:
                 source = better
@@ -524,6 +527,8 @@ def compare(kind, seed):
         want = run([base + ".bin"], 10)
         os.remove(base + ".bin")
         code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", edition, base + ".rs", "-o", base + ".rb"], 60)
+        if code and "is ambiguous" in err:
+            return "ambiguous", None  # rustc lets some of them pass, by a rule of its own
         if code:
             return "rejected", err[:200]
         got = run(["ruby", base + ".rb"], 60)

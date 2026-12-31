@@ -852,7 +852,7 @@ impl Parser {
             }
             let mut attrs = Attrs::default();
             let start = attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
-            let (vis, at) = visibility(toks, start);
+            let (scope, at) = self.mods.scope(toks, start, self.cur);
             if at >= to {
                 break;
             }
@@ -887,7 +887,8 @@ impl Parser {
                     self.cur = self.mods.child(saved, &toks[it.name]);
                     let for_miri = attrs.for_miri || self.mods.list[saved].for_miri;
                     self.mods.list[self.cur].for_miri |= for_miri; // (all of this may be walked again, and then no cfg is left)
-                    self.mods.list[saved].vis.insert(name.clone(), vis);
+                    self.mods.list[self.cur].scope = scope;
+                    self.mods.list[self.cur].late |= toks[at].mark > 0 || self.mods.list[saved].late;
                     let mark = self.macro_log.len();
                     let plain = name.trim_start_matches("r#");
                     let mut lifts = attrs.has("macro_use");
@@ -960,7 +961,7 @@ impl Parser {
                     }
                 }
                 "extern crate" => {
-                    self.mods.declare(toks, &it, at, vis, self.cur);
+                    self.mods.declare(toks, &it, at, scope, self.cur);
                     if attrs.has("macro_use") {
                         self.use_macros(&toks[it.name].text);
                     }
@@ -970,7 +971,7 @@ impl Parser {
                     self.export(&attrs, &name);
                 }
                 "use" => {
-                    self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), vis);
+                    self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), scope);
                     self.lift_used(toks, it.name, it.end);
                 }
                 // `extern "C" { functions!(); }`

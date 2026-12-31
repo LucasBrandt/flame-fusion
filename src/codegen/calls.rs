@@ -183,7 +183,7 @@ impl Gen {
         }
         let at = match self.cx.const_res.get(&e.id) {
             Some((at, t)) => Some((at.clone(), self.cx.full_own(t))),
-            None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full_own(&owner))),
+            None => self.cx.const_at(&owner, &last, None, e.id).map(|at| (at, self.cx.full_own(&owner))),
         };
         if let Some((at, t)) = at {
             self.tell_twin_consts(&at, &last);

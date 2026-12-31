@@ -481,6 +481,13 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   have run (`Parser::block_items`): macros see `mod b;`. `look_ahead` has read those files once before, since what they mention of std and other crates
   has to be there before anything is parsed. Where a module's files are is a `Place`, whose number the `{` of a walked module carries as its suffix.
   In a block the way starts at the directory of the file (or inline module) around it: `fn f() { mod a { #[path = "b.rs"] mod b; } }` in `src/flat.rs` means `src/a/b.rs`.
+- Which of several things of one name is meant, `src/modules.rs` says, by rustc's rules (`Modules::lookup`, `traits_in`). Each module has its names three
+  times: types, values, macros. What it declares or imports by name, even for itself only, hides in that namespace what its own globs bring, from
+  everybody. Of what is left, whoever imports gets only what they can see. That is a `scope`: 0 is everywhere, n is module n-1 and what is in it. An
+  import has the narrower one of its own and the thing's; a tuple struct as a value that of its most private field. rustc goes in rounds: what a macro
+  writes, or has a derive on it, comes `late`, and who had something else through a glob by then keeps it, unless they can see the late one. Two globs that
+  bring two things make the name `name?`, an error for who uses it in that crate (others get the first). Of two traits of one name the first counts.
+  `dev/fuzz seen` after every change there.
 - `Tok.whole` on the first token of what a macro matched as `$e:expr`, `$t:ty` and so on says how many tokens belong
   to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like: what kind of fragment it was is in
   `Tok.past` (`macros::KINDS`), and `may_be_given` says which kinds can start which.
@@ -588,7 +595,7 @@ its top how it is called.
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
-| `dev/fuzz` | Random programs, compared with rustc, of 23 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 24 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |

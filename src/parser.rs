@@ -15,7 +15,7 @@ use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
 use crate::typename::Lasting;
 use crate::names::named_field;
-use crate::modules::{group_end, item_at, off_inside, visibility, Modules};
+use crate::modules::{PRELUDE_VALUES, group_end, item_at, off_inside, visibility, Modules};
 use crate::unicode::{goes_on, normalized};
 
 // `global_asm!("nop")`: without a label, nobody can get there. At its opening bracket.
@@ -331,7 +331,7 @@ fn names_unit(p: &Path, mods: &Modules, at: usize) -> bool {
     if p.owner.is_some() || p.segs[0] == "Self" {
         return true;
     }
-    match mods.known(at, &p.segs) {
+    match mods.known_value(at, &p.segs) {
         Some(k) if k.len() == 1 => mods.is_type(&k[0]) && !mods.no_value.contains(&k[0]),
         Some(_) => true,
         None => p.segs.len() > 1 && p.segs[p.segs.len() - 2].starts_with(|c: char| c.is_uppercase()),
@@ -898,6 +898,7 @@ impl Parser {
         for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {
             names.insert(n.to_string()); // `struct u64;` is another type, wherever it can be seen
         }
+        names.extend(PRELUDE_VALUES.iter().map(|n| n.to_string()));
         // For `use std::ops::Bound::*;`
         for e in &std.prog.enums {
             self.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
@@ -1068,15 +1069,7 @@ impl Parser {
             return None;
         }
         if vis == 1 {
-            // `pub(crate)`, `pub(super)`, `pub(in crate::a::b)`
-            let mut path: Vec<String> = self.toks[start + 2..at - 1].iter().filter(|t| t.text != "::").map(|t| t.text.clone()).collect();
-            if path[0] == "in" {
-                path.remove(0);
-                if self.edition(start) < 2018 && !["crate", "self", "super"].contains(&path[0].as_str()) {
-                    path.insert(0, "crate".to_string());
-                }
-            }
-            return self.mods.module(self.cur, &path);
+            return self.mods.seen_in(&self.toks, start, at, self.cur);
         }
         let mut home = self.cur;
         while self.mods.list[home].is_block {
@@ -1136,7 +1129,11 @@ impl Parser {
         if segs[0] == "Self" || self.dry || self.params.contains(&segs[0]) {
             return segs.clone();
         }
-        self.with_given(self.mods.resolve(self.cur, segs))
+        let canon = self.mods.resolve(self.cur, segs);
+        if self.mods.clashes.get() && canon[0].ends_with('?') {
+            die(self.line(), &format!("`{}` is ambiguous: two glob imports bring something of that name", segs[0]));
+        }
+        self.with_given(canon)
     }
 
     fn canon_value(&self, segs: &Vec<String>) -> Vec<String> {
@@ -1210,8 +1207,8 @@ impl Parser {
         let mut segs = segs;
         if segs.len() == 1 {
             // `let f = || 1; { fn f() {} f() }`: the block's own comes before variables from outside of it.
-            let block = if self.mods.list[self.cur].is_block { self.mods.block_of(self.cur, &name) } else { None };
-            let hides = block.is_some_and(|since| self.binds.iter().rfind(|b| b.0 == name).is_some_and(|b| b.1 < since));
+            let bind = if self.mods.list[self.cur].is_block { self.binds.iter().rfind(|b| b.0 == name) } else { None };
+            let hides = bind.is_some_and(|b| self.mods.block_of(self.cur, &name).is_some_and(|since| b.1 < since));
             segs[0] = if hides { format!("::{}", name) } else { name };
         }
         Path { segs, canon, gens: Vec::new(), owner_gens: Vec::new(), owner: None }
@@ -3168,19 +3165,21 @@ impl Parser {
         // One word is a variable unless it names a constant, a variant or a unit struct. That there is a type of
         // that name does not count.
         let upper = name.chars().next().unwrap().is_uppercase();
-        let names = |known: Option<Vec<String>>| known.is_some_and(|k| upper && !(k.len() == 1 && self.mods.no_value.contains(&k[0])) || k.len() == 2 && self.mods.variants.get(&k[0]).is_some_and(|v| v.contains(&k[1])) || self.mods.constants.contains(&k[0]));
-        let named = segs.len() > 1 || (!by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry && upper || names(self.mods.known(self.cur, &segs))));
+        let names = |known: Option<Vec<String>>| known.is_some_and(|k| k[0].ends_with('?') || upper && !(k.len() == 1 && self.mods.values.contains(&k[0])) || k.len() == 2 && self.mods.variants.get(&k[0]).is_some_and(|v| v.contains(&k[1])) || self.mods.constants.contains(&k[0]));
+        let named = segs.len() > 1 || (!by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry && upper || names(self.mods.known_value(self.cur, &segs))));
         if named || self.dry && !by_ref && !is_mut && (self.is("..") || self.is("..=") || self.is("...")) {
             let incl = self.is("..=") || self.is("...");
             if incl || self.is("..") {
                 self.pos += 1;
                 let path = self.path_of(segs, name);
+                self.note_block(&path);
                 let lo = self.mk(line, ExprKind::Path(path));
                 let open = self.pat_ends();
                 let hi = if open { None } else { Some(boxed(self.pat_literal())) };
                 return self.mkpat(line, PatKind::Range(Some(boxed(lo)), hi, incl));
             }
             let path = self.path_of(segs, name);
+            self.note_block(&path);
             return self.pat_with(line, PatKind::Path(path), gens);
         }
         let sub = if self.eat("@") { Some(Box::new(self.pat_one())) } else { None };
@@ -4459,7 +4458,9 @@ impl Parser {
                 }
                 return self.as_methods(line, &mut path).unwrap_or_else(|| self.mk(line, ExprKind::Path(path)));
             }
-            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));
+            let path = Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) };
+            self.note_block(&path);
+            return self.mk(line, ExprKind::Path(path));
         }
         if self.dry {
             self.past_path_expr();
@@ -4505,7 +4506,9 @@ impl Parser {
             // Where the path to the macro starts: `std::column!()`
             self.call.col = self.toks[self.pos - 2 * segs.len()].col;
             let at = (self.toks[self.pos - 2 * segs.len()].line, self.call.col);
+            let was = std::mem::replace(&mut self.mods.in_call, true);
             let made = self.macro_expr(line, &name);
+            self.mods.in_call = was;
             if !(name.starts_with("assert") || name.starts_with("debug_assert")) || self.is(";") || self.is("}") || self.kind_at(0) == T::Eof {
                 return made;
             }
@@ -4596,7 +4599,15 @@ impl Parser {
             }
             return self.mk(line, ExprKind::Struct(path, fields, base));
         }
+        self.note_block(&path);
         self.mk(line, ExprKind::Path(path))
+    }
+
+    // Before the expression or pattern is made that this path is: which traits it can mean goes by where it is.
+    fn note_block(&mut self, path: &Path) {
+        if path.canon.len() > 1 && (self.mods.list[self.cur].is_block || !path.canon[path.canon.len() - 1].contains(|c: char| c.is_lowercase())) {
+            self.prog.trait_blocks.insert(self.next_id, self.cur);
+        }
     }
 
     // ---- macros ----

@@ -772,7 +772,7 @@ impl Cx {
             _ => None,
         };
         let plain = self.own(owner);
-        let at = self.const_at(&plain, name, of.as_ref())?;
+        let at = self.const_at(&plain, name, of.as_ref(), e.id)?;
         if !at.in_trait && has_var(&self.resolved(&plain)) && !has_param(&at.self_ty) {
             self.unify(&plain, &at.self_ty); // `Format::PLAIN`, of the one `impl Format<3>` that has it
         }
@@ -797,9 +797,24 @@ impl Cx {
         map
     }
 
-    // Where an associated constant lives. `of`: the trait it was asked for by.
-    pub fn const_at(&self, owner: &Ty, name: &str, of: Option<&Ty>) -> Option<ConstAt> {
+    // Where an associated constant lives. `of`: the trait it was asked for by. If that was none, those count that are in scope where
+    // the path is, which is expression `id`.
+    pub fn const_at(&self, owner: &Ty, name: &str, of: Option<&Ty>, id: usize) -> Option<ConstAt> {
         let list = self.const_list.get(name)?;
+        let traits = |c: &&ConstAt| !c.trait_name.is_empty();
+        if let (None, Some(first), Some(home)) = (of, list.iter().find(traits), self.trait_blocks.get(&id)) {
+            if list.iter().filter(traits).any(|c| c.trait_name != first.trait_name) {
+                let seen = self.traits_within(Within { home: *home, from: 0, to: 0 });
+                let near: Vec<ConstAt> = list.iter().filter(|c| c.trait_name.is_empty() || seen.contains(&c.trait_name)).cloned().collect();
+                if let Some(found) = self.const_in(&near, owner, None) {
+                    return Some(found);
+                }
+            }
+        }
+        self.const_in(list, owner, of)
+    }
+
+    fn const_in(&self, list: &Vec<ConstAt>, owner: &Ty, of: Option<&Ty>) -> Option<ConstAt> {
         let (tr, args) = match of {
             Some(Ty::Con(n, a)) => (n.clone(), a.clone()),
             _ => (String::new(), Vec::new()),
@@ -1248,6 +1263,9 @@ impl Cx {
         }
         let first = p.segs[0].as_str();
         let crate_like = p.segs.len() > 1 && first.starts_with(|c: char| c.is_ascii_lowercase()) && !["std", "core", "alloc", "crate", "self", "super"].contains(&first);
+        if p.canon[0].ends_with('?') {
+            die(line, &format!("`{}` is ambiguous: two glob imports bring something of that name", p.segs[0]));
+        }
         let hint = if !crate_like || crate::modules::STD_MODULES.contains(&first) {
             String::new()
         } else {
@@ -1362,6 +1380,13 @@ impl Cx {
     }
 
     pub(super) fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> Ty {
+        let outer = self.asked_at.replace(f.id);
+        let t = self.call_in(e, f, args);
+        self.asked_at.set(outer);
+        t
+    }
+
+    fn call_in(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> Ty {
         let want = self.want.take();
         if let ExprKind::Path(p) = &f.kind {
             // `const NEXT: fn(i32) -> i32 = ..`, and then `NEXT(1)`.

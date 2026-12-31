@@ -350,7 +350,7 @@ pub struct Program {
     pub homes: crate::typename::Homes, // the full paths of what the program declares
     pub of_std: HashMap<usize, &'static str>, // for `Into::into(x)` as a method call: of which trait it is, whatever else x has by that name
     pub called_on: HashMap<usize, Ty>, // `<Vec<u8> as IntoIterator>::into_iter(x)` as a method call: what x is
-    pub trait_blocks: HashMap<usize, usize>, // for method calls in a block that declares or imports something: that block
+    pub trait_blocks: HashMap<usize, usize>, // for method calls and paths in a block that declares or imports something: that block; for `u8::LIMIT` also a module
     pub macro_since: HashMap<usize, usize>, // for what macros defined in functions wrote: see MacroDef
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
