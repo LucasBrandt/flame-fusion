@@ -1,0 +1,8 @@
+[package]
+name = "outlined"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+pm = { path = "pm" }
+old = { path = "old" }
+extra = { path = "extra" }

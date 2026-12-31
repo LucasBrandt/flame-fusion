@@ -16,13 +16,56 @@ use crate::tokens::KEYWORDS;
 
 // Where a module's children live, and what a #[path] on them is relative to.
 #[derive(Clone)]
-struct Place {
+pub struct Place {
     children: String,
     beside: String,
+    file: String, // that all of this was read from
+    in_block: bool,
+}
+
+impl Place {
+    pub fn next_to(file: &str) -> Place {
+        let dir = parent_dir(file);
+        Place { children: dir.clone(), beside: dir, file: file.to_string(), in_block: false }
+    }
+
+    // What a `#[path]` in here means.
+    fn at(&self, path: &str) -> String {
+        if path.starts_with('/') { path.to_string() } else { format!("{}/{}", self.beside, path) }
+    }
+
+    // `mod name { .. }` in here. A `#[path]` on that one is a directory.
+    fn inside(&self, name: &str, path: Option<String>) -> Place {
+        let in_block = self.in_block && path.is_none();
+        let dir = match path {
+            Some(p) => self.at(&p),
+            None => format!("{}/{}", self.children, name),
+        };
+        Place { children: dir.clone(), beside: dir, file: self.file.clone(), in_block }
+    }
+
+    // The file of `mod name;`, if there is one, and the place that is.
+    fn file_of(&self, name: &str, path: Option<String>) -> Option<Place> {
+        if let Some(p) = path {
+            return Some(Place::next_to(&self.at(&p)));
+        }
+        let nested = format!("{}/{}", self.children, name);
+        let flat = format!("{}.rs", nested);
+        if std::path::Path::new(&flat).is_file() {
+            return Some(Place { children: nested, beside: self.children.clone(), file: flat, in_block: false });
+        }
+        let file = format!("{}/mod.rs", nested);
+        if std::path::Path::new(&file).is_file() { Some(Place::next_to(&file)) } else { None }
+    }
 }
 
 fn is(toks: &Vec<Tok>, i: usize, s: &str) -> bool {
     i < toks.len() && toks[i].text == s && (toks[i].kind == T::Punct || toks[i].kind == T::Ident)
+}
+
+// Which of `Parser::places` a module has, by the bracket that opens it, once it has been walked.
+pub fn place_of(open: &Tok) -> Option<usize> {
+    if open.suffix.is_empty() { None } else { open.suffix.parse().ok() }
 }
 
 // Does the module that starts here say `#![macro_use]`?
@@ -430,8 +473,8 @@ impl Parser {
         if is(toks, i, ";") { i + 1 } else { i }
     }
 
-    // Runs the attributes on the items of a block, or of the part of it that ends at `end`.
-    pub fn block_attributes(&mut self, outer: usize, end: usize) {
+    // Runs the attributes on the items of a block, or of the part of it that ends at `end`. Returns where it ends then.
+    fn block_attributes(&mut self, outer: usize, end: usize) -> usize {
         let mut end = end;
         let mut i = self.pos;
         let mut start = true;
@@ -459,6 +502,82 @@ impl Parser {
             let group = is(&self.toks, i, "(") || is(&self.toks, i, "[") || is(&self.toks, i, "{");
             i = if group { group_end(&self.toks, i) } else { i + 1 };
         }
+        end
+    }
+
+    // What is left to do for the items of a block, or of a part of it, once their names are known.
+    pub fn block_items(&mut self, outer: usize, end: usize) {
+        let mut end = end;
+        if self.mods.crates[self.mods.krate].hosts {
+            end = self.block_attributes(outer, end);
+        }
+        if !std::mem::take(&mut self.mods.unread) {
+            return;
+        }
+        // As in `load_crate`. By now the macros on the modules here have seen them, and the block's own macros are known.
+        self.patient = true;
+        let mut stuck = usize::MAX;
+        loop {
+            self.unresolved.clear();
+            self.waiting = 0;
+            let mark = self.macro_log.len();
+            end = self.block_modules(end);
+            self.forget_macros(mark);
+            let left = self.unresolved.len() + self.waiting;
+            if left == 0 || left == stuck && !self.patient {
+                break;
+            }
+            self.patient = left != stuck;
+            stuck = left;
+        }
+        self.mods.unread = false;
+    }
+
+    // Puts what `walk` makes of the modules among the statements up to `end` in their place.
+    fn block_modules(&mut self, end: usize) -> usize {
+        let (mut i, mut start, mut end) = (self.pos, true, end);
+        while i < end {
+            let from = i;
+            let mut attrs = Attrs::default();
+            if start && is(&self.toks, i, "#") {
+                i = attrs.read(&self.toks, i, &self.mods.crates[self.mods.krate].cfgs);
+            }
+            let at = visibility(&self.toks, i).1;
+            let Some(it) = item_at(&self.toks, at).filter(|_| start) else {
+                let brace = is(&self.toks, i, "{");
+                let group = brace || is(&self.toks, i, "(") || is(&self.toks, i, "[");
+                start = is(&self.toks, i, ";") || brace;
+                i = if group { group_end(&self.toks, i) } else { i + 1 };
+                continue;
+            };
+            i = it.end;
+            if attrs.off || it.kind != "macro_rules" && it.kind != "mod" {
+                continue;
+            }
+            let toks = std::mem::take(&mut self.toks);
+            if it.kind == "macro_rules" {
+                self.macro_def_in(&toks, at, it.end);
+                self.toks = toks;
+                continue;
+            }
+            // In a block, only `#[path]` says where a file is, and the way there does not go through the name of the file at hand.
+            let mut place = self.places[self.place].clone();
+            let file = file_path(toks[at].line);
+            if file != place.file && self.included.contains(&file) {
+                place = Place::next_to(&file);
+            }
+            place.children = place.beside.clone();
+            place.in_block = true;
+            let mut made = Vec::new();
+            self.walk(toks[from..it.end].to_vec(), &place, &mut made);
+            self.toks = toks;
+            let Some(Part::Made(made)) = made.pop() else { continue };
+            i = from + made.len();
+            end = end + i - it.end;
+            self.toks.splice(from..it.end, made);
+            self.mods.scan(&self.toks, from, i, self.cur);
+        }
+        end
     }
 
     // On an item of an impl or a trait: runs the first macro among its attributes, if there is one.
@@ -525,11 +644,12 @@ impl Parser {
 
     pub fn load_crate(&mut self, k: usize, given: Option<Vec<Tok>>) -> Vec<Tok> {
         let path = self.mods.crates[k].path.clone();
-        let place = Place { children: parent_dir(&path), beside: parent_dir(&path) };
+        let place = Place::next_to(&path);
         let mut toks = match given {
             Some(toks) => toks,
             None => self.read_source(&path),
         };
+        self.patient = true;
         let mut stuck = usize::MAX;
         loop {
             // `use` can bring a macro in before the item it names has been seen, so whatever
@@ -548,6 +668,11 @@ impl Parser {
                 _ => Vec::new(),
             };
             let left = self.unresolved.len() + self.waiting;
+            if left == stuck && self.patient && self.waiting > 0 {
+                self.patient = false;
+                stuck = usize::MAX;
+                continue;
+            }
             if left == 0 || (left == stuck && self.unresolved.is_empty()) {
                 break;
             }
@@ -621,7 +746,16 @@ impl Parser {
                         i = end;
                         continue;
                     }
-                    Ran::Later => self.waiting += 1,
+                    Ran::Later => {
+                        self.waiting += 1;
+                        if self.patient {
+                            // Once its macro is known, that has to see all of this as it was written.
+                            let end = self.item_end(toks, macro_attrs(toks, i).0);
+                            out.push(Part::Kept(i, end));
+                            i = end;
+                            continue;
+                        }
+                    }
                     Ran::Nothing => {}
                 }
             }
@@ -664,24 +798,44 @@ impl Parser {
                     self.mods.list[self.cur].for_miri |= for_miri; // (all of this may be walked again, and then no cfg is left)
                     self.mods.list[saved].vis.insert(name.clone(), vis);
                     let mark = self.macro_log.len();
-                    out.push(Part::Made(vec![toks[at].clone(), toks[it.name].clone(), punct("{", line)]));
                     let plain = name.trim_start_matches("r#");
                     let mut lifts = attrs.has("macro_use");
-                    let on = if is(toks, it.name + 1, ";") {
-                        let (body, inside) = self.module_file(plain, attrs.text("path"), place, line);
-                        lifts = lifts || lifts_macros(&body, 0);
-                        self.walk(body, &inside, out)
-                    } else {
-                        let mut inner = Attrs::default(); // `mod a { #![path = "b"]`
-                        if is(toks, it.name + 2, "#") && is(toks, it.name + 3, "!") {
-                            inner.read(toks, it.name + 2, &self.mods.crates[self.mods.krate].cfgs);
+                    let mut open = punct("{", line);
+                    let brace = it.name + 1;
+                    let mut body = None;
+                    if is(toks, brace, ";") {
+                        if place.in_block && attrs.text("path").is_none() {
+                            die(line, "cannot declare a file module inside a block unless it has a path attribute");
                         }
-                        let dir = match attrs.text("path").or_else(|| inner.text("path")) {
-                            Some(p) => format!("{}/{}", place.beside, p),
-                            None => format!("{}/{}", place.children, plain),
+                        let Some(inside) = place.file_of(plain, attrs.text("path")) else {
+                            let nested = format!("{}/{}", place.children, name);
+                            die(line, &format!("file not found for module `{}`: neither {}.rs nor {}/mod.rs exists", name, nested, nested));
                         };
-                        lifts = lifts || lifts_macros(toks, it.name + 2);
-                        self.walk_in(toks, it.name + 2, it.end - 1, &Place { children: dir.clone(), beside: dir }, out)
+                        body = Some(self.read_source(&inside.file));
+                        self.places.push(inside);
+                    } else if toks[brace].suffix.is_empty() {
+                        let mut inner = Attrs::default(); // `mod a { #![path = "b"]`
+                        if is(toks, brace + 1, "#") && is(toks, brace + 2, "!") {
+                            inner.read(toks, brace + 1, &self.mods.crates[self.mods.krate].cfgs);
+                        }
+                        self.places.push(place.inside(plain, attrs.text("path").or_else(|| inner.text("path"))));
+                    } else {
+                        open = toks[brace].clone(); // been here
+                    }
+                    if open.suffix.is_empty() {
+                        open.suffix = (self.places.len() - 1).to_string();
+                    }
+                    let inside = self.places[place_of(&open).unwrap()].clone();
+                    out.push(Part::Made(vec![toks[at].clone(), toks[it.name].clone(), open]));
+                    let on = match body {
+                        Some(body) => {
+                            lifts = lifts || lifts_macros(&body, 0);
+                            self.walk(body, &inside, out)
+                        }
+                        None => {
+                            lifts = lifts || lifts_macros(toks, brace + 1);
+                            self.walk_in(toks, brace + 1, it.end - 1, &inside, out)
+                        }
                     };
                     out.push(Part::Made(vec![punct("}", line)]));
                     if !on {
@@ -734,9 +888,9 @@ impl Parser {
                     out.push(Part::Kept(it.end - 1, it.end));
                     continue;
                 }
-                "fn" | "impl" | "const" if self.rich_fns => {
-                    self.walk_body(toks, at, it.end, place, out);
-                    continue;
+                "fn" | "impl" | "const" | "static" | "struct" | "enum" | "union" | "trait" | "type" if self.rich_fns => {
+                    let place = Place { children: place.beside.clone(), in_block: true, ..place.clone() };
+                    self.look_ahead(toks, at, it.end, &place);
                 }
                 _ => {}
             }
@@ -817,13 +971,13 @@ impl Parser {
         }
     }
 
-    // Functions may have modules in them, and those files of their own: `fn f() { mod a { mod b; } }`. Or macros for everybody.
-    fn walk_body(&mut self, toks: &Vec<Tok>, from: usize, to: usize, place: &Place, out: &mut Vec<Part>) {
-        let (mut kept, mut i) = (from, from);
+    // Modules in functions are for `block_items` to walk, once the macros around them have seen them. But what there is of macros for everybody is
+    // needed now, and so is whatever the files of such modules mention.
+    fn look_ahead(&mut self, toks: &Vec<Tok>, from: usize, to: usize, place: &Place) {
+        let mut i = from;
         while i < to {
-            if !is(toks, i, "#") && !is(toks, i, "pub") && !is(toks, i, "mod") {
-                // What a macro is given means nothing before it is expanded: `quote! { mod a { #(#items)* } }`. Only a module
-                // in a file, which has a `#[path]` in a function, is read here.
+            if !is(toks, i, "#") && !is(toks, i, "mod") {
+                // What a macro is given means nothing before it is expanded, but a file it names may be wanted.
                 let call = toks[i].kind == T::Ident && is(toks, i + 1, "!") && !KEYWORDS.contains(&toks[i].text.as_str());
                 let open = if call && toks[i + 2].kind == T::Ident { i + 3 } else { i + 2 };
                 i += 1;
@@ -833,33 +987,36 @@ impl Parser {
                 }
                 continue;
             }
-            let at = visibility(toks, macro_attrs(toks, i).0).1;
-            let mut attrs = Attrs::default();
-            if is(toks, at, "macro_rules") {
-                attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
+            let start = macro_attrs(toks, i).0;
+            let at = visibility(toks, start).1;
+            let brace = at + 2;
+            let file = is(toks, at, "mod") && is(toks, brace, ";");
+            if !file && !is(toks, at, "macro_rules") && !(is(toks, at, "mod") && is(toks, brace, "{")) {
+                i = start.max(i + 1);
+                continue;
             }
-            if attrs.has("macro_export") && !attrs.off {
-                // All of the crate sees this one. Here it stays where it is.
-                let end = item_at(toks, at).unwrap().end;
+            let mut attrs = Attrs::default();
+            attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
+            let end = item_at(toks, at).map_or(at + 1, |it| it.end);
+            if is(toks, at, "macro_rules") && attrs.has("macro_export") && !attrs.off {
+                // Here it stays where it is.
                 let mark = self.macro_log.len();
                 self.walk_in(toks, i, end, place, &mut Vec::new());
                 self.forget_macros(mark);
-                i = end;
-                continue;
+            } else if is(toks, at, "mod") && !attrs.off {
+                let name = toks[at + 1].text.trim_start_matches("r#");
+                if !file {
+                    self.look_ahead(toks, brace + 1, end - 1, &place.inside(name, attrs.text("path")));
+                } else if let Some(inside) = place.file_of(name, attrs.text("path")).filter(|p| std::path::Path::new(&p.file).is_file()) {
+                    if !self.ahead.iter().any(|a| a.0 == inside.file) {
+                        let body = self.read_source(&inside.file);
+                        self.ahead.push((inside.file.clone(), body.clone()));
+                        self.look_ahead(&body, 0, body.len(), &inside);
+                    }
+                }
             }
-            if !is(toks, at, "mod") || !is(toks, at + 2, "{") && !is(toks, at + 2, ";") {
-                i += 1;
-                continue;
-            }
-            let end = item_at(toks, at).unwrap().end;
-            out.push(Part::Kept(kept, i));
-            let outer = self.cur;
-            self.cur = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
-            self.walk_in(toks, i, end, place, out);
-            self.cur = outer;
-            (kept, i) = (end, end);
+            i = end;
         }
-        out.push(Part::Kept(kept, to));
     }
 
     // `name! { ... }` where items go. Returns where it ends.
@@ -902,8 +1059,8 @@ impl Parser {
             "include" => {
                 let body = self.included(input, line);
                 // Its modules are next to it.
-                let dir = body.first().map(|t| parent_dir(&file_path(t.line))).unwrap_or_default();
-                self.walk(body, &Place { children: dir.clone(), beside: dir }, out);
+                let file = body.first().map(|t| file_path(t.line)).unwrap_or_default();
+                self.walk(body, &Place::next_to(&file), out);
             }
             "cfg_select" => {
                 let outer = std::mem::replace(&mut self.toks, toks[i + 1..close].to_vec());
@@ -927,6 +1084,7 @@ impl Parser {
     pub fn included(&mut self, name: Vec<Tok>, line: usize) -> Vec<Tok> {
         let path = self.const_text(&name, line);
         let path = if path.starts_with('/') { path } else { format!("{}/{}", parent_dir(&file_path(line)), path) };
+        self.included.insert(path.clone());
         self.read_source(&path)
     }
 
@@ -943,24 +1101,6 @@ impl Parser {
             crate::ast::ExprKind::Str(s) => s,
             _ => die(line, "expected a string literal"),
         }
-    }
-
-    fn module_file(&mut self, name: &str, path: Option<String>, place: &Place, line: usize) -> (Vec<Tok>, Place) {
-        if let Some(p) = path {
-            let file = format!("{}/{}", place.beside, p);
-            let dir = parent_dir(&file);
-            return (self.read_source(&file), Place { children: dir.clone(), beside: dir });
-        }
-        let flat = format!("{}/{}.rs", place.children, name);
-        let nested = format!("{}/{}", place.children, name);
-        if std::path::Path::new(&flat).is_file() {
-            return (self.read_source(&flat), Place { children: nested, beside: place.children.clone() });
-        }
-        let file = format!("{}/mod.rs", nested);
-        if !std::path::Path::new(&file).is_file() {
-            die(line, &format!("file not found for module `{}`: neither {} nor {} exists", name, flat, file));
-        }
-        (self.read_source(&file), Place { children: nested.clone(), beside: nested })
     }
 }
 

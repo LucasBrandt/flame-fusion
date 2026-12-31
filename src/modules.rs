@@ -53,6 +53,7 @@ pub struct Modules {
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub no_value: HashSet<String>, // types and traits whose bare name means nothing in an expression
     pub std: HashSet<String>,
+    pub unread: bool, // the last scan met a module that `Parser::walk` has not been through
     pub all_declared: bool, // nothing will be added to a module any more, only to blocks
     crate_macros: RefCell<HashMap<String, Option<usize>>>, // what `$crate::..` stands for, by module and path
     crate_values: RefCell<HashMap<String, Vec<String>>>,
@@ -371,6 +372,7 @@ impl Modules {
                 if is(toks, it.name + 1, "{") {
                     self.scan(toks, it.name + 2, it.end - 1, child);
                 }
+                self.unread = self.unread || toks[it.name + 1].suffix.is_empty();
                 self.list[m].vis.insert(name, vis);
             }
             "fn" | "struct" | "trait" | "enum" | "union" | "const" | "static" | "type" => {

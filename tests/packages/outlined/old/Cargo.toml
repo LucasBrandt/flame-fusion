@@ -1,0 +1,8 @@
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2015"
+[lib]
+path = "src/old.rs"
+[dependencies]
+pm = { path = "../pm" }

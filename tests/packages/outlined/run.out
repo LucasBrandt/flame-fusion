@@ -1,0 +1,76 @@
+mod module;
+mod outer
+{
+    #[path = "../module.rs"] mod attr_outlined; mod attr_inline {} pub mod
+    inner; pub fn check() { attr_outlined::hello(); inner::hello(); }
+}
+fn foo()
+{
+    #[path = "module.rs"] mod attr_outlined; mod attr_inline {}
+    attr_outlined::hello();
+}
+#[allow(dead_code)] struct
+Foo([u8;
+{
+    #[path = "module.rs"] mod derive_outlined; mod derive_inline {}
+    derive_outlined::SIZE
+}],);
+module: outlined::module at src/module.rs:3
+module: outlined::outer::attr_outlined at src/outer/../module.rs:3
+outer/inner: outlined::outer::inner at src/outer/inner.rs:2
+module: outlined::attr_outlined at src/module.rs:3
+3 3 4 5 3
+flat/child: outlined::flat::child at src/flat/child.rs:2
+flat/i/d: outlined::flat::i::d at src/flat/i/d.rs:2
+flat/i/d: outlined::flat::i::e at src/flat/i/d.rs:2
+a/b: outlined::flat::a::b at src/a/b.rs:2
+c: outlined::flat::c at src/c.rs:2
+1.5s outlined::flat::fragile
+other/one: outlined::one at src/other/one.rs:2
+other/two: outlined::two at src/other/two.rs:2
+other/three: outlined::three at src/other/three.rs:2
+other/four: outlined::four at src/other/four.rs:2
+inc/near: outlined::again at src/inc/near.rs:2
+inc/x/third: outlined::x::third at src/inc/x/third.rs:2
+inc/near: outlined::near at src/inc/near.rs:2
+st/a: outlined::st::a at src/st/a.rs:2
+mod st { #[path = "a.rs"] pub mod a; pub mod b {} }
+#[allow(dead_code)] struct
+Bar([u8; { #[path = "module.rs"] mod m; m::SIZE }]);
+sub/leaf: outlined::top::leaf at src/sub/leaf.rs:2
+sub/in_line/leaf: outlined::top::in_line::leaf at src/sub/in_line/leaf.rs:2
+#[path = "sub/top.rs"] mod top;
+other/one: outlined::one at src/other/one.rs:2
+other/two: outlined::two at src/other/two.rs:2
+other/three: outlined::three at src/other/three.rs:2
+other/four: outlined::four at src/other/four.rs:2
+on: outlined::it at src/other/on.rs:3
+the function's the function's made lifted hello
+7
+{ #[path = "module.rs"] mod a; }
+module: outlined::a at src/module.rs:3
+module: outlined::b at src/module.rs:3
+deep/top: outlined::deep::top at src/deep/top.rs:2
+deep/m: outlined::deep::m at src/deep/m.rs:2
+module: outlined::c at src/module.rs:3
+other/one: outlined::sel at src/other/one.rs:2
+#[path = "other/one.rs"] mod sel;
+seldom true
+9
+old/part/one: old::one at old/src/part/one.rs:2
+#[path = "part/one.rs"] mod one;
+old/part/one: old::moved at old/src/part/one.rs:2
+old/part/one: old::part::one at old/src/part/one.rs:2
+old/part/one: old::part::again at old/src/part/one.rs:2
+old/part/one: old::part::asked at old/src/part/one.rs:2
+old/part/around: old::part::around::inner at old/src/part/around/around.rs:2
+mod around { #[path = "around.rs"] pub mod inner; }
+old/deep/er/leaf: old::deep::top::leaf at old/src/deep/er/leaf.rs:2
+old/part/one: old::deep::top::other at old/src/deep/er/../../part/one.rs:2
+module: outlined::asking::asked at src/asking/module.rs:3
+asking/around: outlined::asking::around::inner at src/asking/around/around.rs:2
+mod around { #[path = "around.rs"] pub mod inner; }
+from a function
+inc/near: outlined::n at src/inc/near.rs:2
+5
+true

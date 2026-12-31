@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::expand::{place_of, Place};
 use crate::infer::{is_con, is_fine, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{BLANK, BLANKS, lex, raw_name, Tok, T};
@@ -52,6 +53,11 @@ pub struct Parser {
     pub rich_fns: bool, // may there be a module in a function, or an exported macro?
     pub byte: usize, // the last `b'x'`: which expression that is
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
+    pub patient: bool, // they may still turn out to be macros, so leave what they are on alone
+    pub places: Vec<Place>, // where the files of each module are
+    pub place: usize, // that of the module at hand
+    pub included: HashSet<String>, // files that came by `include!`
+    pub ahead: Vec<(String, Vec<Tok>)>, // files of modules in functions, which are parsed only once we get there
     pub exports: Vec<Export>, // if this is a macro crate
     pub helpers: HashSet<String>, // attributes that derive macros read
     exporting: Vec<(String, String)>, // the functions of the impl at hand that the linker sees
@@ -64,7 +70,7 @@ pub struct Parser {
     pub mods: Modules,
     pub names: Rc<Modules>, // the same, once everything is parsed
     pub cur: usize,
-    open_mods: Vec<(usize, usize)>, // the modules around this item: where to return to, and which macros to keep
+    open_mods: Vec<(usize, usize, usize)>, // the modules around this item: where to return to, which macros to keep, and their place
     no_struct: bool,
     defining: String, // the struct whose fields are being read: what `Self` is in their array lengths
     params: Vec<String>, // the type parameters in scope, which hide items of the same name
@@ -341,7 +347,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
     // Everything is read and declared before anything is parsed, so that paths can be resolved.
     p.declare_crate(main, None);
     let mut wanted = Vec::new();
-    for (_, toks) in &p.sources {
+    for toks in p.sources.iter().map(|s| &s.1).chain(p.ahead.iter().map(|a| &a.1)) {
         mentions(toks, &mut wanted);
         words(toks, &mut p.words);
         p.looks_low = p.looks_low || is_low(toks);
@@ -784,6 +790,11 @@ impl Parser {
             rich_fns: false,
             byte: 0,
             waiting: 0,
+            patient: false,
+            places: Vec::new(),
+            place: 0,
+            included: HashSet::new(),
+            ahead: Vec::new(),
             exports: Vec::new(),
             helpers: HashSet::new(),
             mods: Modules::default(),
@@ -906,6 +917,7 @@ impl Parser {
         let macros = std::mem::take(&mut self.macros);
         let log = std::mem::take(&mut self.macro_log);
         let unresolved = std::mem::take(&mut self.unresolved);
+        let (waiting, patient) = (self.waiting, self.patient);
         self.mods.krate = k;
         self.cur = root;
         let mut toks = self.load_crate(k, given);
@@ -918,6 +930,8 @@ impl Parser {
         self.macros = macros;
         self.macro_log = log;
         self.unresolved = unresolved;
+        self.waiting = waiting;
+        self.patient = patient;
         self.mods.krate = saved.0;
         self.cur = saved.1;
     }
@@ -927,6 +941,9 @@ impl Parser {
         self.cur = self.mods.crates[k].root;
         self.macros.clear();
         self.macro_log.clear();
+        self.mods.unread = false;
+        self.places.push(Place::next_to(&self.mods.crates[k].path));
+        self.place = self.places.len() - 1;
         // One item at a time: every macro call in it moves all the tokens that come after.
         for piece in pieces(toks) {
             self.plain = false;
@@ -1307,8 +1324,9 @@ impl Parser {
 
     fn item(&mut self) {
         if self.is("}") {
-            if let Some((cur, mark)) = self.open_mods.pop() {
+            if let Some((cur, mark, place)) = self.open_mods.pop() {
                 self.pos += 1;
+                self.place = place;
                 self.forget_macros(mark);
                 self.cur = cur;
                 return;
@@ -1544,13 +1562,15 @@ impl Parser {
             }
         } else if self.eat("mod") {
             let name = self.ident();
+            let place = place_of(&self.toks[self.pos]).unwrap_or(self.place);
+            let place = std::mem::replace(&mut self.place, place);
             self.expect("{");
             let saved = self.cur;
             self.cur = self.mods.child(saved, &name);
             let mark = self.macro_log.len();
             if self.kind() == T::Eof {
                 // Its items follow, in pieces of their own.
-                self.open_mods.push((saved, if attrs.has("macro_use") { usize::MAX } else { mark }));
+                self.open_mods.push((saved, if attrs.has("macro_use") { usize::MAX } else { mark }, place));
                 return;
             }
             while !self.eat("}") {
@@ -1560,6 +1580,7 @@ impl Parser {
                 self.forget_macros(mark);
             }
             self.cur = saved;
+            self.place = place;
         } else if let Some((id, at)) = self.macro_at(self.pos) {
             self.pos = at + 1;
             self.expand(id, false);
@@ -2965,8 +2986,8 @@ impl Parser {
                 self.mods.list.pop();
             }
         }
-        if hosts {
-            self.block_attributes(outer, end);
+        if hosts || self.mods.unread {
+            self.block_items(outer, end);
         }
         while !self.eat("}") {
             if self.eat(";") {
@@ -2999,7 +3020,9 @@ impl Parser {
                 if next != "." && next != "?" {
                     let rest = self.toks.len() - end;
                     self.cfg_selected(end);
-                    self.scan_expansion(outer, self.toks.len() - rest);
+                    let end = self.toks.len() - rest;
+                    self.scan_expansion(outer, end);
+                    self.block_items(outer, end);
                     continue;
                 }
             }
@@ -3022,9 +3045,7 @@ impl Parser {
                     if self.expand(id, false) {
                         let end = self.toks.len() - rest;
                         self.scan_expansion(outer, end);
-                        if hosts {
-                            self.block_attributes(outer, end);
-                        }
+                        self.block_items(outer, end);
                     }
                     continue;
                 }
