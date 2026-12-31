@@ -4,6 +4,8 @@
 # batch 2, crates: 10 of 11 pass, 1 rejected, 0 wrong
 # batch 3, std: 10 of 10 pass, 0 rejected, 0 wrong
 # batch 3, crates: 10 of 10 pass, 0 rejected, 0 wrong
+# batch 4, std: 14 of 20 pass, 6 rejected, 0 wrong
+# batch 4, crates: 17 of 20 pass, 1 rejected, 2 wrong
 rosetta-24-game-solve            crates not run
 rosetta-a-plus-b                 std    pass
 rosetta-abc-problem              std    pass
@@ -64,3 +66,43 @@ kmeansn                          crates pass
 access-json                      crates pass
 csv2bibtex                       crates pass
 test-assembler                   crates pass
+ct-codecs                        std    pass
+bencode                          std    pass
+calculator                       std    pass
+bdays                            std    pass
+rsc8                             std    pass
+difflib                          std    pass
+httpdate                         std    pass
+fast-hilbert                     std    rejected
+dalvik                           std    pass
+dot                              std    rejected
+monkey                           std    rejected
+rustack                          std    pass
+lichen                           std    rejected
+interavl                         std    rejected
+fuzzt                            std    rejected
+morse-codec                      std    pass
+xmlparser                        std    pass
+tinyjson                         std    pass
+sorting-rs                       std    pass
+hangeul                          std    pass
+asm6502                          crates wrong
+incr-stats                       crates pass
+serde-bencode                    crates pass
+datalog                          crates pass
+date-time                        crates pass
+prettydiff                       crates pass
+prometheus-parse                 crates pass
+eetf                             crates pass
+pointy                           crates pass
+jlox                             crates pass
+brainfuck                        crates pass
+intervals-general                crates pass
+assert-json-diff                 crates pass
+risp                             crates wrong
+rustyxml                         crates pass
+m3u8                             crates pass
+logru                            crates pass
+puzzle-solver                    crates pass
+path-to-regexp                   crates pass
+dimacs                           crates rejected

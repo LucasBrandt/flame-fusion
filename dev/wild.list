@@ -164,6 +164,21 @@
 # does not build natively, and the next spare one of that kind takes its place. What is run: a main with input that shows what it does, else the tests,
 # lib if there are any there, or the file in tests/ that has clearly more of them.
 #   morse-codec: its other tests read the keyboard. risp: its main prints a HashMap. datalog: a test of its own ends in panic!() on purpose, so exit 101 is right.
+# Left out, as they do not build natively, by cargo test on the stable compiler: stelar-labs/opis-rs (nine errors in its own tests);
+# quickwit-oss/levenshtein-automata and the first spare one of std, advancedresearch/debug_sat (both want nightly's `feature(test)`).
+# Come in for them: sorting-rs and incr-stats.
+# The first score, on 2026-12-31 with Verneuil as it was at a0d8b2aa and nothing fixed: std 14 of 20 right, 6 rejected; crates 17 of 20 right,
+# 1 rejected, 2 wrong. Every step of it ran in the sandbox. The nine:
+#   asm6502              wrong     its test parse_absolute_dec fails
+#   risp                 wrong     its test test_flatten_into fails
+#   dimacs               rejected  no default value for `Error`
+#   dot                  rejected  cannot collect into `Cow<[&(usize, usize)]>`
+#   monkey               rejected  cannot find `O::from_iter`
+#   lichen               rejected  no conversion from `lichen::IR` to `str`
+#   interavl             rejected  cannot find `None`, src/entry.rs:382
+#   fuzzt                rejected  the macro crate rstest_macros 0.18.2: cannot infer the receiver of `.starts_with_sep()`, in relative-path 1.9.2
+#   fast-hilbert         rejected  the build script of rav1e 0.8.1 panics: no environment variable RUSTDOC
+# Next to native: bdays 4.8 s for 2.5 s, path-to-regexp 3.0 s for 1.1 s; all others at most 1.0 s, starting up included.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
@@ -723,10 +738,10 @@ tinyjson:
   licence: MIT
   dir: .
   tests: value
-opis:
+sorting-rs:
   batch: 4
-  repo: stelar-labs/opis-rs
-  commit: 41a16b189ca9ea424ed6fdff3c2b9e838df4c2d9
+  repo: flakusha/sorting_rs
+  commit: 5161f24ee67a7a69d5159f40296d504a152a2e9f
   licence: MIT
   dir: .
   tests: lib
@@ -745,11 +760,11 @@ asm6502:
   dir: .
   tests: lib
   kind: crates
-levenshtein-automata:
+incr-stats:
   batch: 4
-  repo: quickwit-oss/levenshtein-automata
-  commit: 54fc3b82ed148817f73cc2430d6214aa7b5742ba
-  licence: MIT
+  repo: GaryBoone/incr_stats
+  commit: 4408787ba9549acdcbb46f4e9d2a5be0e48fa4ce
+  licence: Apache-2.0
   dir: .
   tests: lib
   kind: crates
