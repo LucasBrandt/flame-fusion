@@ -478,11 +478,18 @@ its top how it is called.
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
-| `dev/wild` | Programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
+| `dev/wild` | Programs by other people, from GitHub: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
+| `dev/sandbox/check` | Does the sandbox hold? A package of ours tries to get out, from its build script, a macro and as a program, native and as Ruby. After changes to `tests/sandbox.rb`, or a new macOS. |
 | `dev/speed/run` | How fast the programs are that we make. A check may only go where `src/bounds.rs` can prove it needless; `dev/fuzz bounds` makes programs at the edges. |
 | `dev/traces` | Do backtraces have the functions and lines that rustc's have? |
 | `dev/called` | Is everything that a program calls, Ruby itself included, in the runtime that it gets? |
 | `dev/layouts`, `dev/widths`, `dev/unicode`, `dev/having` | After a new rustc: compare layouts; write `src/widths.rs` (columns of panics), what Ruby's Unicode tables lack, and `src/having.rs`. |
+
+**What others wrote runs only in a sandbox**, natively or as Ruby, its macros and build scripts included: the owner's rule. `tests/sandbox.rb` does it, with
+macOS's `sandbox-exec`; where there is none, the scripts say NOT RUN. Inside, a program writes only where the script says, reaches no network but this machine (in
+`dev/wild` not even that), and cannot read `~/.ssh` and its like. `Sandbox.command` gives the words to put before one command; with `Sandbox.again` a script starts itself once
+more, locked up as a whole. Whatever has to be downloaded comes before, outside, and runs nothing of it (`cargo fetch`, `verneuil-cargo fetch`, cargo never in
+the package's own directory, whose settings it would read). A sandbox cannot start another. Never run such a program by hand: `dev/wild -v NAME` and the others do it.
 
 Lists of failures (`dev/*.failing`) only shrink: what counts is the one on main where the branch left it. A landing does not write the scores of `dev/crates`,
 `dev/wild` and `dev/speed`: commit them with what changed them. `dev/prune.rb` takes out of the

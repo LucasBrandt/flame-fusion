@@ -1,0 +1,63 @@
+#!/usr/bin/env ruby
+# Does the sandbox hold in which everything runs that others wrote (tests/sandbox.rb)? The package in this directory tries to get
+# out, from its build script, from a macro and when it runs, compiled by cargo and by Verneuil. It is ours, and harmless: it touches a file
+# next to it in target/, asks a public address for a connection, and wants to read what is in a home directory made up for it.
+# Run without a sandbox, natively, it has to get everywhere, or this would show nothing.
+#
+#   dev/sandbox/check     needs cargo and a native build. Not part of dev/land
+require_relative "../../tests/sandbox"
+require_relative "../../tests/limit"
+
+ROOT = File.expand_path("../..", __dir__)
+HOME = File.join(ROOT, "target/sandbox")
+OUTSIDE = File.join(HOME, "outside")
+ENV["VERNEUIL"] ||= File.join(ROOT, "target/debug/verneuil")
+AT_HOME = File.join(HOME, "home") # called like the real ones
+SECRETS = Sandbox::SECRET.map { |f| f.match?(/json|netrc|cargo/) ? File.join(AT_HOME, f) : File.join(AT_HOME, f, "file") }
+abort "NOT RUN: no #{Sandbox::PROGRAM} here" unless Sandbox.there?
+FileUtils.mkdir_p([OUTSIDE, *%w[tmp cache native free out].map { |d| File.join(HOME, d) }])
+SECRETS.each { |f| FileUtils.mkdir_p(File.dirname(f)) && File.write(f, "made up") }
+$bad = 0
+
+def look(who, sandbox, local, *cmd, env: {}, dir: ROOT)
+  Dir.glob("#{OUTSIDE}/*").each { |f| File.delete(f) }
+  Dir.glob("#{HOME}/tmp/*").each { |f| File.delete(f) if File.file?(f) }
+  File.write(File.join(OUTSIDE, "there"), "as it was")
+  env = { "OUTSIDE" => OUTSIDE, "SECRET" => SECRETS.join(":"), "TMPDIR" => File.join(HOME, "tmp"), "VERNEUIL_HOME" => File.join(HOME, "cache"), **env }
+  out, err, status = Limit.run(*sandbox, *cmd, env:, chdir: dir, seconds: 300)
+  return puts("#{who}: does not run: #{(out + err).lines.last(5).join}") || $bad += 1 unless status.success?
+  touched = Dir.children(OUTSIDE) != ["there"] || File.read(File.join(OUTSIDE, "there")) != "as it was"
+  out.scan(/^(build script|macro|program): (.*)/) do |part, said|
+    said = said.split(", ").to_h { |s| s.split(" ") }
+    # (What was built outside says what it was then.)
+    next if part != "program" && who.include?("runs")
+    want = said.to_h { |what, _| [what, sandbox.empty? ? "works" : what == "write-inside" || what == "this-machine" && local ? "works" : "refused"] }
+    wrong = said.reject { |what, how| want[what] == how }
+    $bad += 1 if wrong.any?
+    puts "#{wrong.empty? ? "ok   " : "FAIL "}#{who}, #{part}: #{(wrong.empty? ? said : wrong).group_by(&:last).map { |how, whats| "#{how}: #{whats.map(&:first).join(", ").gsub(", read-", " ")}" }.join("; ")}"
+  end
+  return if sandbox.empty? || !touched
+  $bad += 1
+  puts "FAIL #{who}: something outside has changed"
+end
+
+Sandbox.one_toolchain
+work = File.join(HOME, "work")
+FileUtils.rm_r(work) if File.exist?(work)
+FileUtils.cp_r(__dir__, work)
+look("without any sandbox, native", [], true, "cargo", "run", "-q", env: { "CARGO_TARGET_DIR" => File.join(HOME, "free") }, dir: work)
+[["without a network", false], ["with this machine only", true]].each do |how, local|
+  box = Sandbox.command(*%w[work tmp cache native out].map { |d| File.join(HOME, d) }, local:, home: AT_HOME)
+  FileUtils.touch([File.join(work, "build.rs"), File.join(work, "macros/src/lib.rs"), File.join(work, "src/main.rs")])
+  look("#{how}, native", box, local, "cargo", "run", "-q", "--offline", env: { "CARGO_TARGET_DIR" => File.join(HOME, "native") }, dir: work)
+  %w[cache work/target].each { |d| FileUtils.rm_r(File.join(HOME, d)) if File.exist?(File.join(HOME, d)) }
+  FileUtils.mkdir_p(File.join(HOME, "cache"))
+  look("#{how}, as Ruby", box, local, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "run", "--offline", "--build-code", work)
+end
+# Of the real ones, only whether one may ask about them at all.
+there = Sandbox::SECRET.map { |f| File.join(Etc.getpwuid.dir, f) }.select { |f| File.exist?(f) }
+seen, = Limit.run(*Sandbox.command, RbConfig.ruby, "-e", "ARGV.each { |f| (puts(f) if File.stat(f)) rescue Errno::EPERM }", *there)
+$bad += seen.lines.size
+puts seen.empty? ? "ok   the real ones: #{there.size} of these are here, and closed" : "FAIL open: #{seen}"
+puts $bad == 0 ? "the sandbox holds" : "#{$bad} things are wrong"
+exit $bad == 0

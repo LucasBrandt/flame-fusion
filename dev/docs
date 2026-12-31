@@ -8,7 +8,8 @@
 #
 # Needs rustc, cargo and the rust-src component. An example only counts if the real rustc accepts
 # it and it behaves; stdout, stderr and exit code are then compared, but no output that differs from
-# one run to the next. rustc's answers are cached.
+# one run to the next. rustc's answers are cached. All of it happens in a sandbox (tests/sandbox.rb).
+require_relative "../tests/sandbox"
 require_relative "reference"
 
 SKIP = %r{/(core_arch|core_simd|simd|intrinsics|os|sys|bench|benches|tests|portable-simd|stdarch|autodiff|contracts)(/|\.rs)|keyword_docs}
@@ -59,6 +60,7 @@ end
 # Lines hidden from readers start with `# `.
 def program(lines) = as_rustdoc(lines.map { |l| l.sub(/^\s*#(?: |$)/, "").sub(/^(\s*)##/, '\1#') })
 
+Sandbox.again(*Comparison.places("docs", update: ARGV.include?("-u")))
 docs = Comparison.new("docs")
 update = !!ARGV.delete("-u")
 show = !!ARGV.delete("-s")

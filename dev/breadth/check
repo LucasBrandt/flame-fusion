@@ -13,9 +13,10 @@
 # What the time limit stops counts as nothing at all. Never change a program because of what Verneuil makes of it.
 #
 # The lines `//# name = version` on top of a program are its dependencies; Cargo.lock has the exact versions of all.
-# This runs build scripts and macros from crates.io, as dev/programs does.
+# This runs build scripts and macros from crates.io, in a sandbox and after the downloads, as dev/programs does.
 require "etc"
 require "fileutils"
+require_relative "../../tests/sandbox"
 require_relative "../../tests/limit"
 require_relative "../../tests/slots"
 require_relative "../../tests/settle"
@@ -37,7 +38,7 @@ names = ARGV.empty? ? every : ARGV
 abort "no such program: #{(names - every).join(", ")}" if (names - every).any?
 
 def write(path, text)
-  FileUtils.mkdir_p(File.dirname(path))
+  FileUtils.mkdir_p(File.dirname(Sandbox.plain(path)))
   File.write(path, text) unless File.exist?(path) && File.read(path) == text
 end
 
@@ -54,16 +55,36 @@ every.each do |n|
   write(File.join(APART, n, "src/main.rs"), source)
 end
 lock = File.join(__dir__, "Cargo.lock")
-[WORK, *every.map { |n| File.join(APART, n) }].each { |dir| FileUtils.cp(lock, dir) } if File.exist?(lock)
+[WORK, *every.map { |n| File.join(APART, n) }].each { |dir| FileUtils.cp(lock, Sandbox.plain(File.join(dir, "Cargo.lock"))) } if File.exist?(lock)
 
 def outcome(out, err, status)
   "exit #{status.exitstatus || 128 + status.termsig}\n--- stdout\n#{out}--- stderr\n#{settle(err)}"
 end
 
+ENV["VERNEUIL"] &&= File.expand_path(ENV["VERNEUIL"])
+NOWHERE = { "CARGO_HOME" => File.join(HOME, "no-registry") }.freeze
+cache = %w[macros build].map { |d| File.join(ENV["VERNEUIL_HOME"], d) }
+FileUtils.mkdir_p([*cache, HOME])
+Sandbox.again(HOME, *cache, *(expect ? [File.join(__dir__, "expected"), lock] : [SCORES])) do
+  if expect
+    said, ok = Limit.both("cargo", "fetch", "--manifest-path", File.join(WORK, "Cargo.toml"), chdir: ROOT, seconds: 900)
+    abort said unless ok.success?
+  else
+    ENV["VERNEUIL"] ||= begin
+      system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
+      File.join(ROOT, "target/release/verneuil")
+    end
+    names.each do |n|
+      said, ok = Limit.both(*CARGO, "fetch", File.join(APART, n), env: NOWHERE, chdir: ROOT, seconds: 600)
+      warn "#{n}: #{said.lines.last}" unless ok.success?
+    end unless landing
+  end
+end
+
 if expect
   env = { "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "-A warnings", "CARGO_BUILD_JOBS" => "4" }
   names.each do |n|
-    log, ok = Slots.hold { Limit.both("cargo", "build", "-q", "-p", "try-#{n}", env:, chdir: WORK, seconds: 900) }
+    log, ok = Slots.hold { Limit.both("cargo", "build", "-q", "--offline", "-p", "try-#{n}", env:, chdir: WORK, seconds: 900) }
     next puts("#{n}: cargo says no:\n#{log.lines.grep(/^error|^ *-->/).first(8).join}") unless ok.success?
     # `file!()` starts at the workspace for cargo, and what we compile is a package by itself.
     said = outcome(*Limit.run(File.join(HOME, "native/debug/try-#{n}"), seconds: 30)).gsub("#{n}/src/main.rs", "src/main.rs")
@@ -73,16 +94,12 @@ if expect
   exit
 end
 
-unless ENV["VERNEUIL"]
-  system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
-end
-ENV["VERNEUIL"] = File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/release/verneuil"))
 FileUtils.mkdir_p(File.join(HOME, "out"))
 
 # [how, reason, more to read]
 def try(name, offline)
   rb = File.join(HOME, "out", "#{name}.rb")
-  out, err, status = Limit.run(*CARGO, "build", "--build-code", *(["--offline"] if offline), "-o", rb, File.join(APART, name), env: { "CARGO_HOME" => File.join(HOME, "no-registry") }, seconds: 120)
+  out, err, status = Limit.run(*CARGO, "build", "--build-code", "--offline", "-o", rb, File.join(APART, name), env: NOWHERE, seconds: 120)
   said = (out + err).scrub.lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).map { |l| l.gsub(%r{/\S*/(?:src|apart)/([^/\s]+/\S*)}, '\1') }
   return ["cut", "", ""] if status.is_a?(Limit::Late)
   return ["missing", "", ""] if offline && err.include?("is needed, but --offline was given")

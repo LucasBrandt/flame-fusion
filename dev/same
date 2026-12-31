@@ -13,6 +13,7 @@
 # Whatever changes in runtime/ shows in every program: --bare leaves the runtime out of the comparison.
 require "digest"
 require "fileutils"
+require_relative "../tests/sandbox"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
 
@@ -32,13 +33,19 @@ def must(*cmd, env: {})
 end
 
 QUICK = { "CARGO_PROFILE_DEV_OPT_LEVEL" => "1", "CARGO_PROFILE_DEV_DEBUG" => "0" }
-unless File.exist?("#{OLD}/verneuil")
-  # (-m: cargo goes by the dates of files, and those of a commit may be older than the last build.)
-  must("sh", "-c", "git archive #{COMMIT} src runtime Cargo.toml Cargo.lock | tar -xm -C #{OLD}")
-  must("cargo", "build", "--manifest-path", "#{OLD}/Cargo.toml", "--target-dir", "#{SAME}/build", env: QUICK)
-  FileUtils.cp("#{SAME}/build/debug/verneuil", "#{OLD}/verneuil")
+CACHE = File.join(MAIN, "target/programs/cache")
+writes = [SAME, *%w[macros build].map { |d| File.join(CACHE, d) }]
+FileUtils.mkdir_p(writes)
+# (The macros and build scripts of crates run in there, as in dev/programs.)
+Sandbox.again(*writes) do
+  unless File.exist?("#{OLD}/verneuil")
+    # (-m: cargo goes by the dates of files, and those of a commit may be older than the last build.)
+    must("sh", "-c", "git archive #{COMMIT} src runtime Cargo.toml Cargo.lock | tar -xm -C #{OLD}")
+    must("cargo", "build", "--manifest-path", "#{OLD}/Cargo.toml", "--target-dir", "#{SAME}/build", env: QUICK)
+    FileUtils.cp("#{SAME}/build/debug/verneuil", "#{OLD}/verneuil")
+  end
+  must("cargo", "build", "--target-dir", "#{SAME}/new", env: QUICK)
 end
-must("cargo", "build", "--target-dir", "#{SAME}/new", env: QUICK)
 BEFORE, NOW = "#{OLD}/verneuil", "#{SAME}/new/debug/verneuil"
 
 # What a compiler makes of something: one hash for each file, or what it said instead.
@@ -61,7 +68,7 @@ def plans
   known, *found = File.readlines(list, chomp: true) if File.exist?(list)
   macros = ->(plan) { File.read(plan).scan(%r{\S*/macros/\S*\.rb}) }
   return found if known == packages.join(" ") && found.all? { |f| File.exist?(f) && macros.(f).all? { |m| File.exist?(m) } }
-  env = { "VERNEUIL" => BEFORE, "VERNEUIL_HOME" => File.join(MAIN, "target/programs/cache"), "CARGO_BUILD_JOBS" => "2" }
+  env = { "VERNEUIL" => BEFORE, "VERNEUIL_HOME" => CACHE, "CARGO_BUILD_JOBS" => "2" }
   packages.map do |dir|
     Thread.new do
       work = File.join(SAME, "programs", File.basename(dir))

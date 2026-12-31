@@ -5,8 +5,11 @@
 #   dev/wild             all of them
 #   dev/wild -v NAMES    just these, with more of what went wrong
 #
-# There is no sandbox. The list is of programs that somebody has read, so a repository that is not exactly at that commit,
-# or was changed since, is refused. Not part of dev/land; dev/wild.scores has the last score of all of them.
+# After the downloads, which run nothing, each step has a sandbox of its own, without any network (tests/sandbox.rb): cargo's build,
+# Verneuil's, which runs macros and build scripts, and every run of a program, which may write in its package and in a directory for
+# temporary files. Still, the list is of programs that somebody has read, so a repository that is not exactly at that commit, or was
+# changed since, is refused. Not part of dev/land; dev/wild.scores has the last score of all of them.
+require_relative "../tests/sandbox"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
 require_relative "../tests/settle"
@@ -21,6 +24,7 @@ HOME = File.join(ROOT, "target/wild")
 LOCKS = File.join(__dir__, "wild.locks")
 ENV["VERNEUIL"] ||= File.join(ROOT, "target/debug/verneuil")
 ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
+CACHE = %w[macros build].map { |d| File.join(ENV["VERNEUIL_HOME"], d) }
 NATIVE_SECONDS = 10
 SECONDS = 300 # of a processor, so that a busy machine changes little
 HANG = 1800 # by the clock
@@ -70,25 +74,47 @@ def package(name, it)
 end
 
 # The files of a package, and what each has in it.
-def files(dir) = Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).select { |f| File.file?(File.join(dir, f)) }.to_h { |f| [f, File.binread(File.join(dir, f))] }
+def files(dir)
+  Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).map { |f| [f, File.join(dir, f)] }.filter_map { |f, at| File.symlink?(at) ? [f, "-> #{File.readlink(at)}"] : File.file?(at) ? [f, File.binread(at)] : nil }.to_h
+end
 
 def target(it) = { nil => it["bin"] ? ["--bin", it["bin"]] : [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t] }
 
+# Runs a command that may write only to these places, and in a new directory for its temporary files.
+def locked(*writes, env: {}, **opts)
+  Dir.mktmpdir("verneuil-wild") do |tmp|
+    Limit.run(*Sandbox.command(tmp, *writes), *yield, env: { **env, "TMPDIR" => File.realpath(tmp) }, **opts)
+  end
+end
+
+# Outside of the sandbox: everything that the builds need. Both read Cargo.toml and Cargo.lock, not the settings that a package could have for cargo.
+def fetch(dir, it)
+  fixed = File.exist?(File.join(LOCKS, "#{File.basename(dir)}.lock")) || it["kind"] == "crates" ? ["--locked"] : []
+  manifest = ["--manifest-path", File.join(dir, "Cargo.toml")]
+  said, ok = Limit.both("cargo", "fetch", *fixed, "--target", TRIPLE, *manifest, chdir: ROOT, seconds: 600)
+  raise "cargo fetch: #{said.lines.grep(/^error/).first}" unless ok.success?
+  Limit.both(RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "fetch", dir, chdir: ROOT, seconds: 600)
+end
+
 def native(dir, it)
   env = { "CARGO_BUILD_JOBS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }
-  locked = File.exist?(File.join(LOCKS, "#{File.basename(dir)}.lock")) || it["kind"] == "crates" ? ["--locked"] : []
-  out, err, ok = Limit.run("cargo", *(it["tests"] ? ["test", "--no-run"] : ["build"]), *target(it), *locked, "--message-format=json", env:, chdir: dir, seconds: 600)
+  out, err, ok = locked(dir, env["CARGO_TARGET_DIR"], env:, chdir: dir, seconds: 600) do
+    ["cargo", *(it["tests"] ? ["test", "--no-run"] : ["build"]), *target(it), "--locked", "--offline", "--message-format=json"]
+  end
   raise "cargo: #{err.lines.grep(/^error/).first}" unless ok.success?
   out.lines.filter_map { |l| JSON.parse(l)["executable"] if l.start_with?("{") }.last or raise "cargo made no program"
 end
 
 def ours(dir, it)
-  rb = File.join(HOME, "#{File.basename(dir)}.rb")
+  rb = File.join(HOME, "out", "#{File.basename(dir)}.rb")
+  FileUtils.mkdir_p(File.dirname(rb))
   FileUtils.rm_f(rb)
   what = it["tests"] == "main" ? ["--bin", it["bin"] || File.basename(dir)] : target(it)
   # (`test` runs what it made, too: only the names, here.)
-  out, _ = Limit.both(RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), it["tests"] ? "test" : "build", "--build-code", *what, "-o", rb, dir, *(%w[-- --list] if it["tests"]), seconds: 300)
-  [(rb if File.exist?(rb)), out]
+  out, err, = locked(dir, rb, *CACHE, seconds: 300) do
+    [RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), it["tests"] ? "test" : "build", "--build-code", "--offline", *what, "-o", rb, dir, *(%w[-- --list] if it["tests"])]
+  end
+  [(rb if File.exist?(rb)), out + err]
 end
 
 # What a program says, how long that takes, and the files that it wrote; `fresh` is its package as it was, so that no run sees what another left.
@@ -99,7 +125,7 @@ def outcome(it, dir, fresh, *cmd, seconds:, **limits)
   input = it["stdin_file"] ? File.read(File.join(SOURCES, it["repo"].tr("/", "-"), it["stdin_file"])) : it["stdin"].to_s
   args = [*it["args"], *("--test-threads=1" if it["tests"])]
   start = Limit.clock
-  out, err, status = Limit.run(*cmd, *args, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **limits, **BARE)
+  out, err, status = locked(dir, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **limits, **BARE) { [*cmd, *args] }
   out = settle(out).sub(/; finished in [\d.]+s$/, "") if it["tests"] # (which has the stderr of a test that failed)
   took = Limit.clock - start
   after = files(dir)
@@ -108,6 +134,7 @@ end
 
 def check(name, it)
   dir = package(name, it)
+  fetch(dir, it)
   bin = native(dir, it)
   fresh = "#{dir}.fresh"
   FileUtils.rm_r(fresh) if File.exist?(fresh)
@@ -136,6 +163,13 @@ end
 
 if $PROGRAM_NAME == __FILE__
   trap("TERM") { exit 1 }
+  unless Sandbox.there?
+    puts "!!! NOT RUN, because there is no #{Sandbox::PROGRAM} here, and what this runs was written by others"
+    exit
+  end
+  Sandbox.one_toolchain
+  TRIPLE = `rustc -vV`[/^host: (.*)/, 1]
+  FileUtils.mkdir_p([File.join(HOME, "native"), *CACHE])
   verbose = ARGV.delete("-v")
   list = YAML.safe_load_file(File.join(__dir__, "wild.list"))
   names = ARGV.empty? ? list.keys : ARGV

@@ -50,6 +50,13 @@ class Comparison
     [@cache, @work].each { |d| FileUtils.mkdir_p(d) }
   end
 
+  # Where a script for these suites writes, for Sandbox.again.
+  def self.places(*names, update: false)
+    dirs = names.flat_map { |name| [File.join(MAIN, "target/#{name}-reference"), File.join(ROOT, "target/#{name}")] }
+    FileUtils.mkdir_p(dirs)
+    dirs + (update ? names.map { |name| File.join(ROOT, "dev/#{name}.failing") } : [])
+  end
+
   def self.run(*cmd, limit: 60, **opts)
     out, err, status = nil
     Dir.mktmpdir do |dir|

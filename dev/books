@@ -11,8 +11,10 @@
 # The books are read as they come with a toolchain (`rustup component add rust-docs`); exits with 3 if no installed one of
 # rustc's version has them. As in dev/docs, an example counts if rustc builds it and it ends by itself, and no output that
 # differs from one run to the next. One that panics or gives back an error counts too. If it has a `#[test]`, its tests are run.
+# All of it happens in a sandbox (tests/sandbox.rb).
 # Left out is what the books themselves mark as `no_run` or `compile_fail`, and translations.
 require "cgi"
+require_relative "../tests/sandbox"
 require_relative "reference"
 
 BOOKS = %w[book reference rust-by-example nomicon edition-guide error_codes]
@@ -52,6 +54,7 @@ def examples(html)
   end
 end
 
+Sandbox.again(*Comparison.places("books", update: ARGV.include?("-u")), without: 3)
 books = Comparison.new("books")
 update = !!ARGV.delete("-u")
 show = !!ARGV.delete("-s")
