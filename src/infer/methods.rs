@@ -117,7 +117,7 @@ impl Cx {
         if around.is_some() && matches!(&recv.kind, ExprKind::Method(_, _, _, _)) {
             self.want = around.clone();
         }
-        let rt = self.infer(recv);
+        let rt = if self.done.remove(&recv.id) { self.types[recv.id].clone() } else { self.infer(recv) };
         self.only_of.set(self.of_std.get(&e.id).copied().unwrap_or(""));
         if let Some(of) = &around {
             self.unify(&rt, of);

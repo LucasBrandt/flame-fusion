@@ -1,0 +1,4 @@
+use std::borrow::Cow; use std::path::Path; use std::ffi::OsStr;
+struct M(u8); impl From<u8> for Box<M> { fn from(x: u8) -> Self { Box::new(M(x)) } }
+fn main() { let s = "hi"; let a = <Box<str>>::from(Cow::Borrowed(s)); let b = <Box<str>>::from(Cow::Owned(s.to_owned())); println!("{a} {b}"); let l: &[i32] = &[1, 2]; let c = Box::<[i32]>::from(Cow::Owned(l.to_owned())); let d: Box<[i32]> = Box::from(Cow::Borrowed(l)); println!("{c:?} {d:?}"); let p = Path::new("x/y"); println!("{:?} {:?}", Box::<Path>::from(Cow::Owned(p.to_owned())), <Box<Path>>::from(Cow::Borrowed(p))); let o = OsStr::new("o"); println!("{:?}", <Box<OsStr>>::from(Cow::Owned(o.to_owned())));
+  let e: Box<str> = Box::from(Cow::Owned(s.to_owned())); println!("{e} {}", Box::<M>::from(4).0); let c = Cow::Owned(s.to_owned()); let f: Box<str> = Box::from(c); println!("{f}"); let n: Box<Cow<str>> = Box::from(Cow::Borrowed("q")); println!("{n}"); }

@@ -611,7 +611,9 @@ impl Cx {
     // `Box::from`, next to an own `impl From<u8> for Box<Mine>`: it can be that one, or any of std's. `into` finds out which.
     pub fn box_from(&self, p: &Path) -> Option<Path> {
         let n = p.canon.len();
-        if n < 2 || p.canon[n - 2] != "Box" || p.canon[n - 1] != "from" || !self.impls.get("From").is_some_and(|l| l.iter().any(|i| is_own(&i.self_ty))) {
+        let std = |t: Option<&Ty>| t.is_some_and(|t| con_name(&strip(t)).starts_with("std::"));
+        let own = |i: &ImplInfo| is_own(&i.self_ty) && !(std(Some(&i.self_ty)) && std(i.args.first())); // (`From<CString> for Box<CStr>`)
+        if n < 2 || p.canon[n - 2] != "Box" || p.canon[n - 1] != "from" || !self.impls.get("From").is_some_and(|l| l.iter().any(own)) {
             return None;
         }
         let names = vec!["Into".to_string(), "into".to_string()];

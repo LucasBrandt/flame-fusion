@@ -1321,6 +1321,19 @@ impl Cx {
             }
             if self.box_from(p).is_some() && args.len() == 1 {
                 let made = self.owner_ty(p);
+                if matches!(&args[0].kind, ExprKind::Path(_) | ExprKind::Call(_, _)) {
+                    // `Box::<str>::from(Cow::Owned(x.to_owned()))`: a Cow of what is to be in the Box.
+                    let t = self.infer(&args[0]);
+                    let whole = [Some(made.clone()), want.clone()].into_iter().flatten().map(|t| self.raw(&t)).find(|t| is_own(t) && self.known(&peel_one(t)));
+                    if let (Ty::Con(n, of), Some(whole)) = (self.raw(&t), whole) {
+                        if n == "Cow" && matches!(self.shallow(&of[0]), Ty::Var(_)) {
+                            self.unify(&of[0], &peel_one(&whole));
+                        }
+                    }
+                    if !has_var(&self.resolved(&t)) {
+                        self.done.insert(args[0].id);
+                    }
+                }
                 self.want = Some(made.clone());
                 let t = self.method(e, &args[0], "into", &Vec::new(), &Vec::new());
                 self.want = None;
