@@ -254,7 +254,11 @@ pub const RUNTIME: [(&str, &str); 12] = [
 fn in_runtime(name: &str) -> bool {
     static NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
-RUNTIME.iter().filter(|(name, _)| *name != "heap").flat_map(|(_, part)| part.split("def ").skip(1)).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]).collect()
+        let parts = || RUNTIME.iter().filter(|(name, _)| *name != "heap").map(|(_, part)| *part);
+        let defined = parts().flat_map(|part| part.split("def ").skip(1)).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]);
+        let readers = parts().flat_map(|part| part.split("\n")).map(str::trim_start).filter(|line| line.starts_with("attr_"));
+        let read = readers.flat_map(|line| line.split(" #").next().unwrap().split(':').skip(1)).map(|word| word.trim_end_matches([',', ' ']));
+        defined.chain(read).collect()
     });
     names.contains(name)
 }

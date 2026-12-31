@@ -361,6 +361,7 @@ impl Cx {
         std::mem::swap(&mut self.opaque, &mut other.opaque);
         std::mem::swap(&mut self.assumed, &mut other.assumed);
         std::mem::swap(&mut self.nevers, &mut other.nevers);
+        std::mem::swap(&mut self.std_hashers, &mut other.std_hashers);
         std::mem::swap(&mut self.adopted, &mut other.adopted);
         self.forget_open();
         std::mem::swap(&mut self.given, &mut other.given);
@@ -442,7 +443,8 @@ impl Cx {
         };
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
-        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "into_iter" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
+        let lends = lends_as(p) && !self.own_trait(&p.canon[0]) && (p.owner.is_none() || !self.sigs[i.callee.sig].user);
+        let as_call = lends || !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "into_iter" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -467,6 +469,12 @@ impl Cx {
             let x = self.spelled_out(e, ps.len(), kind != SelfKind::Static);
             let ExprKind::Closure(params, body, _) = &x.kind else { return unit() };
             let ret = self.fresh();
+            if let (true, Ty::Fn(_, r)) = (lends, &expected) {
+                self.unify(&ret, r);
+            }
+            if let Some(to) = if lends { self.lent_to(p) } else { None } {
+                self.unify(&ret, &to);
+            }
             let t = self.closure(params, body, &Ty::Fn(ps, Box::new(ret)));
             self.types[x.id] = t.clone();
             return if self.low { con1("fnitem", t) } else { t };
@@ -1326,6 +1334,9 @@ impl Cx {
 
     pub(super) fn call_fn(&mut self, e: &Expr, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
         let last = &p.canon[p.canon.len() - 1];
+        if lends_as(p) && args.len() == 1 && p.owner.is_none() && !self.own_trait(&p.canon[0]) {
+            return self.lent_as(e, p, args, want);
+        }
         let mut first = Vec::new();
         if p.canon.len() > 1 && !args.is_empty() {
             let t = self.owner_ty(p);
@@ -1410,6 +1421,14 @@ impl Cx {
             }
             return i.ret;
         }
+        if lends_as(p) && args.len() == 1 && !sig.user {
+            let t = self.infer(&args[0]);
+            if has_var(&self.resolved(&t)) {
+                let of = self.owner_ty(p);
+                self.unify(&strip(&t), &of);
+            }
+            return self.lent_as(e, p, args, Some(i.ret));
+        }
         // Type::method(receiver, args...)
         let rt = self.infer(&args[0]);
         let mut recv = self.own(&rt);
@@ -1464,6 +1483,24 @@ impl Cx {
         self.check_args(&args[1..].to_vec(), &i.params);
         self.solve_pending();
         i.ret
+    }
+
+    // `AsRef::<[u8]>::as_ref(x)` is `x.as_ref()` with that wanted.
+    fn lent_as(&mut self, e: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
+        let to = self.lent_to(p);
+        self.want = to.clone().or(want);
+        let t = self.method(e, &args[0], &p.canon[1], &Vec::new(), &Vec::new());
+        self.want = None;
+        if let Some(to) = to {
+            self.unify(&to, &t);
+        }
+        t
+    }
+
+    fn lent_to(&mut self, p: &Path) -> Option<Ty> {
+        let to = self.lower(p.owner_gens.first()?);
+        let to = self.holes(&to);
+        Some(if p.canon[1].ends_with("mut") { mut_to(to) } else { ref_to(to) })
     }
 
     // `Option::insert(&mut o, 5)` gives a `&mut`: whether that has to be a cell is for a method call to say.

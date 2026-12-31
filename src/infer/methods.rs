@@ -226,7 +226,7 @@ impl Cx {
                 return gives;
             }
         }
-        if let (true, true, true, Some(w)) = (args.is_empty() && !mine, name == "as_ref" || name == "as_mut", self.sigs[res.callee.sig].user, &want) {
+        if let (true, true, true, Some(w)) = (args.is_empty() && !mine, ["as_ref", "as_mut", "borrow", "borrow_mut"].contains(&name), self.sigs[res.callee.sig].user, &want) {
             // `impl AsRef<[T]> for Array<T, N>` and `impl AsRef<[T; 4]>`: what is wanted tells them apart.
             let w = self.resolved(w);
             let mut ids = if has_var(&w) { Vec::new() } else { self.lookup_all(&res.recv, name) };
@@ -242,6 +242,22 @@ impl Cx {
                 res.callee.sig = *id;
             } else if ids.is_empty() && !has_var(&w) && !self.is_user(&con_name(&res.recv)) {
                 res.callee.sig = self.under("Any", name)[0]; // an array as a slice, whatever else the program sees in it
+            }
+        }
+        let open = want.as_ref().is_none_or(|w| has_var(&self.resolved(w)));
+        if args.is_empty() && open && !mine && res.bound.is_none() && ["AsRef", "AsMut", "Borrow", "BorrowMut"].contains(&self.sigs[res.callee.sig].trait_name.as_str()) && self.sigs[res.callee.sig].user {
+            // `match name.as_ref() { "x" => .. }`, next to an `impl AsRef<Raw> for String`: the same.
+            let mut ids = self.lookup_all(&res.recv, name);
+            ids.retain(|i| self.sigs[*i].user && !self.sigs[*i].in_trait && self.sigs[*i].trait_name == self.sigs[res.callee.sig].trait_name);
+            if !ids.is_empty() && !self.is_user(&con_name(&res.recv)) {
+                ids.push(self.under("Any", name)[0]);
+            }
+            if ids.len() > 1 {
+                let to = self.fresh();
+                let gives = if name.ends_with("mut") { mut_to(to) } else { ref_to(to) };
+                self.turned.push((e.id, ids, res.recv.clone(), gives.clone()));
+                self.res.insert(e.id, res);
+                return gives;
             }
         }
         // `let x = 5; x.name(); takes_u8(x)`: which `name` that is shows later.

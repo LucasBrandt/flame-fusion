@@ -254,6 +254,7 @@ pub struct Cx {
     // Variables for a `!`, in low mode or if the program has an impl for that. A value of that type fits anywhere, but an `Option<!>` (true)
     // is nothing else.
     pub nevers: HashMap<usize, bool>,
+    std_hashers: HashSet<usize>, // the variables for a hasher that some type did not name
     assumed: usize, // the line where numbers had to be what they usually are, before all was read
     pub opaque: HashMap<usize, String>, // the tags of `impl Trait`s nobody knows yet, by variable
     adopted: HashMap<String, HashMap<String, Ty>>, // see `adopt`
@@ -386,6 +387,7 @@ impl Cx {
         self.opaque = HashMap::new();
         self.assumed = 0;
         self.nevers = HashMap::new();
+        self.std_hashers = HashSet::new();
         self.adopted = HashMap::new();
         self.forget_open();
     }

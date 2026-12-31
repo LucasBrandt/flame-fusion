@@ -202,6 +202,7 @@ pub struct Gen {
     looked_in: String,                      // where the fields are of what a pattern is about to look at, if that has a name
     parent: Option<(Vec<String>, bool)>,    // the enums around a part of a pattern whose clones may be one, and whether there is one and right around it
     pub clones_code: bool, // something that may hold a closure is cloned
+    pub tables: bool, // some map or set has a hasher that is not std's, and so another class
     pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb
     pub sorts: bool, // some sort needs runtime/sort.rb
     asks_size: bool, // size_hint, or anything else that shows it

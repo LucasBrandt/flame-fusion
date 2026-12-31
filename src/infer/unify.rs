@@ -238,6 +238,7 @@ impl Cx {
             Ty::Var(v) => match self.kinds[*v] {
                 'i' => con("i32"),
                 'f' => con("f64"),
+                _ if self.std_hashers.contains(v) => con("std::RandomState"),
                 _ if self.nevers.contains_key(v) => if self.enums.contains_key(NEVER) { con(NEVER) } else { Ty::Param("!".to_string()) },
                 _ => unit(),
             },
@@ -432,6 +433,9 @@ impl Cx {
                             self.nevers.insert(to, only);
                         }
                     }
+                    if self.std_hashers.contains(&from) {
+                        self.std_hashers.insert(to);
+                    }
                     if let (Some(tag), false) = (self.opaque.get(&from).cloned(), self.opaque.contains_key(&to)) {
                         self.opaque.insert(to, tag);
                     }
@@ -504,6 +508,13 @@ impl Cx {
                 if n == m || seq || cuts(&a) && cuts(&b) && !is_bounds(&a) && !is_bounds(&b) {
                     for (x, y) in xs.iter().zip(ys) {
                         self.unify(x, y);
+                    }
+                    if xs.len() != ys.len() && (n == "HashMap" || n == "HashSet") {
+                        // A type that names no hasher has std's, unless something else says more.
+                        let last = if xs.len() > ys.len() { xs.last() } else { ys.last() };
+                        if let Ty::Var(v) = self.raw(last.unwrap()) {
+                            self.std_hashers.insert(v);
+                        }
                     }
                 } else if n == "Iter" {
                     if let Some(item) = self.item_of(&b) {

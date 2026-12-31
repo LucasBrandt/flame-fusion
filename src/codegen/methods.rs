@@ -1505,6 +1505,7 @@ impl Gen {
         }
         let builder = builder.unwrap_or_else(|| self.default_of(&s));
         let make = self.cx.callee(&s, "build_hasher", &Vec::new())?;
+        self.tables = true;
         let ht = self.cx.project(&s, "Hasher", None).map(|t| self.cx.full(&t))?;
         let body = self.hash_into("k", &args[0], "h", &ht);
         let done = match self.cx.callee(&ht, "finish", &Vec::new()) {

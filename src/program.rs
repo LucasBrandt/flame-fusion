@@ -2006,6 +2006,19 @@ impl Gen {
                     }
                     continue;
                 }
+                if self.tables && (*h == self.core_home("HashMap") || *h == self.core_home("HashSet")) {
+                    // With another hasher than std's, a map is of a class of the runtime.
+                    let (own, parts): (Vec<String>, Vec<String>) = parts.into_iter().partition(|p| plain(p).starts_with("def self."));
+                    if !own.is_empty() {
+                        out.push(format!("class {}\n{}\nend", h, indent(&own.join("\n\n"))));
+                    }
+                    if !parts.is_empty() {
+                        let (all, table) = if *h == self.core_home("HashMap") { ("Rust::OnMaps", "Rust::HashTable") } else { ("Rust::OnSets", "Rust::HashTableSet") };
+                        let both = [h.as_str(), table].map(|c| format!("class {}\n  include {}\nend", c, all)).join("\n\n");
+                        out.push(format!("# With std's hasher and with others.\nmodule {}\n{}\nend\n\n{}", all, indent(&parts.join("\n\n")), both));
+                    }
+                    continue;
+                }
                 let word = if ["Rust::Bool", "Rust::Bounds", "Rust::Cellular"].contains(&h.as_str()) { "module" } else { "class" };
                 out.push(format!("{} {}\n{}\nend", word, h, indent(&parts.join("\n\n"))));
                 // Ruby has two classes for what Rust calls functions.

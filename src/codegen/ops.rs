@@ -556,8 +556,8 @@ impl Gen {
                 if name == con_name(from) || con_name(from) == "Infallible" || (name == "Vec" || name == "VecDeque" || name == "LinkedList") {
                     return s;
                 }
-                // `path_buf.into()` as a `Box<Path>`: both are the same class.
-                if [("std::PathBuf", "std::Path"), ("std::OsString", "std::OsStr")].contains(&(have.as_str(), name.as_str())) {
+                // `path_buf.into()` as a `Box<Path>`, `text.into()` as a `Box<str>`: both are the same class.
+                if [("String", "str"), ("std::PathBuf", "std::Path"), ("std::OsString", "std::OsStr")].contains(&(have.as_str(), name.as_str())) {
                     return s;
                 }
                 die(line, &format!("no conversion from `{}` to `{}`", show(from), show(to)))

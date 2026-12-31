@@ -14,17 +14,31 @@ impl Cx {
     // Which of several `impl Into<..>` it is, as soon as enough is known of what comes out; at the end the first that fits.
     pub(super) fn solve_turned(&mut self, last: bool) {
         for (at, mut ids, on, gives) in std::mem::take(&mut self.turned) {
+            let std = ids.last().copied().filter(|i| self.sigs[*i].owner == "Any");
+            let unknown = std.is_some() && matches!(self.shallow(&strip(&self.shallow(&gives))), Ty::Var(_));
+            if unknown && !last {
+                self.turned.push((at, ids, on, gives));
+                continue;
+            }
             ids.retain(|i| {
                 let s = &self.sigs[*i];
+                if std == Some(*i) || unknown {
+                    return std == Some(*i);
+                }
                 let mut map = HashMap::new();
                 self.matches(&s.self_ty, &on, &mut map) && self.matches(&subst(&s.ret, &map), &gives, &mut map)
             });
+            if std.is_some() && ids.len() > 1 {
+                ids.pop(); // what the program has for it goes first
+            }
             if ids.is_empty() || ids.len() > 1 && !last {
                 self.turned.push((at, ids, on, gives));
                 continue;
             }
             let i = self.inst(ids[0], Some(on), &Vec::new());
-            self.unify(&i.ret, &gives);
+            if std != Some(ids[0]) {
+                self.unify(&i.ret, &gives);
+            }
             if let Some(res) = self.res.get_mut(&at) {
                 res.callee = i.callee;
             }

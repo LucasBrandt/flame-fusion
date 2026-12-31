@@ -7,6 +7,11 @@ pub(super) const AS_METHODS: [&str; 16] = [
     "parse", "try_into", "sum", "product", "collect", "cloned", "copied", "flatten", "transpose", "concat", "join", "connect", "unzip", "or_default", "is", "downcast_mut",
 ];
 
+// Of std's traits for lending something as something else: what is wanted says which impl it is.
+pub(super) fn lends_as(p: &Path) -> bool {
+    p.canon.len() == 2 && matches!((p.canon[0].as_str(), p.canon[1].as_str()), ("AsRef", "as_ref") | ("AsMut", "as_mut") | ("Borrow", "borrow") | ("BorrowMut", "borrow_mut"))
+}
+
 // What Vec has itself; the rest of what std.rsi says about it is of slices.
 pub(super) const OWN_TO_VEC: [&str; 50] = [
     "len", "is_empty", "push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "append", "drain", "retain", "dedup", "split_off",

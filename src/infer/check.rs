@@ -514,7 +514,7 @@ impl Cx {
             _ => {
                 let direct = match &e.kind {
                     ExprKind::Call(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Path(_) => true,
-                    ExprKind::Method(_, name, _, args) => ["into", "try_into"].contains(&name.as_str()) || args.is_empty() && ["as_ref", "as_mut"].contains(&name.as_str()) || args.iter().any(|a| matches!(a.kind, ExprKind::Closure(_, _, _))),
+                    ExprKind::Method(_, name, _, args) => ["into", "try_into"].contains(&name.as_str()) || args.is_empty() && ["as_ref", "as_mut", "borrow", "borrow_mut"].contains(&name.as_str()) || args.iter().any(|a| matches!(a.kind, ExprKind::Closure(_, _, _))),
                     _ => false,
                 };
                 // `Iter` stands for "anything iterable", so it says nothing about the value itself.
