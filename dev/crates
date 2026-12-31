@@ -38,7 +38,9 @@ SLOW = File.join(__dir__, "crates.slow")
 slow = File.exist?(SLOW) ? File.readlines(SLOW, chomp: true).map(&:split) : []
 only, slow = slow.partition { |row| row[1].start_with?("--") }
 ONLY = LANDING ? only.to_h { |name, *flags| [name, flags] } : {}
-SKIP = LANDING || TIMING ? slow.group_by(&:first).transform_values { |all| all.map(&:last).uniq } : {}
+# What fails natively, too, if chance has it: in 1.12.0 the words of "0ℹ" are others backwards (rustc and we say the same of 27,000 strings).
+LUCK = { "unicode-segmentation" => %w[quickcheck_forward_reverse_words] }.freeze
+SKIP = LUCK.merge(LANDING || TIMING ? slow.group_by(&:first).transform_values { |all| all.map(&:last).uniq } : {}) { |_, a, b| a | b }
 HANG = 7200 # by the clock, for all of a crate
 load File.join(ROOT, "bin/verneuil-cargo")
 Registry.offline = LANDING
