@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher, DefaultHasher, BuildHasher, RandomState};
 use std::io::{Read, Write, BufRead, Cursor, Seek, SeekFrom};
 use std::fmt::Write as W;
 #[derive(Hash)] struct S(u8, String);
-struct Mine(u64); impl Hasher for Mine { fn finish(&self) -> u64 { self.0 } fn write(&mut self, b: &[u8]) { for x in b { self.0 = self.0 * 31 + *x as u64; } } }
+struct Mine(u64); impl Hasher for Mine { fn finish(&self) -> u64 { self.0 } fn write(&mut self, b: &[u8]) { for x in b { self.0 = self.0.wrapping_mul(31) + *x as u64; } } }
 fn feed<H: Hasher>(h: &mut H) { 7u8.hash(h); S(1, "s".into()).hash(h); h.write_u8(3); [1u8, 2].hash(h); u16::hash_slice(&[1, 2], h); "x".hash(h); (1u8, 'c').hash(h); vec![1u32].hash(h); Some(3i64).hash(h); }
 fn out<T: Write>(w: &mut T) { w.write_all(b"ab").unwrap(); write!(w, "{}", 5).unwrap(); w.by_ref().write(b"c").unwrap(); w.flush().unwrap(); }
 fn inn<T: Read>(r: &mut T) -> String { let mut b = [0; 2]; r.read_exact(&mut b).unwrap(); let mut s = String::new(); r.by_ref().take(3).read_to_string(&mut s).unwrap(); let mut v = vec![]; r.read_to_end(&mut v).unwrap(); format!("{:?} {} {:?}", b, s, v) }
