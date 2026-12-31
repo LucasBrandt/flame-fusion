@@ -2045,7 +2045,7 @@ impl Cx {
                     || self.known_as(ty).is_some_and(|t| !t.starts_with('&') && !t.starts_with('='))
             };
             let mut t = match &start {
-                Ty::Ref(x) if name == "clone" && itself(x) => start.clone(),
+                Ty::Ref(x) if name == "clone" && (is_mark(&place, "Pin") || itself(x)) => start.clone(), // (of a `Pin<&T>`, only the reference)
                 Ty::Ref(x) | Ty::RefMut(x) => {
                     chain.push(self.shallow(x));
                     self.shallow(x)

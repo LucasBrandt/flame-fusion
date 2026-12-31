@@ -8,16 +8,16 @@ require "rbconfig"
 # What a closure captures of a value if it only mentions some of its fields.
 module Parted
   # Paths to the fields to move out of this, and to those to copy.
-  def part(*moved, copy: [], dup: [])
+  def part(*moved, copy: [], dup: [], ways: [])
     hollow.tap do |it|
       moved.each { |path| it.adopt_part(self, *path, &:move_out) }
-      Rust.all_made(*dup.map { |path| -> { copy_part(path) } }).zip(dup) { |x, path| it.adopt_part(self, *path) { x } } unless dup.empty?
+      Rust.all_made(*dup.each_with_index.map { |path, i| -> { copy_part(path, ways.fetch(i, true)) } }).zip(dup) { |x, path| it.adopt_part(self, *path) { x } } unless dup.empty?
       copy.each { |path| it.adopt_part(self, *path) { |from, name| from.look_in(name).bit_dup } }
     end
   end
 
   def take_part((*way, name)) = way.inject(self) { |x, n| x.look_in(n) }.move_out(name)
-  def copy_part(path) = Array(path).inject(self) { |x, name| x.look_in(name) }.deep_dup
+  def copy_part(path, way) = Rust.dup_parts(Array(path).inject(self) { |x, name| x.look_in(name) }, way)
 
   # The block runs with the parts of `own` that these paths lead to in their places here.
   def with_parts(own, *paths)
@@ -1426,7 +1426,7 @@ module Rust
     def replace(other) = (other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }; self)
 
     def self.from_fn(&f) = Puller.new(nil, f)
-    def self.successors(first, &f) = Successors.new(first, f)
+    def self.successors(first, parts = true, &f) = Successors.new(first, f).mine(parts)
 
     attr_accessor :owned
 
@@ -1463,8 +1463,9 @@ module Rust
     def fit(size, align) = !(was = in_place?) || was == true || size > 0 && was[0] >= size && was[1] == align ? self : anew
     def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop_parts(x, @owned) : nil
 
-    # Marks one whose items are nobody else's, so that a clone of it needs clones of them.
-    def mine = (@mine = true; self)
+    # Marks one whose items are nobody else's, so that a clone of it needs clones of them. (`parts` as for Rust.dup_parts.)
+    def mine(parts = true) = (@mine = parts; self)
+    def anew(x) = Rust.dup_parts(x, @mine.nil? || @mine)
 
     # TrustedLen, and TrustedRandomAccess: std takes shortcuts with these that closures can notice.
     # An owning iterator is only `:mostly` the latter.
@@ -2043,7 +2044,9 @@ module Rust
     end
 
     def fork
-      @a, @i, @j = rest_array.deep_dup, 0, @j - @i if @mine || @owned
+      return unless @mine || @owned
+      items = rest_array
+      @a, @i, @j = @mine == true || !@mine ? items.deep_dup : items.map { |x| anew(x) }, 0, @j - @i
     end
 
     def release = toss_rest
@@ -2756,7 +2759,7 @@ module Rust
   class Successors < Iter
     def initialize(first, f) = (@cur, @f = first, f)
     def hint = @cur.some? ? [1, nil] : [0, 0]
-    def fork = (@cur = @cur.deep_dup; super)
+    def fork = (@cur = @cur.map { |x| anew(x) } if @cur.some?; super)
     def release
       toss(@cur.unwrap) if @cur.some?
     ensure
@@ -3632,7 +3635,7 @@ module Rust
 
     def fork
       super
-      @peeked &&= [@mine ? @peeked[0].deep_dup : @peeked[0]]
+      @peeked &&= [DONE.equal?(@peeked[0]) ? DONE : anew(@peeked[0])]
     end
 
     def release
@@ -3765,7 +3768,7 @@ module Rust
     def ask(x) = @state ? @f.call(@by_cell ? @state : @state.v, x) : @f.call(x)
     def fold_each(&) = try_each(&)
     def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }
-    def fork = (super; @state &&= @state.deep_dup)
+    def fork = (super; @state &&= Cell.new(anew(@state.v)))
     def holding(parts) = (@holding = parts; self)
     def release
       super
@@ -4000,7 +4003,7 @@ module Rust
 
     def fork
       return unless @mine || @owned
-      pairs = rest_array.deep_dup
+      pairs = rest_array.map { |x| anew(x) }
       @f, @i, @j = pairs.method(:[]), 0, pairs.size
     end
   end

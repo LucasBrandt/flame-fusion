@@ -290,7 +290,7 @@ impl Gen {
                     "Vec", "Array", "VecDeque", "LinkedList", "Option", "Result", "tuple", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "BinaryHeap", "Reverse", "Cell",
                     "RefCell", "Bound", "Poll", "Cow", "OnceCell", "OnceLock", "ManuallyDrop", "ControlFlow", "Range", "RangeInclusive", "RangeFrom", "RangeTo", "RangeToInclusive", HELD,
                 ];
-                if n == "Box" {
+                if n == "Box" || n == "Pin" {
                     return self.dup_parts(&args[0]);
                 }
                 if self.boxes_clone && is_dyn(t) {
@@ -471,9 +471,14 @@ impl Gen {
 
     // Whoever clones an iterator that has its items to itself clones the items, and `zip` cannot look ahead in it.
     pub(super) fn keeping(&mut self, s: String, t: &Ty) -> String {
-        match t {
-            Ty::Con(n, args) if n == "Iter" && (self.zips || self.clones && !self.cx.is_copy(&args[0])) && !s.contains(".owning") => format!("{}.mine", atom(&s)),
-            _ => s,
+        let Ty::Con(n, args) = t else { return s };
+        if n != "Iter" || !self.zips && !self.clones {
+            return s;
+        }
+        match if self.clones { self.dup_parts(&self.cx.exact(&args[0])) } else { None } {
+            Some(parts) => format!("{}.mine({})", atom(&s), parts),
+            None if (self.zips || !self.cx.is_copy(&args[0])) && !s.contains(".owning") => format!("{}.mine", atom(&s)),
+            None => s,
         }
     }
 

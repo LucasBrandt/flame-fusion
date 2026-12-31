@@ -37,6 +37,7 @@ pub struct Step {
 pub struct Captured {
     pub root: usize,
     pub path: Vec<String>,
+    pub ty: Ty,
     pub by: Use,
     pub copy: bool,
     pub spent: bool, // moved on, and not only looked at
@@ -108,7 +109,7 @@ impl Cx {
         self.places_held(e).0.into_iter().map(|(p, by)| {
             let open = p.steps.iter().position(|s| s.field == "*").unwrap_or(p.steps.len());
             let ty = p.steps.get(open).map_or(&p.ty, |s| &s.of);
-            Captured { root: p.root, by, copy: self.is_copy(ty), spent: p.spent, path: p.steps[..open].iter().map(|s| s.field.clone()).collect() }
+            Captured { root: p.root, by, copy: self.is_copy(ty), spent: p.spent, ty: ty.clone(), path: p.steps[..open].iter().map(|s| s.field.clone()).collect() }
         }).collect()
     }
 

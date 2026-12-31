@@ -546,6 +546,16 @@ impl Gen {
                 return format!("{}{}", self.fill(&sig, recv, callee, args, ret), how);
             }
         }
+        if sig.owner == "iter" && ["once", "successors"].contains(&sig.name.as_str()) && self.clones {
+            if let Some(parts) = self.dup_parts(&payload(&made)[0]) {
+                let mut sig = sig.clone();
+                let more = sig.name == "successors";
+                sig.name = "repeat_with".to_string();
+                let s = self.fill(&sig, recv, callee, args, ret);
+                // (The block of `successors` is still to come.)
+                return if more { format!("{}, {})", s.strip_suffix(')').unwrap(), parts) } else { format!("{}.mine({})", s, parts) };
+            }
+        }
         if sig.owner == "Cow" && (sig.name == "into_owned" || sig.name == "to_mut") {
             let holder = strip(&self.cx.full(&callee.self_ty));
             if let Some(own) = self.own_to_owned(&holder) {

@@ -902,8 +902,12 @@ impl Gen {
         };
         // Adapters over owned items have to drop the ones nobody looks at.
         let own = match args.first().map(|a| self.own_ty(a)) {
-            Some(state) if name == "scan" && sig.owner == "Iter" && self.needs_drop(&state) => {
-                format!("{}.holding({})", own, self.drop_parts(&state).unwrap_or("true".to_string()))
+            Some(state) if name == "scan" && sig.owner == "Iter" && (self.clones || self.needs_drop(&state)) => {
+                let own = match if self.clones { self.dup_parts(&state) } else { None } {
+                    Some(parts) => format!("{}.mine({})", own, parts),
+                    None => own,
+                };
+                if self.needs_drop(&state) { format!("{}.holding({})", own, self.drop_parts(&state).unwrap_or("true".to_string())) } else { own }
             }
             _ => own,
         };
@@ -1272,7 +1276,10 @@ impl Gen {
                 return if self.own_ways { format!("{}.on_loan", atom(r)) } else if self.lends_iters() { format!("{}.lend", atom(r)) } else { r.to_string() };
             }
             "by_ref" if self.lends_iters() => return format!("{}.lend", atom(r)),
-            "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
+            "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => {
+                let parts = self.dup_parts(&payload(&recv_ty)[0]).unwrap_or("true".to_string());
+                return format!("{}.peekable({})", atom(r), parts);
+            }
             "partition" if con_name(&payload(out)[0]) != "Vec" => {
                 let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
                 let call = self.with_block(&res.callee, r, args, out);

@@ -939,6 +939,10 @@ impl Cx {
                 }
             }
             if let (None, Some(a), false) = (&p.owner, args.first(), self.traits.contains_key(&named)) {
+                if let Some(whose) = if named == "Clone" && last == "clone" { self.cloned_by(None, args) } else { None } {
+                    // That a `&Rc<T>` is copied, and not the Rc, only the type says.
+                    return self.inst(self.under("Any", "clone")[0], Some(whose), &p.gens);
+                }
                 // `BorrowMut::<[u32]>::borrow_mut(&mut x)`: one of std's traits, on a type of ours.
                 let t = strip(&self.tagged(a));
                 let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
@@ -1061,7 +1065,6 @@ impl Cx {
                 }
             }
             if let ("clone", Some(whose)) = (last.as_str(), self.cloned_by(if real == "Clone" && p.owner.is_none() { None } else { Some(&ty) }, args)) {
-                // That a `&Rc<T>` is copied, and not the Rc, only the type says.
                 return self.inst(self.under("Any", "clone")[0], Some(whose), &p.gens);
             }
             if !ids.is_empty() {
@@ -1201,7 +1204,11 @@ impl Cx {
             (None, Some(Ty::Ref(x))) => *x,
             _ => return None,
         };
-        if matches!(self.raw(&whose), Ty::Ref(_)) { Some(whose) } else { None }
+        let led = match self.raw(&whose) {
+            t if is_mark(&t, "Pin") => self.raw(&peel_one(&t)),
+            t => t,
+        };
+        if matches!(led, Ty::Ref(_)) { Some(whose) } else { None }
     }
 
     pub(super) fn arity(&self, name: &str) -> usize {

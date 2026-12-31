@@ -651,7 +651,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
   blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).
-- An iterator or a closure that is cloned copies what is in the Boxes that it holds without asking an `impl Clone for Box<dyn Tr>`, as the usual impl does.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

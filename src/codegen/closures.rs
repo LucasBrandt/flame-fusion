@@ -24,13 +24,14 @@ pub(super) struct Taken {
     pub spent: bool, // gone once the closure has run
     pub shares: bool, // it uses other parts of the same variable where they are
     pub vacates: bool, // something else comes there, and somebody has the address
+    pub ways: String, // see `ways_to_clone`
 }
 
 impl Taken {
     pub(super) fn whole(name: &str, ty: Ty) -> Taken {
         let plain = matches!(ty, Ty::Ref(_)) || is_int(&con_name(&ty)) || is_float(&con_name(&ty));
         let again = if plain { name.to_string() } else { format!("{}.deep_dup", name) };
-        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false, vacates: false }
+        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false, vacates: false, ways: String::new() }
     }
 }
 
@@ -115,6 +116,15 @@ impl Gen {
         self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| (x.is_mut || x.pinned) && x.ruby == *n))) || self.leaving.iter().any(|l| l.0 == e.id) || self.cx.edition(e.id) < 2021 || !stays && self.found.is_known("closures")
     }
 
+    // How a clone of the closure gets its own of the parts of a variable that it has moved into it, where `deep_dup` is not it.
+    fn ways_to_clone(&mut self, own: &Vec<&Captured>) -> String {
+        let ways: Vec<Option<String>> = own.iter().filter(|h| !h.copy).map(|h| self.dup_parts(&self.cx.exact(&h.ty))).collect();
+        if ways.iter().all(|w| w.is_none()) {
+            return String::new();
+        }
+        format!(", ways: [{}]", ways.into_iter().map(|w| w.unwrap_or("true".to_string())).collect::<Vec<_>>().join(", "))
+    }
+
     // What a closure or an `async` block takes along, variable by variable, in the order that it is dropped in: as they come up.
     pub(super) fn takes_along(&mut self, e: &Expr) -> Vec<Taken> {
         let held = self.cx.captured(e);
@@ -139,6 +149,7 @@ impl Gen {
                 all_copy: own.iter().all(|h| h.copy),
                 shares: !others.is_empty(),
                 spent: own.iter().any(|h| h.spent),
+                ways: if self.found.is_known("closures") { self.ways_to_clone(&own) } else { String::new() },
                 ..Taken::whole(&name, t)
             });
             roots.push(root);
@@ -189,6 +200,7 @@ impl Gen {
         let mut guards: Vec<String> = Vec::new();
         let mut owned: Vec<String> = Vec::new();
         let mut all_copy = true;
+        let all_known = self.found.is_known("closures");
         for t in taken {
             let mut n = t.name;
             if self.stateless.contains(&n) {
@@ -207,7 +219,7 @@ impl Gen {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
-            let mut anew = t.again;
+            let mut anew = if t.parts.is_none() && all_known && t.ty != unit() { self.dup_with(&n, &t.ty, "deep_dup") } else { t.again };
             args.push(match &t.parts {
                 Some((moved, copied)) if drops || is_mut && matches!(t.ty, Ty::Con(_, _)) => {
                     let copies = if copied.is_empty() { String::new() } else { format!("{}copy: [{}]", if moved.is_empty() { "" } else { ", " }, copied) };
@@ -225,7 +237,7 @@ impl Gen {
                         }
                         n = own;
                     }
-                    anew = format!("{}.part({}{})", n, if moved.is_empty() { String::new() } else { format!("dup: [{}]", moved) }, copies);
+                    anew = format!("{}.part({}{})", n, if moved.is_empty() { String::new() } else { format!("dup: [{}]{}", moved, t.ways) }, copies);
                     part
                 }
                 _ if t.vacates => vacate(&n, &t.ty),
