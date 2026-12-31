@@ -45,6 +45,7 @@ other/two: outlined::two at src/other/two.rs:2
 other/three: outlined::three at src/other/three.rs:2
 other/four: outlined::four at src/other/four.rs:2
 on: outlined::it at src/other/on.rs:3
+on: outlined::it at src/other/on.rs:3
 the function's the function's made lifted hello
 7
 { #[path = "module.rs"] mod a; }
@@ -72,5 +73,5 @@ asking/around: outlined::asking::around::inner at src/asking/around/around.rs:2
 mod around { #[path = "around.rs"] pub mod inner; }
 from a function
 inc/near: outlined::n at src/inc/near.rs:2
-5
+127
 true

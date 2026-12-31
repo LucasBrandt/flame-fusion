@@ -124,6 +124,13 @@ fn off() {
     #[path = "other/on.rs"]
     mod it;
     it::hello();
+    {
+        #[path = "other/on.rs"]
+        mod it;
+        #[path = "other/off.rs"]
+        mod it;
+        it::hello();
+    }
 }
 
 fn shadowed() {
@@ -206,8 +213,7 @@ fn selected() {
 }
 
 fn needs() {
-    #[path = "other/needs.rs"]
-    mod n;
+    mods!("other/needs.rs" n);
     n::hello();
 }
 

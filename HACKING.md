@@ -420,6 +420,10 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   its byte range; a
   call_site token has the edition of the caller; None groups around single tokens get lost when one
   `macro_rules!` passes them to the next.
+- A module in a function (`mod a { .. }`, `#[path = ".."] mod b;`) is walked, and its file read, only when the parser comes to its block and the macros on it
+  have run (`Parser::block_items`): macros see `mod b;`. `look_ahead` has read those files once before, since what they mention of std and other crates
+  has to be there before anything is parsed. Where a module's files are is a `Place`, whose number the `{` of a walked module carries as its suffix.
+  In a block the way starts at the directory of the file (or inline module) around it: `fn f() { mod a { #[path = "b.rs"] mod b; } }` in `src/flat.rs` means `src/a/b.rs`.
 - `Tok.whole` on the first token of what a macro matched as `$e:expr`, `$t:ty` and so on says how many tokens belong
   to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like.
 - A macro that another macro wrote has marks on its tokens already; what it writes gets a new mark whose parent is the

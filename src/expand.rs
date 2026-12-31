@@ -530,6 +530,7 @@ impl Parser {
             self.patient = left != stuck;
             stuck = left;
         }
+        self.mods.scan(&self.toks, self.pos, end, self.cur);
         self.mods.unread = false;
     }
 
@@ -575,7 +576,6 @@ impl Parser {
             i = from + made.len();
             end = end + i - it.end;
             self.toks.splice(from..it.end, made);
-            self.mods.scan(&self.toks, from, i, self.cur);
         }
         end
     }
@@ -620,7 +620,7 @@ impl Parser {
         };
         // rustc does not see these either.
         let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
-        self.rich_fns = self.rich_fns || ["  mod ", "{ mod ", "] mod ", "  pub mod ", " #[macro_export]"].iter().any(|s| text.contains(s));
+        self.rich_fns = self.rich_fns || ["  mod ", "{ mod ", "] mod ", "  pub mod ", " #[macro_export]", ".rs\""].iter().any(|s| text.contains(s));
         let base = add_file(path);
         note_text(base, &text);
         let krate = &self.mods.crates[self.mods.krate];
@@ -972,20 +972,32 @@ impl Parser {
     }
 
     // Modules in functions are for `block_items` to walk, once the macros around them have seen them. But what there is of macros for everybody is
-    // needed now, and so is whatever the files of such modules mention.
+    // needed now, and so is whatever the files of such modules mention, or of an `include!`. Any other macro may do the same with a file's name.
     fn look_ahead(&mut self, toks: &Vec<Tok>, from: usize, to: usize, place: &Place) {
         let mut i = from;
         while i < to {
-            if !is(toks, i, "#") && !is(toks, i, "mod") {
-                // What a macro is given means nothing before it is expanded, but a file it names may be wanted.
-                let call = toks[i].kind == T::Ident && is(toks, i + 1, "!") && !KEYWORDS.contains(&toks[i].text.as_str());
-                let open = if call && toks[i + 2].kind == T::Ident { i + 3 } else { i + 2 };
-                i += 1;
-                if call && ["(", "[", "{"].iter().any(|b| is(toks, open, b)) {
-                    let end = group_end(toks, open);
-                    i = if (open..end).any(|k| is(toks, k, "[") && is(toks, k + 1, "path") && is(toks, k + 2, "=")) { open } else { end };
+            match toks[i].text.as_str() {
+                "#" | "mod" => {}
+                "!" => {
+                    // What a macro is given means nothing before it is expanded.
+                    let name = &toks[i - 1];
+                    let open = if toks.get(i + 1).is_some_and(|t| t.kind == T::Ident) { i + 2 } else { i + 1 };
+                    i += 1;
+                    if name.kind == T::Ident && !KEYWORDS.contains(&name.text.as_str()) && ["(", "[", "{"].iter().any(|b| is(toks, open, b)) {
+                        let only_text = name.text == "include_str" || name.text == "include_bytes";
+                        i = group_end(toks, open);
+                        for t in toks[open..i].iter().filter(|t| !only_text && t.kind == T::Str && t.text.ends_with(".rs")) {
+                            i = open;
+                            self.read_ahead(Place::next_to(&place.at(&t.text)));
+                            self.read_ahead(Place::next_to(&format!("{}/{}", parent_dir(&file_path(t.line)), t.text)));
+                        }
+                    }
+                    continue;
                 }
-                continue;
+                _ => {
+                    i += 1;
+                    continue;
+                }
             }
             let start = macro_attrs(toks, i).0;
             let at = visibility(toks, start).1;
@@ -1007,15 +1019,19 @@ impl Parser {
                 let name = toks[at + 1].text.trim_start_matches("r#");
                 if !file {
                     self.look_ahead(toks, brace + 1, end - 1, &place.inside(name, attrs.text("path")));
-                } else if let Some(inside) = place.file_of(name, attrs.text("path")).filter(|p| std::path::Path::new(&p.file).is_file()) {
-                    if !self.ahead.iter().any(|a| a.0 == inside.file) {
-                        let body = self.read_source(&inside.file);
-                        self.ahead.push((inside.file.clone(), body.clone()));
-                        self.look_ahead(&body, 0, body.len(), &inside);
-                    }
+                } else if let Some(inside) = place.file_of(name, attrs.text("path")) {
+                    self.read_ahead(inside);
                 }
             }
             i = end;
+        }
+    }
+
+    fn read_ahead(&mut self, inside: Place) {
+        if std::path::Path::new(&inside.file).is_file() && !self.ahead.iter().any(|a| a.0 == inside.file) {
+            let body = self.read_source(&inside.file);
+            self.ahead.push((inside.file.clone(), body.clone()));
+            self.look_ahead(&body, 0, body.len(), &inside);
         }
     }
 

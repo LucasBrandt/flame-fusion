@@ -50,7 +50,7 @@ pub struct Parser {
     pub mark_parents: HashMap<usize, usize>, // of macros that macros wrote: whose expansion that was
     pub call: Tok, // the name in the macro call being expanded
     pub bridge: Bridge,
-    pub rich_fns: bool, // may there be a module in a function, or an exported macro?
+    pub rich_fns: bool, // may there be a module in a function, an exported macro, or the name of a file?
     pub byte: usize, // the last `b'x'`: which expression that is
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
     pub patient: bool, // they may still turn out to be macros, so leave what they are on alone

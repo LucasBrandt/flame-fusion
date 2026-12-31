@@ -1,5 +1,5 @@
-# 983 of 989 pass, 6 rejected, 0 wrong of rust-1.101.0
-# compiled only: 2004 of 2020 pass, 15 rejected, 1 refused while running, 0 wrong
+# 984 of 989 pass, 5 rejected, 0 wrong of rust-1.101.0
+# compiled only: 2005 of 2020 pass, 14 rejected, 1 refused while running, 0 wrong
 anon-params/anon-params-edition-hygiene.rs reject: error: expected `:`, found `)`
 asm/asm-with-nested-closure.rs reject: error: there is no assembler in Ruby
 asm/binary_asm_labels_allowed.rs reject: error: there is no assembler in Ruby
@@ -14,11 +14,9 @@ impl-trait/in-ctfe/array-len-size-of.rs reject: error: `returns_opaque` is not a
 impl-trait/method/resume-without-personality-issue-159980.rs reject: error: cannot infer the receiver type of `.method()`; add an annotation
 imports/remove-unused-private-import-errors.rs#keep reject: error: cannot find `Ident`, or Verneuil has not learned it yet
 lint/non-local-defs/exhaustive-trait.rs reject: error: `PartialEq` for a reference, and not for what is behind it, is not supported
-lint/use-redundant/use-redundant-issue-78894.rs reject: error: cannot find macro `bar1!` in this scope, or Verneuil has not learned it yet
 macros/expand-full-asm.rs reject: error: there is no assembler in Ruby
 macros/macro-expanded-include/test.rs reject: error: there is no assembler in Ruby
 macros/out-of-scope-calls-false-positives.rs reject: error: there is no assembler in Ruby
 parser/ty-path-followed-by-single-colon.rs reject: error: expected identifier, found `:`
-proc-macro/modules-in-input.rs reject: error: expected `{`, found `;`
 symbol-names/const-in-global-asm.rs reject: error: there is no assembler in Ruby
 traits/next-solver/coercion/unsize-coercion-recursion-limit.rs reject: error: no default value for `dyn Send`
