@@ -939,7 +939,9 @@ impl Modules {
                     }
                     let mut old = None;
                     if t.under.is_some_and(|by| g.late || !near || self.reaches(m, by)) {
-                        gone.push((t.canon.clone(), order, g.scope.max(t.scope)));
+                        if near && !g.late && self.type_scope(m, &t.name).is_none_or(|(_, since)| order < since) {
+                            gone.push(Named { scope: g.scope.max(t.scope), order, under: Some(0), took: None, ..t.clone() });
+                        }
                         continue;
                     }
                     if g.late {
@@ -1005,13 +1007,17 @@ impl Modules {
         }
         // One of two imports that bring the same trait has lost it again to something late. If that was the first it is gone, or else
         // it is still seen as far as that one made it.
-        for (canon, order, scope) in gone {
-            if let Some(at) = out.iter().position(|o| o.canon == canon && o.order > 0) {
-                if order < out[at].order {
+        for lost in gone {
+            if let Some(at) = out.iter().position(|o| o.canon == lost.canon && o.name == lost.name && o.order > 0 && o.under != Some(0)) {
+                if lost.order < out[at].order {
                     out.remove(at);
                 } else {
-                    out[at].scope = out[at].scope.min(scope);
+                    out[at].scope = out[at].scope.min(lost.scope);
+                    continue;
                 }
+            }
+            if !out.iter().any(|o| o.canon == lost.canon && o.under == Some(0) && o.name == lost.name) {
+                out.push(lost); // whoever imports that has to know
             }
         }
         let out = Rc::new(out);
@@ -1496,7 +1502,7 @@ impl Modules {
                 trail.early = 0;
                 let later = self.lookup(m, &full, as_mod, trail);
                 (trail.early, trail.upto) = (module.krate + 1, upto);
-                if later.is_some_and(|f| inside || !self.lacks(&f)) {
+                if later.is_some_and(|f| self.reaches(m, trail.scopes[at]) && (inside || !self.lacks(&f))) {
                     return None;
                 }
             }

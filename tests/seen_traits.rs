@@ -431,10 +431,95 @@ mod xq {
         ask();
     }
 }
+mod wo {
+
+    macro_rules! w { () => { struct D; } } w!();
+    pub use crate::wo::m6::*;
+    pub mod m6 { pub(crate) trait D { fn tell() -> i32 { 7 } } impl D for u8 {} }
+    mod m13 { pub mod g { pub use crate::wo::m27::*; } pub mod m25 { pub(crate) trait C { fn tell() -> i32 { 26 } } impl C for u8 {} } }
+    mod m27 { pub use crate::wo::*; pub use crate::wo::m13::m25::*; pub mod m29 { pub(crate) use crate::wo::m13::g::*; pub(super) use crate::wo::m6::*; pub fn a() -> i32 { u8::tell() } } }
+    pub fn main() { println!("{}", m27::m29::a()); }
+}
+mod wp {
+    use crate::wp::m12::*;
+    mod m4 { pub fn who() -> i32 { 4 }
+    pub use crate::wp::m4::m6::*;
+    pub mod m6 { pub fn who() -> i32 { 6 }
+    macro_rules! w11 { () => { fn A() -> i32 { 10 } } } w11!();
+    use crate::wp::m16::g as A;
+    pub use crate::wp::*;
+    pub fn ask_m4_m6() {
+    }
+    }
+    pub fn ask_m4() { self::m6::ask_m4_m6();
+        println!("{}", A());
+    }
+    }
+    mod m12 { pub fn who() -> i32 { 12 }
+    pub(super) fn A() -> i32 { 13 }
+    pub fn ask_m12() {
+    }
+    }
+    pub mod m16 { pub fn who() -> i32 { 16 }
+    const g: i32 = 17;
+    pub mod g { pub fn who() -> i32 { 20 }
+    pub fn ask_m16_g() {
+    }
+    }
+    pub fn ask_m16() { self::g::ask_m16_g();
+    }
+    }
+    pub fn ask() { self::m4::ask_m4(); self::m12::ask_m12(); self::m16::ask_m16();
+    }
+    pub fn main() {
+        ask();
+    }
+}
+mod wr {
+    pub struct Told<const N: i32>; impl<const N: i32> Told<N> { pub fn id() -> i32 { N } }
+    pub mod m4 { pub fn who() -> i32 { 4 }
+    trait C { const TOLD: i32 = 7; fn told(&self) -> i32 { 7 } fn tell() -> i32 { 7 } } impl C for u8 {}
+    pub use crate::wr::m4::m8::*;
+    pub(super) mod m8 { pub fn who() -> i32 { 8 }
+    macro_rules! w11 { () => { pub trait C { const TOLD: i32 = 10; fn told(&self) -> i32 { 10 } fn tell() -> i32 { 10 } } impl C for u8 {} } } w11!();
+    pub use crate::wr::m4::m13::*;
+    pub fn ask_m4_m8() {
+    }
+    }
+    pub mod m13 { pub fn who() -> i32 { 13 }
+    pub trait C { const TOLD: i32 = 16; fn told(&self) -> i32 { 16 } fn tell() -> i32 { 16 } } impl C for u8 {}
+    pub fn ask_m4_m13() {
+    }
+    }
+    pub fn ask_m4() { self::m8::ask_m4_m8(); self::m13::ask_m4_m13();
+    }
+    }
+    mod m18 { pub fn who() -> i32 { 18 }
+    pub(super) mod m22 { pub fn who() -> i32 { 22 }
+    pub use crate::wr::m4::m13::*;
+    pub use crate::wr::m4::*;
+    pub fn ask_m18_m22() {
+        println!("{}", 5u8.told());
+    }
+    }
+    pub fn ask_m18() { self::m22::ask_m18_m22();
+    }
+    }
+    mod m28 { pub fn who() -> i32 { 28 }
+    pub fn ask_m28() {
+    }
+    }
+    pub fn ask() { self::m4::ask_m4(); self::m18::ask_m18(); self::m28::ask_m28();
+    }
+    pub fn main() {
+        ask();
+    }
+}
 fn main() {
     i2::main(); i3::main(); i4::main(); i5::main(); h1::main(); h2::main(); h3::main(); j1::main();
     k1::main(); k2::main(); k4::main(); k5::main(); k6::main(); k7::main(); k8::main(); v1::main();
     v3::main(); v4::main(); yf::main(); zc::main(); zf::main(); zl::main(); xa::main(); xb::main();
     xf::main(); xi::main(); xj::main(); xk::main(); xm::main(); xnq::main(); xo::main(); xp::main();
-    xr::main(); xt::main(); xu::main(); wf::main(); wi::main(); xq::main();
+    xr::main(); xt::main(); xu::main(); wf::main(); wi::main(); xq::main(); wo::main(); wp::main();
+    wr::main();
 }
