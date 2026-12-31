@@ -433,9 +433,9 @@ impl Cx {
     pub(super) fn unify_as(&mut self, want: &Ty, have: &Ty) {
         // (An `Iter` that is wanted itself is anything that can be iterated over; one behind something is a `dyn Iterator`.)
         let vague = matches!(self.root(want), Ty::Con(n, _) if n == "Iter" || n == "Future");
-        let before = std::mem::replace(&mut self.as_object, !vague);
+        self.as_object = !vague;
         self.unify(want, have);
-        self.as_object = before;
+        self.as_object = false;
     }
 
     fn is_unsized_object(&self, t: &Ty) -> bool {
@@ -492,8 +492,9 @@ impl Cx {
                 }
             }
             (Ty::Var(x), _) => self.bind_var(*x, &tb),
-            (_, Ty::Var(y)) if self.as_object && self.kinds[*y] == 'a' && self.is_unsized_object(&ta) => self.objects.push((*y, ta)),
-            (_, Ty::Var(y)) => self.bind_var(*y, &ta),
+            (_, Ty::Var(y)) => {
+                if self.as_object && self.kinds[*y] == 'a' && self.is_unsized_object(&ta) { self.objects.push((*y, ta)) } else { self.bind_var(*y, &ta) }
+            }
             _ if unmark(&a).is_some() || unmark(&b).is_some() => {
                 match (&a, &b) {
                     (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m => {
@@ -539,8 +540,9 @@ impl Cx {
             (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
             // `&mut x` where a raw pointer is wanted.
-            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) if n == "*ptr" && !self.same_depth(p, &q[0]) => self.unify(p, &q[0]),
-            (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !self.same_depth(p, &q[0]) => self.unify(&q[0], p),
+            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !self.same_depth(p, &q[0]) => {
+                if self.as_object { self.unify(&q[0], p) } else { self.unify(p, &q[0]) }
+            }
             // `&mut list` where anything iterable will do: that goes over `&mut` items.
             (Ty::Con(n, xs), Ty::Ref(q) | Ty::RefMut(q)) if n == "Iter" && !is_con(&self.raw(q), "Iter") && self.item_of(&b).is_some() => {
                 let item = self.item_of(&b).unwrap();

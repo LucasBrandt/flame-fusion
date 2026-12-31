@@ -548,6 +548,7 @@ impl Cx {
             _ => {
                 let direct = match &e.kind {
                     ExprKind::Call(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Path(_) => true,
+                    ExprKind::Loop(_, _) | ExprKind::Labeled(_, _) => !self.is_object(want), // what each `break` in it becomes
                     ExprKind::Method(_, name, _, args) => ["into", "try_into"].contains(&name.as_str()) || args.is_empty() && ["as_ref", "as_mut", "borrow", "borrow_mut"].contains(&name.as_str()) || args.iter().any(|a| matches!(a.kind, ExprKind::Closure(_, _, _))),
                     _ => false,
                 };
@@ -555,8 +556,6 @@ impl Cx {
                 // And nothing is a `dyn Shape` that is given for one: it becomes that in the Box.
                 let object = self.is_object(want);
                 let vague = is_con(self.bare(want), "Iter") || is_con(self.bare(want), "Future");
-                // (What a loop or a labelled block gives is what each `break` in it becomes.)
-                let direct = direct || !object && matches!(&e.kind, ExprKind::Loop(_, _) | ExprKind::Labeled(_, _));
                 if if vague { matches!(&e.kind, ExprKind::Method(_, name, _, _) if self.wrapped_by(want, name).is_some()) } else { direct } {
                     self.want = Some(want.clone());
                 }
