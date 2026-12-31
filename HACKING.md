@@ -131,7 +131,13 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - What an `impl Trait` is that was made out of numbers of open type, nobody knows before the function's end. The methods its bounds promise
   do for that (`promised_by_std`); else the numbers have to be what they usually are, and `unify` stops if that turns out wrong (`assumed`).
 - `!` is a variable that fits anywhere. Only in a program with an `impl Tr for !` is it a type too, `NEVER`, an enum without variants: the
-  `!` of an `Option<!>` is then in `Cx::nevers`, and is bound to nothing else.
+  `!` of an `Option<!>` is then in `Cx::nevers`, and is bound to nothing else. What nothing else says is `!` as well after `f()?`, in an `if` or
+  `match` with a branch that leaves, and of a `loop` without a `break`: `is_never` has to be told by whatever is made of a `return`.
+- A type may have methods of its own called like those of std's traits. Generic code does not have them (`Cx::hides`, `is_only_bounds`), a method that
+  takes `self` comes before one that takes `&self` (`passes_own`), and what the compiler calls by itself (`max`, `next`, `extend`, `finish`, ..) is
+  asked of the trait: `Cx::callee` lists which trait has the name. A new name there needs its line.
+- `impl Extend<Mine> for String`, and Sum, FromIterator and so on: std's own stays next to it, and the argument says whose it is (`lookup`, `std_way`,
+  `pick`; `is_own_item` in the code generator).
 - `x.name()` never means a function without a `self` (`Cx::dotted`), and operators need no trait in scope (`strict` is off for them).
 - A program may have a trait or type with any name of std's. `Parser::meet` gives it a name of its own if the compiler goes by that name
   anywhere: whoever teaches the compiler another name of std's adds it there (`OPERATORS`, `GIVEN`, `FORMATS` in src/facts.rs).
@@ -406,7 +412,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   macros get to see (`macros::EXACT`).
   Known to differ from rustc: the later characters of `+=` and friends have the span of the first;
   `to_string` of a stream nobody touched writes doc comments as `#[doc = ..]`; `{:?}` of a Span makes up
-  its byte range; a derive of std's above an attribute macro is still there for the macro to see; a
+  its byte range; a
   call_site token has the edition of the caller; None groups around single tokens get lost when one
   `macro_rules!` passes them to the next.
 - `Tok.whole` on the first token of what a macro matched as `$e:expr`, `$t:ty` and so on says how many tokens belong
@@ -570,6 +576,8 @@ forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`.
 
 Each with a program that shows it. Take one out when it is fixed.
 
+- An iterator of the program's with a `fold` of its own that does something else than its `next`: `sum`, `max` and `for_each` go by `next`.
+- Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that a derived `clone` finds borrowed blames whoever called that, not the `Clone` in the `derive`.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
