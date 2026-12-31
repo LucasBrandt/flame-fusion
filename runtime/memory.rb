@@ -2153,6 +2153,14 @@ module Rust
       x
     end
 
+    # The same where that may be memory of another type: then what one gets has its place anyway, or is a copy.
+    def linked_here = settled_as(v)
+    def linked_live = settled_as(live)
+    def settled_as(x)
+      @mem&.link(x, [@mem, @at], @type) if @type.in_place? && @type.sized? && !x.is_a?(Through) && !x.is_a?(Slice) && @mem.find(@at, @type)&.last
+      x
+    end
+
     # What is in it is somewhere, too: a pattern hands that out without a word.
     def self.link_parts(mem, at, type, x)
       return unless type.is_a?(StructType) || type.is_a?(EnumType)

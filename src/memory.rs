@@ -86,11 +86,20 @@ impl Gen {
     // `&e`, where e is part of something and its address matters.
     pub fn linked(&mut self, e: &Expr) -> Option<String> {
         let part = matches!(&e.kind, ExprKind::Field(_, _)) || matches!(&e.kind, ExprKind::Index(_, i) if !cuts(&self.ty(i)));
-        let behind = matches!(&e.kind, ExprKind::Unary(op, p) if op == "*" && self.found.is_known("where") && is_con(&self.exact_ty(p), "*ptr"));
-        if (part || behind) && self.cx.calls.get(&e.id).is_none() && self.is_linked(&self.exact_ty(e)) {
+        if part && self.cx.calls.get(&e.id).is_none() && self.is_linked(&self.exact_ty(e)) {
             return Some(format!("{}.linked", self.place(e, true)));
         }
         None
+    }
+
+    // `&*p` for a pointer p, in a program that asks where things are.
+    pub fn linked_behind(&mut self, e: &Expr, is_mut: bool) -> Option<String> {
+        let behind = matches!(&e.kind, ExprKind::Unary(op, p) if op == "*" && self.found.is_known("where") && is_con(&self.exact_ty(p), "*ptr"));
+        let t = self.exact_ty(e);
+        if !behind || is_slice(&t) || is_dyn(&t) || con_name(&t) == "str" || !self.is_linked(&t) {
+            return None;
+        }
+        Some(format!("{}.linked_{}", self.place(e, is_mut), if is_mut { "live" } else { "here" }))
     }
 
     // `s.cell.as_ptr()`: somebody asks where such a thing is, and that must be a place in `s`.

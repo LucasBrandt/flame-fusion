@@ -897,7 +897,7 @@ impl Gen {
                 s
             }
             ExprKind::Unary(op, inner) => self.unary(e, op, inner),
-            ExprKind::Ref(is_mut, inner) => if let Some(s) = self.linked(inner) {
+            ExprKind::Ref(is_mut, inner) => if let Some(s) = self.linked(inner).or_else(|| self.linked_behind(inner, *is_mut)) {
                 s
             } else if *is_mut {
                 self.mutref(inner)

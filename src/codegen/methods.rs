@@ -792,6 +792,8 @@ impl Gen {
         }
         let r = if self.cx.low && ["Vec", "Array", "VecDeque"].contains(&rname.as_str()) {
             let item = if con_name(&out) == "Iter" || con_name(&out) == "Option" { payload(&out).first().cloned() } else { None };
+            let own = payload(&recv_ty).first().map(show);
+            let item = item.filter(|x| matches!(x, Ty::Ref(t) | Ty::RefMut(t) if Some(show(t)) == own)); // and not a piece of the list, like `first_chunk`
             self.linked_items(r, item)
         } else {
             r
