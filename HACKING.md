@@ -624,7 +624,7 @@ its top how it is called.
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
-| `dev/wild` | Programs by other people, from GitHub: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
+| `dev/wild` | Programs by other people, from GitHub: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. For a large one build with `CARGO_PROFILE_DEV_OPT_LEVEL=1` first: what `dev/check` leaves is not optimized, and may not be done within the limit of 300 s. |
 | `dev/sandbox/check` | Does the sandbox hold? A package of ours tries to get out, from its build script, a macro and as a program, native and as Ruby. After changes to `tests/sandbox.rb`, or a new macOS. |
 | `dev/speed/run` | How fast the programs are that we make. A check may only go where `src/bounds.rs` can prove it needless; `dev/fuzz bounds` makes programs at the edges. |
 | `dev/traces` | Do backtraces have the functions and lines that rustc's have? |

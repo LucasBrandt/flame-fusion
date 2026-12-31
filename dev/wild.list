@@ -178,6 +178,10 @@
 #   interavl             rejected  cannot find `None`, src/entry.rs:382
 #   fuzzt                rejected  the macro crate rstest_macros 0.18.2: cannot infer the receiver of `.starts_with_sep()`, in relative-path 1.9.2
 #   fast-hilbert         rejected  the build script of rav1e 0.8.1 panics: no environment variable RUSTDOC
+# On the same day, all forty run again after the fixes: std 19 of 20, crates 20 of 20, none wrong. fast-hilbert is left: its tests draw with the crate image, and
+# that brings all of the AV1 encoder rav1e. rav1e compiles; next is `where [C::Inner]: TiffValue` in image, a bound on something that holds a parameter
+# of the method's own. The branch wild4-bounds-on-parts gets past that, but asks without end in typenum (dev/breadth). After it comes `f64::from(..)` in
+# the test itself, which takes zerocopy's `From<F32<O>>`: `|b| f64::from(10u32 - b)` with an `impl Sub<U32> for u32` around is a small case of it.
 # Next to native: bdays 4.8 s for 2.5 s, path-to-regexp 3.0 s for 1.1 s; all others at most 1.0 s, starting up included.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
