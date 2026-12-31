@@ -269,7 +269,7 @@ impl Gen {
     }
 
     // What a mention of the constant `s` is worth: a second one of it, made without asking its `clone`.
-    pub(super) fn const_value(&self, s: &str, t: &Ty) -> String {
+    pub(super) fn const_value(&mut self, s: &str, t: &Ty) -> String {
         self.dup_with(s, t, if self.has_own_clone(t) { "bit_dup" } else { "deep_dup" })
     }
 

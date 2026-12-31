@@ -169,7 +169,7 @@ impl Gen {
     pub fn clone_glue(&mut self, t: &Ty) {
         let name = con_name(t);
         let generic = !payload(t).is_empty();
-        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some() || has_inside(f, &|x| is_con(x, "RefCell"))) && !self.is_simple(t) && !(self.clones_panic() && self.needs_drop(t)) {
+        if !generic && !self.cx.field_types(t).iter().any(|f| self.dup_parts(f).is_some() || has_inside(f, &|x| is_con(x, "RefCell"))) && !self.is_simple(t) && !(self.clones_panic() && self.needs_drop(t)) {
             return;
         }
         if self.cx.derives(&name, "Clone") {
@@ -212,7 +212,7 @@ impl Gen {
                 let ft = self.cx.field_ty(&generics, &args, &f.ty);
                 let refuses = if how == "deep_dup" { crate::places::clone_place(&self.cx.exact(&ft)) } else { None };
                 let ft = self.cx.full(&ft);
-                needed = needed || self.cx.dup_parts(&ft).is_some() || refuses.is_some();
+                needed = needed || self.dup_parts(&ft).is_some() || refuses.is_some();
                 let mut v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
                 if let Some(place) = refuses {
                     let site = if place.is_empty() { self.sites.mark(derived.0, derived.1, ',') } else { self.sites.mark_clone(place) };
@@ -251,17 +251,61 @@ impl Gen {
         format!("def \u{1}{}\u{2}\n{}\n{}end", id, indent(&body), undo)
     }
 
+    // How to clone a `t` that has references inside: false for what stays shared, true for what does
+    // not, and a list for the parts of a library type. None if all of it is copied. A Symbol is the method to call,
+    // that of an `impl Clone for Box<dyn Tr>`: what is in the Box does not know of it.
+    pub(super) fn dup_parts(&mut self, t: &Ty) -> Option<String> {
+        match t {
+            Ty::RefMut(_) => Some("false".to_string()),
+            Ty::Ref(x) => {
+                // Nobody can tell a number from its copy, nor a string, unless they look at addresses.
+                let same = scalar(x) || !self.cx.low && ["str", "String"].contains(&con_name(x).as_str()) && !is_borrow(x);
+                if same { None } else { Some("false".to_string()) }
+            }
+            Ty::Con(n, args) => {
+                const HOLDERS: [&str; 27] = [
+                    "Vec", "Array", "VecDeque", "LinkedList", "Option", "Result", "tuple", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "BinaryHeap", "Reverse", "Cell",
+                    "RefCell", "Bound", "Poll", "Cow", "OnceCell", "OnceLock", "ManuallyDrop", "ControlFlow", "Range", "RangeInclusive", "RangeFrom", "RangeTo", "RangeToInclusive",
+                ];
+                if n == "Box" {
+                    return self.dup_parts(&args[0]);
+                }
+                if self.boxes_clone && is_dyn(t) {
+                    let c = self.cx.callee(&con1("Box", t.clone()), "clone", &Vec::new())?;
+                    return Some(format!(":{}", self.name_ref(&c)));
+                }
+                if !HOLDERS.contains(&n.as_str()) {
+                    return None;
+                }
+                let parts: Vec<Option<String>> = args.iter().map(|a| self.dup_parts(a)).collect();
+                if parts.iter().all(|p| p.is_none()) {
+                    return None;
+                }
+                Some(format!("[{}]", parts.into_iter().map(|p| p.unwrap_or("true".to_string())).collect::<Vec<_>>().join(", ")))
+            }
+            _ => None,
+        }
+    }
+
+    // A second one of `s`, of which `parts` are to be copied.
+    pub(super) fn dup_text(&self, s: &str, parts: &str, how: &str) -> String {
+        match parts {
+            "false" => s.to_string(),
+            _ if parts.starts_with(':') => format!("{}.{}", atom(s), &parts[1..]),
+            _ if how == "deep_dup" => format!("Rust.dup_parts({}, {})", s, parts),
+            _ => format!("Rust.dup_parts({}, {}, :{})", s, parts, how),
+        }
+    }
+
     // A second one of `s`, which is a `t`.
-    pub(super) fn dup_with(&self, s: &str, t: &Ty, how: &str) -> String {
+    pub(super) fn dup_with(&mut self, s: &str, t: &Ty, how: &str) -> String {
         // Std copies a list of things that are Copy without asking any of them.
         let how = match peel(t) {
             Ty::Con(n, args) if (n == "Vec" || n == "Array") && self.clones_itself(&args[0]) => "bit_dup",
             _ => how,
         };
-        match self.cx.dup_parts(t).as_deref() {
-            Some("false") => s.to_string(),
-            Some(parts) if how == "deep_dup" => format!("Rust.dup_parts({}, {})", s, parts),
-            Some(parts) => format!("Rust.dup_parts({}, {}, :{})", s, parts, how),
+        match self.dup_parts(t).as_deref() {
+            Some(parts) => self.dup_text(s, parts, how),
             None if scalar(t) => s.to_string(),
             None if matches!(peel(t), Ty::Con(n, args) if n == "tuple" && args.iter().all(|a| scalar(&self.cx.full(a)))) => format!("{}.dup", atom(s)),
             None if matches!(peel(t), Ty::Con(n, args) if n == "Array" && scalar(&self.cx.full(&args[0])) && self.cx.full(&args[0]) != unit()) => format!("{}.flat_dup", atom(s)),
@@ -269,7 +313,7 @@ impl Gen {
         }
     }
 
-    pub(super) fn copied(&self, s: &str, t: &Ty) -> String {
+    pub(super) fn copied(&mut self, s: &str, t: &Ty) -> String {
         let how = if self.clones_itself(t) { "bit_dup" } else { "deep_dup" };
         let copy = self.dup_with(s, t, how);
         // Another field of a union than the one that was written is a new thing anyway.
@@ -289,8 +333,8 @@ impl Gen {
     }
 
     // `{ |x| .. }` for the library calls that clone something many times, if it is not all copied.
-    pub(super) fn dup_block(&self, t: &Ty) -> String {
-        match self.cx.dup_parts(t) {
+    pub(super) fn dup_block(&mut self, t: &Ty) -> String {
+        match self.dup_parts(t) {
             Some(_) => format!(" {{ |x| {} }}", self.dup_with("x", t, "deep_dup")),
             None => String::new(),
         }
@@ -433,7 +477,7 @@ impl Gen {
 
     // Items that notice when they are dropped, and that a plain `deep_dup` copies.
     pub(super) fn dup_all(&mut self, item: &Ty) -> bool {
-        self.needs_drop(item) && self.cx.dup_parts(item).is_none()
+        self.needs_drop(item) && self.dup_parts(item).is_none()
     }
 
     // Library calls that may throw away something droppable, held or given by value, go through

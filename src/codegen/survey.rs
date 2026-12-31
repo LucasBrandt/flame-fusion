@@ -272,6 +272,7 @@ impl Gen {
     // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
     pub(super) fn note_order(&mut self, t: &str, of: &str, fns: &[Rc<FnDef>]) {
         if of == "Clone" {
+            self.boxes_clone = self.boxes_clone || t.starts_with("dyn ");
             if fns.iter().any(|f| f.name == "clone_from") {
                 self.own_clone_from.insert(t.to_string());
             }

@@ -768,37 +768,6 @@ impl Cx {
         self.is_user_trait(name) && !is_lib(name)
     }
 
-    // How to clone a `t` that has references inside: false for what stays shared, true for what does
-    // not, and a list for the parts of a library type. None if all of it is copied.
-    pub fn dup_parts(&self, t: &Ty) -> Option<String> {
-        match t {
-            Ty::RefMut(_) => Some("false".to_string()),
-            Ty::Ref(x) => {
-                // Nobody can tell a number from its copy, nor a string, unless they look at addresses.
-                let same = scalar(x) || !self.low && ["str", "String"].contains(&con_name(x).as_str()) && !is_borrow(x);
-                if same { None } else { Some("false".to_string()) }
-            }
-            Ty::Con(n, args) => {
-                const HOLDERS: [&str; 17] = [
-                    "Vec", "Array", "VecDeque", "LinkedList", "Option", "Result", "tuple", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "BinaryHeap", "Reverse", "Cell",
-                    "RefCell", "Bound", "Poll",
-                ];
-                if n == "Box" {
-                    return self.dup_parts(&args[0]);
-                }
-                if !HOLDERS.contains(&n.as_str()) {
-                    return None;
-                }
-                let parts: Vec<Option<String>> = args.iter().map(|a| self.dup_parts(a)).collect();
-                if parts.iter().all(|p| p.is_none()) {
-                    return None;
-                }
-                Some(format!("[{}]", parts.into_iter().map(|p| p.unwrap_or("true".to_string())).collect::<Vec<_>>().join(", ")))
-            }
-            _ => None,
-        }
-    }
-
     // Where a method of a trait of the program's is declared, if it is called on a number of which nobody
     // knows yet what type it has.
     pub(super) fn of_number(&self, t: &Ty, sig: usize) -> Option<usize> {

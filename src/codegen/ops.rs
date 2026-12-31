@@ -442,7 +442,7 @@ impl Gen {
             return None;
         }
         let item = payload(&list)[0].clone();
-        let shared = scalar(&item) || self.cx.dup_parts(&item).as_deref() == Some("false");
+        let shared = scalar(&item) || self.dup_parts(&item).as_deref() == Some("false");
         Some(if shared { format!("{}.dup", atom(s)) } else { self.dup_with(s, &list, "deep_dup") })
     }
 

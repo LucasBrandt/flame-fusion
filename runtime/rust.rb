@@ -64,6 +64,7 @@ class Tuple < Array
   end
 
   def bit_dup = Tuple.new(map(&:bit_dup))
+  def dup_parts(parts, how) = Tuple.new(Rust.dup_items(self, how, true) { |i| parts[i] })
 end
 
 # Where the parts of std that are themselves written in Rust end up.
@@ -253,6 +254,7 @@ module Rust
     end
 
     def deep_dup = __clone
+    def dup_parts(parts, how) = (fields = deconstruct).empty? ? self : self.class[*fields.each_with_index.map { |x, i| Rust.dup_parts(x, parts[i], how) }]
     def __clone = dup.__dup_fields
 
     # What moving a Copy value does, even if its `clone` does something else.
@@ -516,6 +518,7 @@ module Rust
   class ControlFlow < Enum
     Continue = tuple(:Continue, 1)
     Break = tuple(:Break, 1)
+    def dup_parts(parts, how) = self.class[Rust.dup_parts(@_0, parts[is_break ? 0 : 1], how)]
     def is_break = is_a?(Break)
     def is_continue = is_a?(Continue)
     def break_value = is_break ? Some[@_0] : None
@@ -605,6 +608,7 @@ module Rust
     def self.into_owned(cow) = cow.is_a?(Owned) ? cow.v : yield(cow.v)
     def self.clone(cow) = cow.is_a?(Owned) ? Owned[yield(cow.v)] : cow
     def deep_dup = is_a?(Owned) ? Owned[@_0.deep_dup] : self # a copy borrows the same
+    def dup_parts(parts, how) = is_a?(Owned) ? Owned[Rust.dup_parts(@_0, parts[0], how)] : self
     def order_key = @_0
     def ==(other) = @_0 == (other.is_a?(Cow) ? other.v : other)
     def hash = @_0.hash
@@ -709,6 +713,7 @@ module Rust
   class Result < Enum
     Ok = variant(:Ok, [:_0], true)
     Err = variant(:Err, [:_0], true)
+    def dup_parts(parts, how) = self.class[Rust.dup_parts(@_0, parts[ok? ? 0 : 1], how)]
 
     def expect_err(msg) = err? ? unwrap_err : raise(Panic, "#{msg}: #{Rust.debug(unwrap)}")
 
@@ -911,6 +916,7 @@ module Rust
     def initialize(v) = @v = v
     def get = @v.deep_dup
     def deep_dup = self.class.new(@v.deep_dup)
+    def dup_parts(parts, how) = self.class.new(Rust.dup_parts(@v, parts[0], how))
     def ==(other) = other.is_a?(Cell) && @v == other.v
     def <=>(other) = @v <=> other.v
     # A plain Cell also stands in for the target of `&mut 3`; those say so.
@@ -960,6 +966,7 @@ module Rust
     def borrow_mut = @state == 0 ? self : raise(Panic, +busy)
     def busy = "RefCell already borrowed"
     def deep_dup = (borrow; super)
+    def dup_parts(...) = (borrow; super)
     # Comparing borrows both, on a line of its own in std for each operator.
     { :== => [1484, 15, 34], :<=> => [1498, 14, 43], :< => [1506, 15, 33], :<= => [1514, 15, 34], :> => [1522, 15, 33], :>= => [1530, 15, 34] }.each do |op, (line, *cols)|
       define_method(op) do |other|
@@ -1156,7 +1163,7 @@ module Rust
     def unwrap_or_clone
       return try_unwrap.unwrap if @strong == 1
       begin
-        v.deep_dup
+        block_given? ? yield(v) : v.deep_dup
       ensure
         release
       end
@@ -1199,8 +1206,8 @@ module Rust
 
     def self.get_mut(cell) = (rc = Rust.deref(cell); rc.strong == 1 && rc.weak == 0 ? Some[rc.v] : None)
     def self.get_mut_ref(cell) = (rc = Rust.deref(cell); rc.strong == 1 && rc.weak == 0 ? Some[rc.place] : None)
-    def self.make_mut(cell) = own(cell).v
-    def self.make_mut_ref(cell) = own(cell).place
+    def self.make_mut(cell, &copy) = own(cell, &copy).v
+    def self.make_mut_ref(cell, &copy) = own(cell, &copy).place
 
     def self.own(cell)
       rc = cell.v
@@ -1210,7 +1217,7 @@ module Rust
         fresh = new(rc.v)
         rc.strong, rc.v = 0, nil
       else
-        fresh = new(rc.v.deep_dup)
+        fresh = new(block_given? ? yield(rc.v) : rc.v.deep_dup)
         rc.release
       end
       cell.v = fresh
@@ -3805,7 +3812,9 @@ module Rust
     def drain_all = PairIter.new(dup, 0, size).tap { clear }
     def clear = (initialize; nil)
     def dup = BTreeMap.new.replace(self)
-    def deep_dup = BTreeMap.new.set(@ks.deep_dup, @vs.deep_dup)
+    def deep_dup = twin(*(Rust.quiet?(@ks) ? [@ks.deep_dup, @vs.deep_dup] : Rust.dup_pairs(@ks, @vs) { |x| x.deep_dup }))
+    def twin(ks, vs) = BTreeMap.new.set(ks, vs)
+    def dup_parts(parts, how) = twin(*Rust.dup_pairs(@ks, @vs) { |x, i| Rust.dup_parts(x, parts[i], how) })
     def replace(other) = set(other.ks.dup, other.vs.dup).tap { @rooted = other.rooted }
     def set(ks, vs) = (@ks, @vs = ks, vs; self)
 
@@ -3992,6 +4001,7 @@ module Rust
     def is_subset(o) = size <= o.size && @m.ks.all? { |x| o.include?(x) }
     def is_disjoint(o) = @m.ks.none? { |x| o.include?(x) }
     def deep_dup = BTreeSet.new.adopt(@m.deep_dup)
+    def dup_parts(parts, how) = BTreeSet.new.adopt(@m.dup_parts([*parts, true], how))
     def dup = BTreeSet.new.adopt(@m.dup)
     def replace(other) = adopt(other.m.dup)
     def ==(other) = other.is_a?(BTreeSet) && @m.ks == other.m.ks
@@ -4237,12 +4247,9 @@ module Rust
       @ctrl, @ks, @vs = @ctrl.dup, @ks.dup, @vs.dup
     end
 
-    def deep_dup = dup.replace_parts { |list| list.deep_dup }
-
-    def replace_parts
-      @hasher, @ks, @vs = @hasher.deep_dup, yield(@ks, 0), yield(@vs, 1)
-      self
-    end
+    def deep_dup = Rust.quiet?(@ks) ? dup.with_parts_of(@ks.deep_dup, @vs.deep_dup) : dup_parts([true, true], :deep_dup)
+    def dup_parts(parts, how) = dup.with_parts_of(*Rust.dup_pairs(@ks, @vs) { |x, i| x.nil? ? x : Rust.dup_parts(x, parts[i], how) })
+    def with_parts_of(ks, vs) = (@hasher, @ks, @vs = @hasher.deep_dup, ks, vs; self)
 
     def replace(other)
       other.dup.then { |o| o.instance_variables.each { |v| instance_variable_set(v, o.instance_variable_get(v)) } }
@@ -4304,6 +4311,7 @@ module Rust
     def ==(o) = size == o.size && subset?(o)
     def initialize_copy(other) = (super; @m = @m.dup)
     def deep_dup = dup.tap { |s| s.instance_variable_set(:@m, @m.deep_dup) }
+    def dup_parts(parts, how) = dup.tap { |s| s.instance_variable_set(:@m, @m.dup_parts([*parts, true], how)) }
     def replace(o) = (@m = o.m.dup; self)
   end
 
@@ -4324,6 +4332,7 @@ module Rust
     def clear = @a.clear
     def drain_all = ListIter.new([*@a]).fixed.tap { @a.clear }
     def deep_dup = BinaryHeap.new.replace(@a.deep_dup)
+    def dup_parts(parts, how) = BinaryHeap.new.replace(@a.dup_parts(parts, how))
     def dup = BinaryHeap.new.replace(@a)
     def replace(o) = (@a = o.to_a.dup; self)
 
@@ -4459,6 +4468,8 @@ module Rust
 
   # std::cell::OnceCell: a Cell that prints differently.
   class OnceCell < Cell
+    def dup_parts(parts, how) = OnceCell.new(Rust.dup_parts(@v, parts, how))
+
     def get_or_insert_with
       return v.unwrap if v.some?
       x = yield
@@ -5769,6 +5780,7 @@ module Rust
     def get_mut_ref = as_mut_ref
     def take = (x, @v, @once = @v, None, Once.new; x)
     def deep_dup = OnceLock.new(@v.deep_dup)
+    def dup_parts(parts, how) = OnceLock.new(Rust.dup_parts(@v, parts, how))
     def ==(other) = @v == other.v
     def fmt_debug(f) = f.debug_tuple("OnceLock").field(@v.some? ? @v.unwrap : Arguments["<uninit>"]).finish
 
@@ -7028,27 +7040,24 @@ module Rust
 
     # deep_dup, for something with references inside: `parts` mirrors its type, and is false where
     # both copies are to have the same thing.
+    # A Symbol is the program's own way to clone what is in a `Box<dyn Tr>`.
     def dup_parts(x, parts, how = :deep_dup)
-      return parts ? x.public_send(how) : x unless parts.is_a?(Array)
-      case x
-      when Tuple then Tuple.new(x.each_with_index.map { |v, i| dup_parts(v, parts[i], how) })
-      when Array then x.to_a.map { |v| dup_parts(v, parts[0], how) }
-      when Hash then x.to_h { |k, v| [dup_parts(k, parts[0], how), dup_parts(v, parts[1], how)] }
-      when BTreeMap then BTreeMap.new.set(dup_parts(x.ks, parts, how), dup_parts(x.vs, parts[1..], how))
-      when Set then x.to_set { |v| dup_parts(v, parts[0], how) }
-      when BTreeSet then BTreeSet.new.adopt(dup_parts(x.m, [*parts, true], how))
-      when BinaryHeap then BinaryHeap.new.replace(dup_parts(x.a, parts, how))
-      when HashTable then x.dup.replace_parts { |list, i| dup_parts(list, [parts[i]], how) }
-      when HashTableSet then x.dup.tap { |s| s.instance_variable_set(:@m, dup_parts(x.m, [*parts, true], how)) }
-      when Result::Err then x.class[dup_parts(x._0, parts[1], how)]
-      when RefCell then x.class.new(dup_parts(x.borrow.v, parts[0], how))
-      when Cell then x.class.new(dup_parts(x.v, parts[0], how))
-      when Value
-        fields = x.deconstruct
-        fields.empty? ? x : x.class[*fields.each_with_index.map { |v, i| dup_parts(v, parts[i], how) }]
-      else x.public_send(how)
-      end
+      return x.dup_parts(parts, how) if parts.is_a?(::Array)
+      parts ? x.public_send(parts.is_a?(::Symbol) ? parts : how) : x
     end
+
+    # Several of them; the block has the parts of the one at `i`. (Were there something to drop, `back` would say in which order.)
+    def dup_items(items, how, back = false) = items.each_with_index.map { |x, i| x.nil? ? x : dup_parts(x, yield(i), how) }
+
+    # New keys and values for a map, each key ahead of its value, as somebody's own `clone` can tell.
+    def dup_pairs(ks, vs)
+      made = [[], []]
+      ks.each_with_index { |k, i| made[0] << yield(k, 0); made[1] << yield(vs[i], 1) }
+      made
+    end
+
+    # Would nobody notice when these are cloned?
+    def quiet?(items) = (x = items.find { |y| !y.nil? }).nil? || x.is_a?(::String) || x.is_a?(::Numeric) || x.is_a?(::Symbol)
 
     # drop, for something of which only parts are owned; `parts` mirrors its type.
     # Says that the array in that place of x goes in pieces, if there is one.
@@ -7886,6 +7895,7 @@ class Object
   def deep_dup = self
   def thaw = self
   def bit_dup = deep_dup
+  def dup_parts(_, how) = public_send(how)
   def flat_dup = deep_dup # of what the program says is an array of numbers: it may be part of a list, or an iterator by now
   # Only errors that nobody should ever see show this. Ruby would write out all that can be reached from here,
   # which for a large program's data takes hours before it says what went wrong.
@@ -8063,6 +8073,8 @@ module Rust
       lo.equal?(self.begin) && hi.equal?(self.end) ? self : Rust.range(lo, hi, exclude_end?)
     end
 
+    def dup_parts(parts, how) = Rust.range(*Rust.dup_items([self.begin, self.end], how, true) { parts[0] }, exclude_end?)
+
     def with_start(x) = Rust.range(x, self.end, exclude_end?)
     def with_end(x) = Rust.range(self.begin, x, exclude_end?)
     def deconstruct_keys(_) = { start: self.begin, end: self.end }
@@ -8079,6 +8091,7 @@ module Rust
   Span = ::Struct.new(:begin, :end, :exclude_end?) do
     include Bounds
     def deep_dup = Span.new(self.begin&.deep_dup, self.end&.deep_dup, exclude_end?)
+    def dup_parts(parts, how) = Span.new(*Rust.dup_items([self.begin, self.end], how, true) { parts[0] }, exclude_end?)
     def move_out(name) = trade(name, nil)
 
     # What was there before.
@@ -8150,6 +8163,7 @@ end
 class Array
   include Comparable
   def deep_dup = plain? ? [*self] : map(&:deep_dup)
+  def dup_parts(parts, how) = Rust.dup_items(self, how) { parts[0] }
   def bit_dup = plain? ? [*self] : map(&:bit_dup)
   def flat_dup = [*self]
   # Nothing but numbers or characters: what is in a list is all of one kind.
@@ -8607,6 +8621,8 @@ module Rust
     def last_opt = @size == 0 ? None : get(@size - 1)
     def dup = to_a.dup
     def deep_dup = to_a.deep_dup
+    def dup_parts(parts, how) = to_a.dup_parts(parts, how)
+    def dup_parts(parts, how) = to_a.dup_parts(parts, how)
     def ==(other) = to_a == other.to_a
     # A HashSet<Vec<T>> can be asked about a slice.
     def eql?(other) = to_a.eql?(other.to_a)
@@ -8635,6 +8651,7 @@ class Hash
   def into_iter = Rust::Iter.of(map { |k, v| Tuple[k.thaw, v] })
   def into_keys = Rust::Iter.of(keys.map!(&:thaw))
   def deep_dup = to_h { |k, v| [k.deep_dup, v.deep_dup] }
+  def dup_parts(parts, how) = Rust.dup_pairs(keys, values) { |x, i| Rust.dup_parts(x, parts[i], how) }.transpose.to_h
   def iter = Rust::Iter.of(map { |k, v| Tuple[k, v] })
   def iter_mut = iter
   def remove_entry(k) = get_key_value(k).map { |e| delete(k); Tuple[e[0].thaw, e[1]] }
@@ -8671,7 +8688,8 @@ class Set
   include Rust::SetIters
   # Of two equal items, the one in the smaller set; Ruby takes the other if they have the same size.
   def &(o) = intersection_iter(o).to_a.to_set
-  def deep_dup = map(&:deep_dup).to_set
+  def deep_dup = to_a.deep_dup.to_set
+  def dup_parts(parts, how) = to_a.dup_parts(parts, how).to_set
   def iter = Rust::Iter.of(to_a)
   def into_iter = Rust::Iter.of(map(&:thaw)) # as in Hash
   def insert(x) = !add?(x).nil?

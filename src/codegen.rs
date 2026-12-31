@@ -191,6 +191,7 @@ pub struct Gen {
     own_operators: HashSet<String>, // types that say what `<`, `<=`, `>` or `>=` mean themselves
     own_max: HashSet<String>,   // types with a `max`, `min` or `clamp` that is not made from `<`
     own_clone_from: HashSet<String>,
+    boxes_clone: bool, // is there an `impl Clone for Box<dyn Tr>`?
     own_ne: HashSet<String>,    // types that say what `!=` means themselves
     one_order: HashSet<String>, // types where one of the two uses the other
     keeps: bool, // some closure lives on with something from outside, and may have to have its own

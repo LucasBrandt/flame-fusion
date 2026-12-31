@@ -313,7 +313,7 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         let item = payload(out).first().cloned();
         if let (true, Some(t)) = (sig.owner == "Iter" && (sig.name == "cloned" || sig.name == "copied"), &item) {
-            match self.cx.dup_parts(t).as_deref() {
+            match self.dup_parts(t).as_deref() {
                 Some("false") => return recv.to_string(),
                 Some(_) => return format!("{}.map{}", atom(recv), self.dup_block(t)),
                 None => {}

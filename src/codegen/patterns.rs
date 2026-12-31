@@ -400,7 +400,8 @@ impl Gen {
                         // The list is a new one, but not what is in it.
                         let t = self.cx.full(&self.cx.types[p.id]);
                         if self.is_copy_object(&t) && !self.under_ref && !self.fresh && self.cx.item_of(&t).is_some_and(|x| self.is_copy_object(&self.cx.full(&x))) {
-                            self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
+                            let own = self.copied(&ruby, &t);
+                            self.takes.push(format!("{} = {}", ruby, own));
                         }
                         return format!("*{}", ruby);
                     }
@@ -414,7 +415,8 @@ impl Gen {
                     let t = self.cx.full(&self.cx.types[p.id]);
                     if self.is_copy_object(&t) && (*m || !self.under_ref) {
                         if !self.fresh || self.under_ref {
-                            self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
+                            let own = self.copied(&ruby, &t);
+                            self.takes.push(format!("{} = {}", ruby, own));
                         }
                         self.owners.insert(p.id);
                     }

@@ -218,6 +218,7 @@ module Rust
     def allot(n) = (sized(n); self)
     def keep = dup.allot(buckets)
     def deep_dup = super.allot(buckets)
+    def dup_parts(...) = super.allot(buckets)
     def initialize_copy(other) = (super; sized(other.buckets))
 
     def reserve(more)

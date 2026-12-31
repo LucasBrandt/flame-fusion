@@ -195,8 +195,13 @@ impl Gen {
         die(e.line, &format!("cannot find `{}`", p.segs.join("::")))
     }
 
-    pub(super) fn mentioned(&self, e: &Expr, p: &Path, s: String) -> String {
-        if self.only_test_with != e.id && self.is_new_each_time(p, e) { self.const_value(&s, &self.own_ty(e)) } else { s }
+    pub(super) fn mentioned(&mut self, e: &Expr, p: &Path, s: String) -> String {
+        if self.only_test_with != e.id && self.is_new_each_time(p, e) {
+            let t = self.own_ty(e);
+            self.const_value(&s, &t)
+        } else {
+            s
+        }
     }
 
     pub(super) fn path(&mut self, e: &Expr, p: &Path) -> String {
@@ -518,10 +523,10 @@ impl Gen {
         let made = ret.clone();
         if sig.rb.contains(".deep_dup") {
             let whole = if made == unit() { strip(&self.cx.full(&callee.self_ty)) } else { made.clone() };
-            if let Some(parts) = self.cx.dup_parts(&whole) {
+            if let Some(parts) = self.dup_parts(&whole) {
                 let mut sig = sig.clone();
                 for k in ["$0", "$1"] {
-                    let new = if parts == "false" { k.to_string() } else { format!("Rust.dup_parts({}, {})", k, parts) };
+                    let new = self.dup_text(k, &parts, "deep_dup");
                     sig.rb = sig.rb.replace(&format!("{}.deep_dup", k), &new);
                 }
                 return self.fill(&sig, recv, callee, args, ret);
@@ -540,6 +545,13 @@ impl Gen {
             if let Some(own) = self.own_to_owned(&holder) {
                 return format!("Rust::Cow.{}({}) {{ |x| x.{} }}", sig.name, strip_parens(recv), own);
             }
+            let how = self.dup_block(&payload(&holder)[0]);
+            if !how.is_empty() {
+                return format!("Rust::Cow.{}({}){}", sig.name, strip_parens(recv), how);
+            }
+        }
+        if sig.name == "unwrap_or_clone" && !sig.user {
+            return format!("{}.unwrap_or_clone{}", atom(&args[0]), self.dup_block(&payload(&self.cx.full(&callee.self_ty))[0]));
         }
         if let (true, Some(from)) = (sig.owner == "Cow" && sig.name == "from", callee.args.last()) {
             let from = self.cx.full(from);
@@ -548,7 +560,7 @@ impl Gen {
                 _ => format!("Rust::Cow::{}[{}]", if show(&from).starts_with('&') { "Borrowed" } else { "Owned" }, args[0]),
             };
         }
-        if sig.owner == "Cell" && sig.name == "get" && self.cx.dup_parts(&made).is_some() {
+        if sig.owner == "Cell" && sig.name == "get" && self.dup_parts(&made).is_some() {
             return self.dup_with(&format!("{}.v", atom(recv)), &made, "deep_dup");
         }
         if sig.rb.starts_with('=') {
@@ -998,7 +1010,8 @@ impl Gen {
             }
             if sig.rb.is_empty() {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
-                return format!("Rust::{}.{}{}({})", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "));
+                let how = if sig.name == "make_mut" { self.dup_block(&payload(&self.cx.full(&c.self_ty))[0]) } else { String::new() };
+                return format!("Rust::{}.{}{}({}){}", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "), how);
             }
             if sig.owner == "array" && sig.name == "from_fn" {
                 let count = con_name(&payload(ret)[1]);

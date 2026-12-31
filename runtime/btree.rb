@@ -212,7 +212,7 @@ module Rust
 
     def set(ks, vs) = (@ks, @vs, @shape, @known = ks, vs, nil, nil; self)
     def replace(other) = set(other.ks.dup, other.vs.dup).tap { @shape, @rooted = other.shape.copy, other.rooted }
-    def deep_dup = BTreeMap.new.set(@ks.deep_dup, @vs.deep_dup).tap { |m| m.instance_variable_set(:@shape, shape.copy) }
+    def twin(ks, vs) = BTreeMap.new.set(ks, vs).tap { |m| m.instance_variable_set(:@shape, shape.copy) }
 
     # What an entry() has found out it need not ask again.
     def seek(k) = @known && @known[0].equal?(k) ? @known[1] : shape.seek { |i| k <=> @ks[i] }
