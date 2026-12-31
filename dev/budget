@@ -60,9 +60,13 @@ YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&
 
 Cost = Struct.new(:instructions, :cpu, :seconds)
 
+# The environment lies on the stack, where Ruby's GC looks through it each time. So this has always the same one: 100 KB more of it
+# make the yardstick 2 % longer, and no difference to a compiler.
+SAME = ENV.slice("PATH", "HOME", "TMPDIR", "LANG")
+
 def cost(*cmd)
   before, start = Process.times, Slots.clock
-  _, err, status = Limit.run(*(["/usr/bin/time", "-l"] if RUBY_PLATFORM.include?("darwin")), RbConfig.ruby, *cmd, seconds: 600)
+  _, err, status = Limit.run(*(["/usr/bin/time", "-l"] if RUBY_PLATFORM.include?("darwin")), RbConfig.ruby, *cmd, env: SAME, unsetenv_others: true, seconds: 600)
   abort err unless status.success?
   after = Process.times
   Cost.new(err[/(\d+) +instructions retired/, 1]&.to_f, after.cutime + after.cstime - before.cutime - before.cstime, Slots.clock - start)
