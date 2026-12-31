@@ -5945,8 +5945,16 @@ module Rust
   # Without a bound, Ruby's own queue will do. It never loses its turn halfway, and with it a lock that everybody
   # else then waits for.
   class Endless < Channel
-    def initialize = (@queue, @senders, @open, @m = ::Thread::Queue.new, 1, true, ::Thread::Mutex.new)
-    def send(x) = @open ? (@queue << [x]; Ok[nil]) : Err[SendError[x]]
+    def initialize = (@queue, @senders, @open, @m, @sent = ::Thread::Queue.new, 1, true, ::Thread::Mutex.new, 0)
+    # Every some thousand items the others get a turn: Ruby would only see to that every 100 ms, and by then whoever sends
+    # without end is a million ahead, which costs far more to keep than to send.
+    def send(x)
+      return Err[SendError[x]] unless @open
+      @queue << [x]
+      ::Thread.pass if (@sent += 1) & 4095 == 0
+      Ok[nil]
+    end
+
     def recv(limit = nil) = (limit ? @queue.pop(timeout: limit) : @queue.pop) || (@queue.closed? && @queue.empty? ? :closed : :late)
     def leave = (@m.synchronize { yield; @queue.close if @senders == 0 }; nil)
     def rest = Array.new(@queue.size) { @queue.pop[0] }
