@@ -3,13 +3,14 @@
 // drop (`DropTree` in rustc_mir_build). The pieces are those of all patterns in the function. So this goes through a body the way that
 // control does, and notes what may be gone by then. `Finder` in src/captures.rs knows what moves what, and calls what is in here.
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::ast::*;
 use crate::captures::*;
 use crate::infer::*;
 
 type Part = (usize, Vec<String>); // of the variable whose pattern has this id
-pub type Gone = Option<HashSet<Part>>; // what may be gone, or None where nobody gets to
+pub type Gone = Option<Rc<HashSet<Part>>>; // what may be gone, or None where nobody gets to
 
 #[derive(Default)]
 pub struct Flow {
@@ -21,7 +22,7 @@ pub struct Flow {
     ends: HashMap<usize, HashSet<Part>>, // when a variable's block came to its end
     taken: HashMap<usize, HashSet<Part>>, // for something without a name: when the pattern did fit, while `ends` is for when it did not
     exits: Vec<Exit>,
-    assigned: Vec<(usize, Part, HashSet<Part>)>, // before a place got something else
+    assigned: Vec<(usize, Part, Rc<HashSet<Part>>)>, // before a place got something else
     named: HashSet<usize>, // those that are a variable, and not what one leads to
     pub lent: HashSet<usize>, // the variables that a `&` or a `&raw` is written for
     pub pointed: HashSet<usize>, // those of them with a `&raw`, which may be used for longer than what is in there
@@ -52,7 +53,7 @@ struct Exit {
     id: usize,
     to: (usize, bool),
     over: Vec<usize>, // the variables that end there
-    gone: HashSet<Part>,
+    gone: Rc<HashSet<Part>>,
 }
 
 // An array that patterns take apart.
@@ -80,11 +81,19 @@ fn names(steps: &[Step]) -> Vec<String> {
 
 pub fn either(a: Gone, b: Gone) -> Gone {
     match (a, b) {
+        (Some(a), Some(b)) if Rc::ptr_eq(&a, &b) => Some(a),
         (Some(mut a), Some(b)) => {
-            a.extend(b);
+            Rc::make_mut(&mut a).extend(b.iter().cloned());
             Some(a)
         }
         (a, b) => a.or(b),
+    }
+}
+
+// Without the parts of these variables. Mostly there are none, and then this stays the one that others have, too.
+fn lose(now: &mut Rc<HashSet<Part>>, of: &dyn Fn(&usize) -> bool) {
+    if now.iter().any(|(r, _)| of(r)) {
+        Rc::make_mut(now).retain(|(r, _)| !of(r));
     }
 }
 
@@ -99,7 +108,7 @@ impl Flow {
 
     // The assignments to something that is still there, but for some fields. (An array remembers which of its items are gone.)
     fn whole(&self) -> HashSet<usize> {
-        let gone = |(_, (root, path), gone): &&(usize, Part, HashSet<Part>)| gone.iter().any(|(r, p)| r == root && (path.starts_with(p) || p.starts_with(path) && p.iter().any(|s| s.starts_with('['))));
+        let gone = |(_, (root, path), gone): &&(usize, Part, Rc<HashSet<Part>>)| gone.iter().any(|(r, p)| r == root && (path.starts_with(p) || p.starts_with(path) && p.iter().any(|s| s.starts_with('['))));
         let some: HashSet<usize> = self.assigned.iter().filter(gone).map(|a| a.0).collect();
         self.assigned.iter().map(|a| a.0).filter(|id| !some.contains(id)).collect()
     }
@@ -174,7 +183,7 @@ impl Cx {
 
     fn follow(&self, own: HashSet<usize>, body: &mut dyn FnMut(&mut Finder)) -> (Vec<Cut>, Renewed) {
         let mut f = Finder::new(self);
-        f.flow = Some(Flow { now: Some(HashSet::new()), live: own.into_iter().collect(), ..Flow::default() });
+        f.flow = Some(Flow { now: Some(Rc::new(HashSet::new())), live: own.into_iter().collect(), ..Flow::default() });
         body(&mut f);
         f.leave(0);
         let Some(flow) = f.flow.take() else { return Default::default() };
@@ -210,7 +219,7 @@ impl Finder<'_> {
             f.left.push((p.at, p.root));
         }
         if let Some(now) = &mut f.now {
-            now.insert((p.root, names(&steps)));
+            Rc::make_mut(now).insert((p.root, names(&steps)));
         }
         f.all.push((p.root, steps));
     }
@@ -237,7 +246,7 @@ impl Finder<'_> {
     // Something without a name, which is there until this is left.
     pub fn stays(&mut self, id: usize) {
         let Some(f) = &mut self.flow else { return };
-        f.now.iter_mut().for_each(|now| now.retain(|(r, _)| *r != id));
+        f.now.iter_mut().for_each(|now| lose(now, &|r| *r == id));
         f.live.push(id);
     }
 
@@ -255,9 +264,9 @@ impl Finder<'_> {
         let mut ids = HashSet::new();
         collect(p, &mut ids);
         if let Some(now) = &mut f.now {
-            now.retain(|(r, _)| !ids.contains(r));
+            lose(now, &|r| ids.contains(r));
             if !full {
-                now.extend(ids.iter().map(|id| (*id, Vec::new())));
+                Rc::make_mut(now).extend(ids.iter().map(|id| (*id, Vec::new())));
             }
         }
         f.live.extend(ids);
@@ -275,7 +284,7 @@ impl Finder<'_> {
             (p.root, path)
         };
         if let Some(now) = &mut f.now {
-            now.extend(all.iter().filter(|v| *v != variant).map(|v| of(v)));
+            Rc::make_mut(now).extend(all.iter().filter(|v| *v != variant).map(|v| of(v)));
         }
         f.tested.push(of(variant));
     }
@@ -287,7 +296,7 @@ impl Finder<'_> {
 
     pub fn mark(&mut self, parts: &[Part]) {
         if let Some(Some(now)) = self.flow.as_mut().map(|f| &mut f.now) {
-            now.extend(parts.iter().cloned());
+            Rc::make_mut(now).extend(parts.iter().cloned());
         }
     }
 
@@ -300,7 +309,7 @@ impl Finder<'_> {
             let at = if f.taken.contains_key(root) { &mut f.taken } else { &mut f.ends };
             at.entry(*root).or_default().extend(now.iter().filter(|(r, _)| r == root).cloned());
         }
-        now.retain(|(r, _)| !over.contains(r));
+        lose(now, &|r| over.contains(r));
     }
 
     pub fn exit(&mut self, id: usize, to: Out) {
@@ -314,7 +323,9 @@ impl Finder<'_> {
         let Some(way) = f.ways.iter_mut().rev().find(|w| if label.is_empty() { w.is_loop } else { w.label == label }) else { return };
         let at = if again { &mut way.again } else { &mut way.left };
         let over = f.live[way.depth..].to_vec();
-        *at = either(at.take(), Some(gone.iter().filter(|(r, _)| !over.contains(r)).cloned().collect()));
+        let mut there = Rc::clone(&gone);
+        lose(&mut there, &|r| over.contains(r));
+        *at = either(at.take(), Some(there));
         f.exits.push(Exit { id, to: (way.id, again), over, gone });
     }
 
@@ -362,6 +373,6 @@ impl Finder<'_> {
         if p.steps.is_empty() {
             f.named.insert(id);
         }
-        now.retain(|(r, to)| *r != p.root || !to.starts_with(&path));
+        Rc::make_mut(now).retain(|(r, to)| *r != p.root || !to.starts_with(&path));
     }
 }

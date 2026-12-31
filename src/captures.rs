@@ -367,7 +367,7 @@ impl<'a> Finder<'a> {
     }
 
     // Matches one pattern. => how things are if it does not fit
-    fn tried(&mut self, x: &Expr, p: &Pat) -> Option<HashSet<(usize, Vec<String>)>> {
+    fn tried(&mut self, x: &Expr, p: &Pat) -> Gone {
         if self.flow.is_none() {
             self.matched(x, &[p]);
             return None;
@@ -396,7 +396,7 @@ impl<'a> Finder<'a> {
     }
 
     // The same for `a && let Some(b) = c`.
-    fn condition(&mut self, c: &Expr) -> Option<HashSet<(usize, Vec<String>)>> {
+    fn condition(&mut self, c: &Expr) -> Gone {
         match &c.kind {
             ExprKind::Binary(op, a, b) if op == "&&" => {
                 let first = self.condition(a);

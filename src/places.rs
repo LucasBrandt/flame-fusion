@@ -402,13 +402,24 @@ fn held_by(e: &Expr) -> &Expr {
 impl Gen {
     // Generates code for `e`, and marks what may panic in it.
     pub fn sited(&mut self, e: &Expr, f: &dyn Fn(&mut Gen) -> String) -> String {
+        let at = self.enter_site(e);
+        let s = f(self);
+        self.leave_site(at, s)
+    }
+
+    // => the marker for this, and where it was, for `leave_site`
+    pub fn enter_site(&mut self, e: &Expr) -> (String, String, bool) {
         let site = self.site_of(e);
         // Plain assignments: this happens for every expression there is.
         let outer = std::mem::replace(&mut self.sites.here, site.clone());
         let was_planted = std::mem::replace(&mut self.sites.planted, false);
         self.note_passed(e);
         self.note_object(e);
-        let s = f(self);
+        (site, outer, was_planted)
+    }
+
+    pub fn leave_site(&mut self, at: (String, String, bool), s: String) -> String {
+        let (site, outer, was_planted) = at;
         let planted = self.sites.planted;
         self.sites.planted = was_planted;
         self.sites.here = outer;

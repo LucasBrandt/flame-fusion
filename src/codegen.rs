@@ -871,7 +871,9 @@ impl Gen {
     pub fn expr(&mut self, e: &Expr) -> String {
         let e = self.inner_place(e);
         let standing = self.standing == e.id;
-        let s = self.sited(e, &|g| g.plain_expr(e));
+        let at = self.enter_site(e);
+        let s = self.plain_expr(e);
+        let s = self.leave_site(at, s);
         let leaves = match &e.kind {
             _ if standing => false,
             ExprKind::Return(_) | ExprKind::Break(_, _) | ExprKind::Continue(_) => true,

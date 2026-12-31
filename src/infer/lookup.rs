@@ -412,8 +412,10 @@ impl Cx {
             }
         }
         // An impl for Vec that leaves this one to the trait next to one for slices that does not.
-        let left = |i: &usize| other_list(&self.sigs[*i].self_ty, &self.resolved(&t)) && self.has_exact_impl(&t, &self.sigs[*i].trait_name);
-        from_traits.retain(|i| !left(i));
+        if !from_traits.is_empty() {
+            let left = |i: &usize| other_list(&self.sigs[*i].self_ty, &self.resolved(&t)) && self.has_exact_impl(&t, &self.sigs[*i].trait_name);
+            from_traits.retain(|i| !left(i));
+        }
         // What a number can do by itself comes before a trait that calls something the same.
         let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr)));
         let contested = mine || !from_traits.is_empty();
@@ -448,12 +450,10 @@ impl Cx {
         // after any trait implemented for Vec itself.
         let sliced = (key == "Vec" || key == "Array") && !own.is_empty() && !self.sigs[own[0]].user && !OWN_TO_VEC.contains(&name) && !is_slice(&t);
         let sliced = sliced && self.sigs[own[0]].owner != "Array";
-        let foreign = |i: &&usize| {
-            let s = &self.sigs[**i];
-            !s.user || !s.trait_name.is_empty() && !self.own_trait(&s.trait_name)
-        };
-        if let Some(first) = own.first().or(from_traits.first()).filter(foreign) {
-            if mine && (own.is_empty() || sliced || self.gives_way(*first, &t)) {
+        if let (true, Some(first)) = (mine, own.first().or(from_traits.first())) {
+            let s = &self.sigs[*first];
+            let foreign = !s.user || !s.trait_name.is_empty() && !self.own_trait(&s.trait_name);
+            if foreign && (own.is_empty() || sliced || self.gives_way(*first, &t)) {
                 let mine = self.from_own_traits(&t, name, &from_traits);
                 if !mine.is_empty() {
                     return mine;
@@ -473,14 +473,16 @@ impl Cx {
             }
         }
         let for_any = if self.for_any.contains(name) || self.unread.contains(name) { blanket_keys(&t) } else { Vec::new() };
-        for id in for_any.iter().flat_map(|k| self.under(k, name)) {
-            let s = &self.sigs[id];
-            if !self.can_call(&s.trait_name) || self.dotted.get() && s.self_kind == SelfKind::Static {
-                continue;
-            }
-            let mut map = HashMap::new();
-            if self.matches(&s.self_ty, &t, &mut map) && self.is_chosen(&s.trait_name, &s.name, &s.bounds, &map) {
-                return vec![id];
+        for k in &for_any {
+            for id in self.under(k, name) {
+                let s = &self.sigs[id];
+                if !self.can_call(&s.trait_name) || self.dotted.get() && s.self_kind == SelfKind::Static {
+                    continue;
+                }
+                let mut map = HashMap::new();
+                if self.matches(&s.self_ty, &t, &mut map) && self.is_chosen(&s.trait_name, &s.name, &s.bounds, &map) {
+                    return vec![id];
+                }
             }
         }
         if let Some(ts) = self.trait_methods.get(name) {

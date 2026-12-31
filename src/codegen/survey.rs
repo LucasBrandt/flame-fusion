@@ -159,17 +159,13 @@ pub(super) fn quits_here(x: &Expr, risky: &HashSet<String>) -> bool {
 }
 
 // Which of the program's functions may panic. The others are in there too, as calm ones.
-pub(super) fn find_risky(bodies: &[(&String, &Block, usize)]) -> HashSet<String> {
-    let mut out: HashSet<String> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(name, _, _)| format!("calm {}", name)).collect();
+pub(super) fn find_risky(bodies: &[(&str, Vec<&Expr>)]) -> HashSet<String> {
+    let mut out: HashSet<String> = bodies.iter().map(|(name, _)| format!("calm {}", name)).collect();
     loop {
         let before = out.len();
-        for (name, body, line) in bodies {
-            if !is_lib_line(*line) && !out.contains(*name) {
-                let mut quits = false;
-                walk_block(body, &mut |x| quits = quits || quits_here(x, &out));
-                if quits {
-                    out.insert(name.to_string());
-                }
+        for (name, body) in bodies {
+            if !out.contains(*name) && body.iter().any(|x| quits_here(x, &out)) {
+                out.insert(name.to_string());
             }
         }
         if out.len() == before {
@@ -179,7 +175,7 @@ pub(super) fn find_risky(bodies: &[(&String, &Block, usize)]) -> HashSet<String>
 }
 
 // Can it panic where nobody says `panic!`? By overflow, an index, an unwrap, a RefCell that is taken.
-pub(super) fn stumbles(b: &Block) -> bool {
+pub(super) fn stumbles(body: &[&Expr]) -> bool {
     const METHODS: [&str; 26] = [
         "unwrap", "expect", "unwrap_err", "expect_err", "borrow", "borrow_mut", "lock", "pow", "abs", "sum", "product", "split_at", "split_at_mut", "remove", "swap", "swap_remove", "insert",
         "drain", "chunks", "chunks_exact", "windows", "step_by", "clamp", "copy_from_slice", "rem_euclid", "div_euclid",
@@ -193,9 +189,8 @@ pub(super) fn stumbles(b: &Block) -> bool {
             _ => false,
         }
     }
-    let mut found = false;
-    walk_block(b, &mut |e| {
-        found = found || match &e.kind {
+    body.iter().any(|e| {
+        match &e.kind {
             ExprKind::Index(_, _) => true,
             ExprKind::Binary(op, _, _) => ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()) && !is_float(e),
             ExprKind::Assign(op, _, x) => op != "=" && !is_float(x),
@@ -203,28 +198,30 @@ pub(super) fn stumbles(b: &Block) -> bool {
             ExprKind::Method(_, m, _, _) => METHODS.contains(&m.as_str()),
             ExprKind::Macro(m, _) => m.starts_with("assert"),
             _ => false,
-        };
-    });
-    found
+        }
+    })
 }
 
 // Does it panic, or print something, whatever it is there for?
-pub(super) fn sounds(b: &Block) -> bool {
+pub(super) fn sounds(body: &[&Expr]) -> bool {
     const MACROS: [&str; 9] = ["print", "println", "eprint", "eprintln", "dbg", "panic", "unreachable", "todo", "unimplemented"];
-    let mut found = stumbles(b);
-    walk_block(b, &mut |e| {
-        found = found || match &e.kind {
+    stumbles(body) || body.iter().any(|e| {
+        match &e.kind {
             ExprKind::Macro(m, _) => MACROS.contains(&m.as_str()),
             ExprKind::Path(path) => ["stdout", "stderr"].contains(&path.canon[path.canon.len() - 1].as_str()),
             _ => false,
         }
-    });
-    found
+    })
 }
 
 // The types that have a `fmt` of their own which does that (`stumbles`, say), itself or in a function that it calls.
-pub(super) fn whose_fmt(p: &Program, calls: &HashMap<String, HashSet<String>>, bodies: &Vec<(&String, &Block, usize)>, does: &dyn Fn(&Block) -> bool) -> HashSet<String> {
-    let mut chancy: HashSet<String> = bodies.iter().filter(|(n, b, line)| *n != "fmt" && !is_lib_line(*line) && does(b)).map(|(n, _, _)| n.to_string()).collect();
+pub(super) fn whose_fmt(p: &Program, calls: &HashMap<String, HashSet<String>>, bodies: &[(&str, Vec<&Expr>)], does: &dyn Fn(&[&Expr]) -> bool) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let fmts: Vec<(&Ty, Vec<&Expr>)> = p.impls.iter().filter(|im| !is_lib_line(im.line)).flat_map(|im| im.fns.iter().filter(|f| f.name == "fmt").filter_map(|f| f.body.as_ref()).map(|b| (&im.self_ty, inside(b)))).collect();
+    if fmts.is_empty() && !calls.values().any(|seen| seen.contains("from_fn")) {
+        return out;
+    }
+    let mut chancy: HashSet<String> = bodies.iter().filter(|(n, b)| *n != "fmt" && does(b)).map(|(n, _)| n.to_string()).collect();
     loop {
         let more: Vec<String> = calls.iter().filter(|(n, seen)| *n != "fmt" && !chancy.contains(*n) && seen.iter().any(|s| chancy.contains(s))).map(|(n, _)| n.clone()).collect();
         if more.is_empty() {
@@ -232,20 +229,14 @@ pub(super) fn whose_fmt(p: &Program, calls: &HashMap<String, HashSet<String>>, b
         }
         chancy.extend(more);
     }
-    let mut out = HashSet::new();
-    for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
-        for b in im.fns.iter().filter(|f| f.name == "fmt").filter_map(|f| f.body.as_ref()) {
-            let mut risky = does(b);
-            walk_block(b, &mut |e| {
-                risky = risky || match &e.kind {
-                    ExprKind::Method(_, m, _, _) => chancy.contains(m),
-                    ExprKind::Path(path) => chancy.contains(&path.canon[path.canon.len() - 1]),
-                    _ => false,
-                }
-            });
-            if risky {
-                out.insert(con_name(&strip(&im.self_ty)));
-            }
+    for (of, b) in fmts {
+        let calls_one = |e: &&Expr| match &e.kind {
+            ExprKind::Method(_, m, _, _) => chancy.contains(m),
+            ExprKind::Path(path) => chancy.contains(&path.canon[path.canon.len() - 1]),
+            _ => false,
+        };
+        if does(&b) || b.iter().any(calls_one) {
+            out.insert(con_name(&strip(of)));
         }
     }
     if calls.iter().any(|(n, seen)| seen.contains("from_fn") && (chancy.contains(n) || n == "fmt")) {
@@ -336,7 +327,7 @@ impl Gen {
                 }
             }
         }
-        let own: Vec<(&str, &Block)> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(n, b, _)| (n.as_str(), *b)).collect();
+        let own: Vec<(&str, Vec<&Expr>)> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(n, b, _)| (n.as_str(), inside(b))).collect();
         self.audible = Loud::new(&own);
         for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
             let of = im.trait_ty.as_ref().map(con_name).unwrap_or_default();
@@ -360,9 +351,9 @@ impl Gen {
         let mut zipped = false;
         let mut futures = self.cx.defs.iter().any(|d| d.is_async && !is_lib_line(d.line));
         let mut noisy: HashSet<String> = HashSet::new();
-        for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
+        for (name, b) in &own {
             let mut seen: HashSet<String> = HashSet::new();
-            walk_block(b, &mut |e| match &e.kind {
+            b.iter().for_each(|e| match &e.kind {
                 ExprKind::Method(left, m, _, args) => {
                     seen.insert(m.clone());
                     zipped = zipped || m == "zip" && !is_plain_chain(left);
@@ -406,10 +397,8 @@ impl Gen {
             calls.entry(name.to_string()).or_insert_with(HashSet::new).extend(seen);
         }
         // What `zip` calls once more than it uses, if its left side is longer.
-        self.zips = zipped && bodies.iter().any(|(_, b, line)| {
-            let mut heard = false;
-            walk_block(b, &mut |e| heard = heard || matches!(&e.kind, ExprKind::Method(_, m, _, args) if (m == "map" || m == "inspect") && args.len() == 1 && self.audible.is_heard(&args[0])));
-            heard && !is_lib_line(*line)
+        self.zips = zipped && own.iter().any(|(_, b)| {
+            b.iter().any(|e| matches!(&e.kind, ExprKind::Method(_, m, _, args) if (m == "map" || m == "inspect") && args.len() == 1 && self.audible.is_heard(&args[0])))
         });
         let mine: Vec<String> = calls.keys().cloned().collect();
         // Holding on to stdout only matters if there is another thread to keep out.
@@ -432,8 +421,8 @@ impl Gen {
         }
         self.interrupts = noisy.contains("fmt");
         self.spawns = words.contains("spawn") || words.contains("spawn_scoped");
-        self.brittle = whose_fmt(p, &calls, &bodies, &stumbles);
-        self.noisy = whose_fmt(p, &calls, &bodies, &sounds);
+        self.brittle = whose_fmt(p, &calls, &own, &stumbles);
+        self.noisy = whose_fmt(p, &calls, &own, &sounds);
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "::get_mut", "::into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
@@ -459,7 +448,7 @@ impl Gen {
         self.splices = splices || drops || self.leaks;
         self.numbers = words.contains("zip");
         if self.any_drop {
-            self.risky = find_risky(&bodies);
+            self.risky = find_risky(&own);
         }
         for b in BORROWS {
             self.loud.insert(b.to_string());
@@ -467,9 +456,9 @@ impl Gen {
         self.spread_loud(&calls);
         // Nor does an operator say that it calls something, which matters if the program's own borrows.
         if UNSAID.iter().any(|f| self.loud.contains(*f)) {
-            for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
+            for (name, b) in &own {
                 let mut seen: HashSet<&str> = HashSet::new();
-                walk_block(b, &mut |e| match &e.kind {
+                b.iter().for_each(|e| match &e.kind {
                     ExprKind::Format(_) => {
                         seen.insert("fmt");
                     }
@@ -481,7 +470,7 @@ impl Gen {
                     ExprKind::For(_, _, _, _) => seen.extend(["next", "into_iter"]),
                     _ => {}
                 });
-                calls.get_mut(name.as_str()).unwrap().extend(seen.into_iter().map(|s| s.to_string()));
+                calls.get_mut(*name).unwrap().extend(seen.into_iter().map(|s| s.to_string()));
             }
             self.spread_loud(&calls);
         }

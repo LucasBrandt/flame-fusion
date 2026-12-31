@@ -22,10 +22,10 @@ pub struct Loud {
 }
 
 impl Loud {
-    pub fn new(bodies: &[(&str, &Block)]) -> Loud {
+    pub fn new(bodies: &[(&str, Vec<&Expr>)]) -> Loud {
         let mut all = Loud { known: bodies.iter().map(|(n, _)| (n.to_string(), false)).collect() };
         loop {
-            let found: Vec<String> = bodies.iter().filter(|(n, b)| !all.known[*n] && all.hears(b)).map(|(n, _)| n.to_string()).collect();
+            let found: Vec<String> = bodies.iter().filter(|(n, b)| !all.known[*n] && all.hears_in(b)).map(|(n, _)| n.to_string()).collect();
             if found.is_empty() {
                 return all;
             }
@@ -60,9 +60,12 @@ impl Loud {
     }
 
     pub fn hears(&self, b: &Block) -> bool {
-        let mut loud = self.is_loud("deref");
-        walk_block(b, &mut |x| {
-            loud = loud || match &x.kind {
+        self.hears_in(&inside(b))
+    }
+
+    pub fn hears_in(&self, all: &[&Expr]) -> bool {
+        self.is_loud("deref") || all.iter().any(|x| {
+            match &x.kind {
                 ExprKind::Assign(_, to, _) => !matches!(&to.kind, ExprKind::Path(p) if p.segs.len() == 1 && !p.segs[0].starts_with(|c: char| c.is_uppercase())),
                 ExprKind::Macro(name, _) => !["matches", "format", "vec"].contains(&name.as_str()),
                 ExprKind::Format(_) => self.is_loud("fmt"),
@@ -85,8 +88,7 @@ impl Loud {
                 ExprKind::For(_, _, _, _) => self.is_loud("next") || self.is_loud("into_iter"),
                 ExprKind::Await(_) => true,
                 _ => false,
-            };
-        });
-        loud
+            }
+        })
     }
 }

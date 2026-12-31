@@ -553,7 +553,7 @@ pub fn compares(op: &str) -> bool {
     matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=")
 }
 
-pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+pub fn walk<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     f(e);
     // The common ones come first, since this is asked of everything.
     match &e.kind {
@@ -639,7 +639,14 @@ pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     }
 }
 
-pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
+// All of them as a list, for those who ask more than once, or want to stop at the first.
+pub fn inside(b: &Block) -> Vec<&Expr> {
+    let mut out = Vec::new();
+    walk_block(b, &mut |e| out.push(e));
+    out
+}
+
+pub fn walk_block<'a>(b: &'a Block, f: &mut dyn FnMut(&'a Expr)) {
     for s in &b.stmts {
         match s {
             Stmt::Let(_, _, init, els) => {

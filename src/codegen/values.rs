@@ -1360,8 +1360,8 @@ impl Gen {
     // `mark` is how many things there were to drop before the first of them was looked at.
     pub(super) fn guarded(&mut self, es: &Vec<&Expr>, texts: Vec<String>, mark: usize) -> Vec<String> {
         let mut texts = texts;
-        if !self.any_drop {
-            return texts;
+        if !self.any_drop || es.len() < 2 {
+            return texts; // nothing has to wait for another
         }
         let last = match es.iter().rposition(|e| may_quit(e, &self.risky)) {
             Some(i) => i,
