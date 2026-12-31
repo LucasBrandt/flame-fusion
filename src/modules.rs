@@ -239,7 +239,8 @@ pub fn visibility(toks: &Vec<Tok>, i: usize) -> (usize, usize) {
     if !is(toks, i, "pub") {
         return (0, i);
     }
-    let scoped = is(toks, i + 1, "(") && ["crate", "super", "self", "in"].contains(&toks[i + 2].text.as_str());
+    // `struct A(pub (crate::B))` is a field in parentheses.
+    let scoped = is(toks, i + 1, "(") && (is(toks, i + 2, "in") || is(toks, i + 3, ")") && ["crate", "super", "self"].contains(&toks[i + 2].text.as_str()));
     if scoped { (if is(toks, i + 2, "self") { 0 } else { 1 }, group_end(toks, i + 1)) } else { (2, i + 1) }
 }
 

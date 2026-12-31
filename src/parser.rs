@@ -10,7 +10,7 @@ use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::lifetimes::{bound_by, Lives};
 use crate::library::{file_names, library_of, mentions};
-use crate::macros::{hidden, is_hidden, Body, MacroDef, Pattern, Proc};
+use crate::macros::{given_as, hidden, is_hidden, may_start, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
 use crate::typename::Lasting;
@@ -104,6 +104,8 @@ pub struct Parser {
     pub late: Vec<Late>, // of std.rsi: see prelude.rs
     pub patterns: HashMap<usize, Rc<Pattern>>, // of the macros used so far, by macro and rule
     pub forks: Vec<bool>, // see match_rule
+    pub stmt_at: usize, // where the last expression that is a statement began
+    pub halves: Vec<usize>, // where `split` has made two out of one, while measuring
     pub fork: usize,
     pub blank_end: usize, // the input of the macro at hand ends with so many `$v:vis` that were empty
     pub blank_had: (usize, usize), // how many of the BLANKs at a place have been matched
@@ -847,6 +849,8 @@ impl Parser {
             late: Vec::new(),
             patterns: HashMap::new(),
             forks: Vec::new(),
+            stmt_at: 0,
+            halves: Vec::new(),
             fork: 0,
             blank_end: 0,
             blank_had: (0, 0),
@@ -968,7 +972,7 @@ impl Parser {
     }
 
     // The attributes at `pos`, which moves past them.
-    fn attrs(&mut self) -> Attrs {
+    pub fn attrs(&mut self) -> Attrs {
         let mut out = Attrs::default();
         if self.is("#") {
             self.pos = out.read(&self.toks, self.pos, &self.mods.crates[self.mods.krate].cfgs);
@@ -1858,8 +1862,8 @@ impl Parser {
                 self.pos += 1;
             } else if self.eat("?") {
                 self.saw_unsized = true;
-                self.ty();
-            } else if self.kind() == T::Ident || self.is("(") || self.is("::") || self.is("<") {
+                self.ty_or_trait();
+            } else if self.kind() == T::Ident && (!self.dry || self.is("for") || self.is("use") || self.may_begin("path")) || self.is("(") || self.is("::") || self.is("<") {
                 let paren = self.eat("(");
                 self.for_lifetimes();
                 self.lives.object = object;
@@ -1875,8 +1879,7 @@ impl Parser {
                 }
             }
             if self.is("+=") {
-                self.toks[self.pos].text = "=".to_string(); // `T: Clone += u8`
-                break;
+                self.split(self.pos, 1); // `T: Clone += u8`
             }
             if !self.eat("+") {
                 break;
@@ -2382,7 +2385,7 @@ impl Parser {
         let mut given = Vec::new();
         self.eat_lt();
         while !self.closes_angle() {
-            if self.kind() == T::Life {
+            if self.kind() == T::Life && !(self.dry && self.is_at(1, "+")) {
                 given.push(self.life(0));
                 self.pos += 1;
             } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") || self.is("(") && is_hidden(&self.toks[self.pos]) {
@@ -2428,7 +2431,96 @@ impl Parser {
 
     pub fn ty(&mut self) -> Ty {
         let start = self.pos;
+        let t = self.ty_alone();
+        // Macros may look at what has long been no type: `A + B`.
+        if self.dry && (self.is("+") || self.is("+=")) && self.takes_plus(start) {
+            self.bounds();
+        }
+        t
+    }
+
+    // Only measuring, all paths are alike: whether `Some(u8)` can be a type is not for a macro to say.
+    pub fn past_path(&mut self) {
+        loop {
+            self.ident();
+            if self.is("::") && (self.at_lt(1) || self.is_at(1, "(")) {
+                self.pos += 1;
+            }
+            if self.at_lt(0) {
+                self.generic_args();
+            } else if self.is("(") && !is_hidden(&self.toks[self.pos]) {
+                self.fn_ty();
+            }
+            if !self.is("::") || self.is_at(1, "{") || self.is_at(1, "*") {
+                return;
+            }
+            self.pos += 1;
+        }
+    }
+
+    // The same in an expression, with what makes it a macro call or a struct.
+    pub fn past_path_expr(&mut self) {
+        // `$p { b }` and `$p!(b)` are only looked for where a statement starts.
+        let alone = given_as(&self.toks[self.pos]) == "path" && self.pos != self.stmt_at || self.is("_");
+        self.past_name();
+        if !alone && self.is("!") && !self.is_at(1, "=") {
+            self.pos += 1;
+            self.skip_group();
+        } else if !alone && self.is("{") && !self.no_struct {
+            self.skip_group();
+        }
+    }
+
+    fn past_name(&mut self) {
+        let mut more = !self.eat_given(&["path"]) && !self.eat("_");
+        if more {
+            self.eat("::");
+        }
+        while more {
+            self.ident();
+            if self.is("::") && self.at_lt(1) {
+                self.pos += 1;
+                self.generic_args();
+            } else if self.is("::") && self.is_at(1, "(") {
+                self.pos += 1;
+                self.fn_ty();
+            }
+            more = self.is("::") && !self.is_at(1, "{") && !self.is_at(1, "*");
+            if more {
+                self.pos += 1;
+            }
+        }
+    }
+
+    // Was that a path, in parentheses or not?
+    fn takes_plus(&self, start: usize) -> bool {
+        let t = &self.toks[start];
+        if given_as(t) == "ty" {
+            return false;
+        }
+        match t.kind {
+            T::Ident => !["fn", "unsafe", "extern", "_"].contains(&t.text.as_str()),
+            T::Punct if t.text == "(" => self.toks[self.pos - 1].text == ")" && self.toks[self.pos - 2].text != "," && self.takes_plus(start + 1),
+            _ => t.text == "::",
+        }
+    }
+
+    // One that no `+` can belong to: behind an `as`, `&`, `*` or `->`.
+    pub fn ty_alone(&mut self) -> Ty {
+        let start = self.pos;
+        if self.dry && self.kind() == T::Life {
+            self.bounds(); // `'a + Tr`
+            return unit();
+        }
         let t = self.ty_or_trait();
+        if self.dry {
+            let first = &self.toks[start];
+            let named = first.kind == T::Ident && !["fn", "impl", "dyn", "unsafe", "extern", "for", "_"].contains(&first.text.as_str()) || first.text == "::";
+            if named && given_as(first) != "ty" && self.eat("!") {
+                self.skip_group();
+            }
+            return t;
+        }
         // Before 2021, `Box<Trait>` was how to write `Box<dyn Trait>`.
         if (if self.mods.mixed { self.edition_from(start, self.pos - 1) } else { self.edition(start) }) < 2021 && !self.toks[start].text.starts_with('&') {
             let bare = match &t {
@@ -2574,24 +2666,27 @@ impl Parser {
             return self.ty_with_lives();
         }
         self.for_lifetimes();
+        if self.dry && self.eat_given(&["ty"]) {
+            return unit();
+        }
         if self.is("&&") {
             self.split(self.pos, 1);
-            return self.ty();
+            return self.ty_alone();
         }
         if self.eat("&") {
             if self.kind() == T::Life {
                 self.pos += 1;
             }
             if self.eat("mut") {
-                let inner = self.ty();
+                let inner = self.ty_alone();
                 return Ty::RefMut(Box::new(inner));
             }
-            return Ty::Ref(Box::new(self.ty()));
+            return Ty::Ref(Box::new(self.ty_alone()));
         }
         if self.is("*") {
             let kind = self.toks[self.pos + 1].text.clone();
             self.pos += 2;
-            return raw_to(self.ty(), &kind);
+            return raw_to(self.ty_alone(), &kind);
         }
         if self.eat("(") {
             let mut items = Vec::new();
@@ -2682,6 +2777,10 @@ impl Parser {
                 return owner; // brackets the expander put around a type
             }
             self.expect("::");
+            if self.dry {
+                self.past_path();
+                return unit();
+            }
             let mut t = Ty::Proj(Box::new(owner), self.ident(), of);
             loop {
                 if self.at_lt(0) || self.is("::") && self.at_lt(1) {
@@ -2695,6 +2794,16 @@ impl Parser {
                     return t;
                 }
             }
+        }
+        if self.dry && self.eat("_") {
+            return unit();
+        }
+        if self.dry {
+            if !self.eat_given(&["path"]) {
+                self.eat("::");
+                self.past_path();
+            }
+            return unit();
         }
         if let Some((id, at)) = self.macro_at(self.pos) {
             self.pos = at + 1;
@@ -2815,7 +2924,7 @@ impl Parser {
             }
             self.eat(",");
         }
-        let ret = if self.eat("->") { self.ty() } else { unit() };
+        let ret = if self.eat("->") { self.ty_alone() } else { unit() };
         self.lives.more = more;
         Ty::Fn(ps, Box::new(ret))
     }
@@ -2859,16 +2968,47 @@ impl Parser {
             self.expect(")");
             return inner;
         }
+        if self.dry && (self.is("::") || self.kind() == T::Ident && !["true", "false", "const"].contains(&self.here())) {
+            self.past_name(); // `A..=B { x }` and `A..=B!` are over at the B
+            return self.mk(line, ExprKind::Tuple(Vec::new()));
+        }
         self.primary()
     }
 
+    // Among what a macro was given anything may come next.
+    fn may_begin(&self, kind: &str) -> bool {
+        may_start(kind, &self.toks[self.pos], self.edition(self.pos))
+    }
+
     fn pat_ends(&self) -> bool {
+        if self.dry {
+            return !self.may_begin("range");
+        }
         // What a macro is given ends without any of these.
         self.toks[self.pos].text.is_empty() || ["=>", ")", "]", "}", ",", "if", "|", "=", ":"].iter().any(|s| self.is(s))
     }
 
+    // What another macro has matched may be where a range begins, or the name in front of the fields.
+    fn pat_after(&mut self, line: usize, is_path: bool) -> Pat {
+        if self.eat("..") || self.eat("..=") || self.eat("...") {
+            if !self.pat_ends() {
+                self.pat_literal();
+            }
+        } else if is_path && self.eat("!") || is_path && (self.is("(") && !is_hidden(&self.toks[self.pos]) || self.is("{")) {
+            self.skip_group();
+        }
+        self.mkpat(line, PatKind::Wild)
+    }
+
     pub fn pat_one(&mut self) -> Pat {
         let line = self.line();
+        if self.dry && self.eat_given(&["pat"]) {
+            return self.mkpat(line, PatKind::Wild);
+        }
+        let given = given_as(&self.toks[self.pos]) == "path";
+        if self.dry && self.eat_given(&["expr", "number", "literal", "path"]) {
+            return self.pat_after(line, given);
+        }
         if self.is("&&") {
             self.split(self.pos, 1);
             self.pos += 1;
@@ -2941,13 +3081,19 @@ impl Parser {
         }
         let name = self.ident();
         segs.push(name.clone());
-        while self.eat("::") {
+        while !(self.dry && (by_ref || is_mut || self.is_at(1, "{") || self.is_at(1, "*"))) && self.eat("::") {
             if self.at_lt(0) {
                 gens = self.generic_args();
                 continue;
             }
             let s = self.ident();
             segs.push(s);
+        }
+        if self.dry && (by_ref || is_mut) {
+            if self.eat("@") {
+                self.pat_one();
+            }
+            return self.mkpat(line, PatKind::Wild);
         }
         let canon = if self.is("{") { self.canon(&segs) } else { self.canon_value(&segs) };
         if self.eat("(") {
@@ -2994,7 +3140,7 @@ impl Parser {
         let upper = name.chars().next().unwrap().is_uppercase();
         let names = |known: Option<Vec<String>>| known.is_some_and(|k| upper && !(k.len() == 1 && self.mods.no_value.contains(&k[0])) || k.len() == 2 && self.mods.variants.get(&k[0]).is_some_and(|v| v.contains(&k[1])) || self.mods.constants.contains(&k[0]));
         let named = segs.len() > 1 || (!by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry && upper || names(self.mods.known(self.cur, &segs))));
-        if named {
+        if named || self.dry && !by_ref && !is_mut && (self.is("..") || self.is("..=") || self.is("...")) {
             let incl = self.is("..=") || self.is("...");
             if incl || self.is("..") {
                 self.pos += 1;
@@ -3086,7 +3232,7 @@ impl Parser {
                 }
             }
             // `$e;` where e was a call of a macro: that is one like any other.
-            if self.is("(") && is_hidden(&self.toks[self.pos]) {
+            if !self.dry && self.is("(") && is_hidden(&self.toks[self.pos]) {
                 let close = group_end(&self.toks, self.pos) - 1;
                 if self.toks[close + 1].text == ";" && self.macro_at(self.pos + 1).is_some_and(|(_, at)| group_end(&self.toks, at + 1) == close) {
                     self.toks.remove(close);
@@ -3192,7 +3338,7 @@ impl Parser {
     }
 
     // Is this a `mac! { .. }` that is a statement by itself? One goes on only with a `.` or a `?`.
-    fn ends_with_braces(&self) -> bool {
+    pub fn ends_with_braces(&self) -> bool {
         let is = |at: usize, s: &str| self.toks[at].kind == T::Punct && self.toks[at].text == s;
         let mut bang = self.pos;
         while self.toks[bang].kind == T::Ident && is(bang + 1, "::") || is(bang, "::") {
@@ -3205,7 +3351,29 @@ impl Parser {
         !is(end, ".") && !is(end, "?")
     }
 
-    fn stmt_expr(&mut self) -> Expr {
+    pub fn stmt_expr(&mut self) -> Expr {
+        self.stmt_at = self.pos;
+        if self.dry && self.at_blocky() && given_as(&self.toks[self.pos]) == "expr" {
+            // Is there more to it than an `if` or `loop`? Then it is an operand here.
+            let start = self.pos;
+            self.eat_given(&["expr"]);
+            let end = std::mem::replace(&mut self.pos, start);
+            while self.is("(") && is_hidden(&self.toks[self.pos]) {
+                self.pos += 1;
+            }
+            let inside = self.pos;
+            let past = std::mem::replace(&mut self.toks[inside].past, 0);
+            let e = self.primary();
+            self.toks[inside].past = past;
+            let only = self.pos == end || is_hidden(&self.toks[self.pos]);
+            self.pos = end;
+            if only && !self.is(".") && !self.is("?") {
+                return e;
+            }
+            let p = self.postfix(e);
+            let lhs = self.binary_rest(p, 1);
+            return self.expr_from(self.line(), lhs);
+        }
         if self.at_blocky() {
             let whole = self.toks[self.pos].suffix != "~";
             let e = self.primary();
@@ -3308,6 +3476,9 @@ impl Parser {
     }
 
     fn range_end(&mut self) -> Option<Box<Expr>> {
+        if self.dry && !self.may_begin("any") {
+            return None;
+        }
         let stop = self.is(")") || self.is("]") || self.is("}") || self.is(",") || self.is(";") || self.is("=>") || self.is("=") || self.is("?") || self.kind() == T::Eof;
         if stop || (self.is("{") && self.no_struct) {
             return None;
@@ -3327,7 +3498,7 @@ impl Parser {
             if t.kind == T::Ident && t.text == "as" {
                 let line = self.line();
                 self.pos += 1;
-                let t = self.ty();
+                let t = self.ty_alone();
                 lhs = self.mk(line, ExprKind::Cast(boxed(lhs), t));
                 continue;
             }
@@ -3355,7 +3526,7 @@ impl Parser {
         let mut e = self.prefixed();
         while self.is("as") {
             self.pos += 1;
-            let t = self.ty();
+            let t = self.ty_alone();
             e = self.mk(line, ExprKind::Cast(boxed(e), t));
         }
         e
@@ -3404,6 +3575,10 @@ impl Parser {
             if first == "(" || first == "{" || first == "|" {
                 return self.primary_after();
             }
+            if first == "#" && self.dry {
+                self.attrs();
+                return self.prefixed();
+            }
             if first == ".." || first == "..=" {
                 return self.expr(); // `&..3`
             }
@@ -3435,7 +3610,12 @@ impl Parser {
 
     fn primary_after(&mut self) -> Expr {
         let at = self.pos;
+        // To rustc's parser `!if a { b } [c]` is over at the brace where a statement starts, and in no other place.
+        let starts = self.dry && self.stmt_at < at && self.toks[at].text != "(" && self.toks[self.stmt_at..at].iter().all(|t| ["!", "-", "*", "&", "&&", "mut", "raw", "const"].contains(&t.text.as_str()));
         let e = self.primary();
+        if starts && block_like(&e) && (self.is("(") || self.is("[")) {
+            return e;
+        }
         // `(x.f())` is still blamed on the f, and a macro on itself.
         let own = matches!(&e.kind, ExprKind::Method(_, _, _, _) | ExprKind::Macro(_, _) | ExprKind::Index(_, _)) && self.toks[at].text == "(" && self.toks[at].suffix != "~" && self.prog.places.contains_key(&e.id);
         if !own {
@@ -3688,6 +3868,9 @@ impl Parser {
     }
 
     fn jump_value(&mut self) -> Option<Box<Expr>> {
+        if self.dry && !self.may_begin("any") {
+            return None;
+        }
         let ends = self.is(";") || self.is("}") || self.is(",") || self.is(")") || self.is("]") || self.is("=>") || self.is("else");
         if ends || self.no_struct && self.is("{") || self.kind() == T::Eof {
             return None;
@@ -3745,6 +3928,9 @@ impl Parser {
 
     fn primary(&mut self) -> Expr {
         let line = self.line();
+        if self.dry && self.eat_given(&["expr", "number", "literal", "block"]) {
+            return self.mk(line, ExprKind::Tuple(Vec::new()));
+        }
         let kind = self.kind();
         if kind == T::Int {
             let suffix = self.toks[self.pos].suffix.clone();
@@ -4118,6 +4304,10 @@ impl Parser {
             }
             let segs = vec![of, name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));
+        }
+        if self.dry {
+            self.past_path_expr();
+            return self.mk(line, ExprKind::Tuple(Vec::new()));
         }
         if let Some((id, at)) = self.macro_at(self.pos) {
             self.pos = at + 1;

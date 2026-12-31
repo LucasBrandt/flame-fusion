@@ -7,7 +7,8 @@ pub const GIVEN: usize = 1; // a macro matched it as `$i:ident`
 pub const TYPED: usize = 4; // it begins what a macro matched as `$t:ty`
 pub const JOINT: usize = 2; // as a `$t:tt` it had an operator right behind it, which procedural macros see wherever it is now
 pub const HIDDEN: usize = 8; // ... or something else
-pub const BLANK: usize = 16; // an empty `$v:vis` came before it: this for each of them
+pub const KIND: usize = 16; // times the number of what kind of fragment it begins: see macros::KINDS
+pub const BLANK: usize = 256; // an empty `$v:vis` came before it: this for each of them
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {

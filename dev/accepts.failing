@@ -1,5 +1,5 @@
 # 987 of 989 pass, 2 rejected, 0 wrong of rust-1.101.0
-# compiled only: 2007 of 2020 pass, 12 rejected, 1 refused while running, 0 wrong
+# compiled only: 2008 of 2020 pass, 11 rejected, 1 refused while running, 0 wrong
 asm/asm-with-nested-closure.rs reject: error: there is no assembler in Ruby
 asm/binary_asm_labels_allowed.rs reject: error: there is no assembler in Ruby
 asm/generic-const.rs reject: error: there is no assembler in Ruby
@@ -12,6 +12,5 @@ imports/remove-unused-private-import-errors.rs#keep reject: error: cannot find `
 macros/expand-full-asm.rs reject: error: there is no assembler in Ruby
 macros/macro-expanded-include/test.rs reject: error: there is no assembler in Ruby
 macros/out-of-scope-calls-false-positives.rs reject: error: there is no assembler in Ruby
-parser/ty-path-followed-by-single-colon.rs reject: error: expected identifier, found `:`
 symbol-names/const-in-global-asm.rs reject: error: there is no assembler in Ruby
 traits/next-solver/coercion/unsize-coercion-recursion-limit.rs reject: error: no default value for `dyn Send`

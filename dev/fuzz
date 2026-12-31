@@ -20,6 +20,7 @@
   dev/fuzz threads 0 300   threads, channels, locks, poison, taking turns: what is the same on every run: dev/fuzzers/threads.py
   dev/fuzz cuts 0 300      text cut up by all kinds of patterns, slices by lengths and closures, from both ends: dev/fuzzers/cuts.py
   dev/fuzz refs 0 300      operators on references, and impls for each way of lending the two sides: dev/fuzzers/refs.py
+  dev/fuzz fragments 0 300 which rule of a `macro_rules!` is taken, and where each kind of fragment ends: dev/fuzzers/fragments.py
   dev/fuzz futures 0 300   executors, join and select by hand, futures dropped half way, async closures: dev/fuzzers/futures.py
   dev/fuzz raw 0 300       raw pointers, bytes, unions, transmute, MaybeUninit, lists and arenas by hand: dev/fuzzers/raw.py
 
@@ -480,8 +481,9 @@ from clones import Clones
 from threads import Threads
 from cuts import Cuts
 from refs import Refs
+from fragments import Fragments
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

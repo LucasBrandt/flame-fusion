@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::ast::die;
 use crate::bridge::ProcKind;
-use crate::lexer::{Tok, BLANK, GIVEN, HIDDEN, JOINT, TYPED, T};
+use crate::lexer::{Tok, BLANK, GIVEN, HIDDEN, JOINT, KIND, TYPED, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 use crate::tokens::text_of;
@@ -109,6 +109,43 @@ struct Match {
     vars: Vars,
 }
 
+// What a macro matched as one of these is that to the next macro, too, whatever it looks like: `1` as an `$e:expr` is no literal pattern's
+// beginning, no type and no path. A `literal` is also what an `$e:expr` is that is nothing else. The number is in `Tok.past`, times KIND.
+const KINDS: [&str; 11] = ["expr", "ty", "path", "pat", "stmt", "item", "block", "meta", "vis", "number", "literal"];
+
+pub fn given_as(t: &Tok) -> &str {
+    let n = t.past % BLANK / KIND;
+    if n == 0 { "" } else { KINDS[n - 1] }
+}
+
+fn has_kind(t: &Tok) -> bool {
+    t.past % BLANK >= KIND
+}
+
+fn as_given(kind: &str) -> usize {
+    let name = match kind {
+        "expr_2021" => "expr",
+        "pat_param" => "pat",
+        _ => kind,
+    };
+    KINDS.iter().position(|k| *k == name).map_or(0, |i| (i + 1) * KIND)
+}
+
+// `may_start` for what another macro has matched.
+fn may_be_given(kind: &str, given: &str) -> bool {
+    let fits: &[&str] = match kind {
+        "expr" | "expr_2021" | "any" => &["block", "expr", "number", "literal", "path"],
+        "ty" => &["ty", "path"],
+        "pat" | "pat_param" | "range" => &["expr", "number", "literal", "pat", "path", "ty"],
+        "path" | "meta" => &["stmt", "pat", "expr", "number", "ty", "literal", "meta", "path"],
+        "literal" => &["literal", "number"],
+        "block" => &["block", "stmt", "expr", "number", "literal"],
+        "lifetime" | "ident" => &[],
+        _ => &KINDS,
+    };
+    fits.contains(&given)
+}
+
 fn is(t: &Tok, s: &str) -> bool {
     t.text == s && t.kind == T::Punct
 }
@@ -135,30 +172,43 @@ fn repeat_tail(toks: &Vec<Tok>, i: usize) -> (Option<Tok>, String, usize) {
     (Some(t.clone()), toks[i + 1].text.clone(), i + 2)
 }
 
-// Words that cannot start an expression, a type or a pattern.
-const RESERVED: [&str; 16] = [
-    "as", "else", "enum", "in", "let", "mod", "pub", "struct", "trait", "type", "use", "where", "static", "fn", "impl", "extern",
+const RESERVED: [&str; 51] = [
+    "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "_", "abstract", "become", "box", "do", "final",
+    "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "async", "await", "dyn", // the last three are names in 2015, see `older_words`
 ];
 
-fn may_start(kind: &str, t: &Tok) -> bool {
+// Can a fragment of this kind start here? If not, the rule does not fit and the next one has its turn; if it can, it has to be there
+// whole, or that is an error. The same lists as rustc's (`nonterminal_may_be_start`), or another rule would be taken. `any` is an expression after
+// `return` and the like, `range` the end of a range that is a pattern.
+pub fn may_start(kind: &str, t: &Tok, edition: usize) -> bool {
+    if has_kind(t) {
+        return may_be_given(kind, given_as(t));
+    }
     let p = t.text.as_str();
+    let segment = ["self", "Self", "super", "crate"].contains(&p); // of a path
     match t.kind {
         T::Eof => false,
         T::Punct => match kind {
-            "expr" | "expr_2021" | "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p) || p == ";" && kind == "stmt",
-            "ty" => ["(", "[", "!", "*", "&", "&&", "?", "<", "<<", "::"].contains(&p),
-            "path" => ["<", "<<", "::"].contains(&p),
-            _ => ["(", "[", "&", "&&", "-", "..", "..=", "<", "<<", "::", "|"].contains(&p),
+            "expr" | "expr_2021" | "any" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p),
+            "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#", ";"].contains(&p),
+            "ty" | "vis" => ["(", "[", "!", "*", "&", "&&", "?", "<", "<<", "::"].contains(&p) || p == "," && kind == "vis",
+            "path" | "meta" => p == "::" || p == "(" && is_hidden(t),
+            "range" => ["-", "<", "<<", "::"].contains(&p) || p == "(" && is_hidden(t),
+            _ => ["(", "[", "&", "&&", "-", "..", "<", "<<", "::"].contains(&p) || p == "|" && kind == "pat",
         },
         T::Ident => match kind {
-            "ty" | "path" => p == "_" || ["fn", "impl", "extern"].contains(&p) || !RESERVED.contains(&p) && !["if", "match", "loop", "while", "return", "break", "mut", "ref", "move", "const", "true", "false"].contains(&p),
-            "expr" => p != "mut" && p != "ref" && !RESERVED.contains(&p),
-            "expr_2021" => p != "_" && p != "const" && p != "mut" && p != "ref" && !RESERVED.contains(&p),
-            "stmt" => p != "_",
-            _ => !RESERVED.contains(&p) && !["if", "match", "loop", "while", "return", "break"].contains(&p),
+            "stmt" | "vis" => true,
+            _ if edition == 2015 && ["async", "await", "dyn"].contains(&p) => true,
+            _ if !RESERVED.contains(&p) && !(p == "try" && edition >= 2018) && !(p == "gen" && edition >= 2024) => true,
+            "ty" => segment || ["_", "for", "impl", "fn", "unsafe", "extern", "typeof", "dyn"].contains(&p),
+            "path" | "meta" => segment || p == "unsafe" && kind == "meta",
+            "range" => segment || ["true", "false", "const"].contains(&p),
+            "expr" | "expr_2021" | "any" => segment || p == "_" && kind == "expr" || p == "const" && kind != "expr_2021" || ["async", "break", "continue", "false", "for", "if", "loop", "match", "move", "return", "true", "try", "unsafe", "while", "static", "gen"].contains(&p),
+            _ => segment || ["_", "mut", "ref", "true", "false", "const", "box"].contains(&p),
         },
-        T::Life => kind.starts_with("expr") || kind == "stmt",
-        _ => kind != "ty" && kind != "path",
+        T::Life => ["expr", "expr_2021", "any", "stmt", "ty"].contains(&kind),
+        _ => !["ty", "path", "meta", "vis"].contains(&kind),
     }
 }
 
@@ -534,6 +584,7 @@ impl Parser {
     // well have stopped that is written down: if nothing comes of it, the last such place is where to try the other way.
     fn match_rule(&mut self, pattern: &Pattern) -> Option<Match> {
         self.forks.clear();
+        self.halves.clear();
         for _ in 0..1000 {
             self.fork = 0;
             self.blank_had = (0, 0);
@@ -541,6 +592,7 @@ impl Parser {
             if found.is_some() {
                 return found;
             }
+            self.mend();
             self.forks.truncate(self.fork);
             let last = self.forks.iter().rposition(|on| *on)?;
             self.forks.truncate(last);
@@ -607,7 +659,17 @@ impl Parser {
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
                     }
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: if blank && end > at { blanks * BLANK } else if kind == "ident" || kind == "lifetime" || kind == "tt" && self.toks[at].past & GIVEN > 0 { GIVEN } else if kind == "ty" { TYPED } else { 0 } });
+                    let past = if blank && end > at {
+                        blanks * BLANK
+                    } else if kind == "ident" || kind == "lifetime" || kind == "tt" && self.toks[at].past & GIVEN > 0 {
+                        GIVEN
+                    } else if kind == "ty" {
+                        TYPED
+                    } else {
+                        0
+                    };
+                    let given = past + as_given(if kind.starts_with("expr") && self.is_number(at, end) { "number" } else { kind });
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -657,6 +719,16 @@ impl Parser {
         Some(Match { end: at, vars })
     }
 
+    // Is this expression a literal and nothing else?
+    fn is_number(&self, from: usize, end: usize) -> bool {
+        let t = &self.toks[from];
+        if has_kind(&t) {
+            return ["number", "literal"].contains(&given_as(t)) && self.given_end(from) == end;
+        }
+        let t = if is(t, "-") && from + 2 == end { &self.toks[from + 1] } else { t };
+        (from + 1 == end || is(&self.toks[from], "-") && from + 2 == end) && (matches!(t.kind, T::Int | T::Float | T::Str | T::Char) || t.kind == T::Ident && (t.text == "true" || t.text == "false"))
+    }
+
     // Is there an `a | b` in this pattern that is in no brackets?
     fn has_choice(&self, from: usize, end: usize) -> bool {
         let mut i = from;
@@ -683,6 +755,40 @@ impl Parser {
         self.toks[at].text.truncate(n);
         self.toks[at].gap = false;
         self.toks.insert(at + 1, second);
+        if self.dry {
+            self.halves.push(at);
+        }
+    }
+
+    // The next rule, or the next way through this one, sees the `>>` that was there.
+    fn mend(&mut self) {
+        while let Some(at) = self.halves.pop() {
+            let second = self.toks.remove(at + 1);
+            self.toks[at].text += &second.text;
+            self.toks[at].gap = second.gap;
+        }
+    }
+
+    // Past what a macro matched.
+    fn given_end(&self, at: usize) -> usize {
+        let t = &self.toks[at];
+        if t.whole > 0 {
+            at + t.whole
+        } else if is(t, "<") {
+            at + self.toks[at + 1].whole + 2
+        } else {
+            group_end(&self.toks, at)
+        }
+    }
+
+    // Steps over it, if it is one of `kinds`.
+    pub fn eat_given(&mut self, kinds: &[&str]) -> bool {
+        let t = &self.toks[self.pos];
+        if !has_kind(t) || !kinds.contains(&given_as(t)) {
+            return false;
+        }
+        self.pos = self.given_end(self.pos);
+        true
     }
 
     // How far a `$x:kind` reaches. Like rustc, committing to a fragment means it has to parse.
@@ -694,7 +800,7 @@ impl Parser {
                 ("ident", T::Ident) if t.whole == 0 && t.text != "_" => Some(at + 1),
                 ("ident", _) => None,
                 (_, T::Punct) if self.closes_here(at) => None,
-                _ if t.whole > 0 => Some(at + t.whole),
+                _ if t.whole > 0 || has_kind(t) => Some(self.given_end(at)),
                 (_, T::Punct) if ["(", "[", "{"].contains(&t.text.as_str()) => Some(group_end(&self.toks, at)),
                 _ => Some(at + 1),
             };
@@ -704,14 +810,28 @@ impl Parser {
             return None; // even a visibility that is nothing needs something behind it
         }
         if kind == "vis" {
-            return Some(visibility(&self.toks, at).1);
+            let nothing = !may_start(kind, &t, 0) && !is_hidden(&t); // at the end not even an empty one fits
+            return match given_as(&t) {
+                "vis" => Some(self.given_end(at)),
+                "" if nothing => None,
+                "" => Some(visibility(&self.toks, at).1),
+                _ => Some(at), // the `pub` of an item is the item's
+            };
+        }
+        if has_kind(&t) {
+            let given = given_as(&t);
+            if !may_be_given(kind, given) {
+                return None;
+            }
+            if given == kind && kind != "expr" && kind != "pat" || given == "item" || ["literal", "block", "path"].contains(&kind) {
+                return Some(self.given_end(at));
+            }
         }
         let word = t.kind == T::Ident;
         let literal = [T::Int, T::Float, T::Str, T::Char].contains(&t.kind) || (word && (t.text == "true" || t.text == "false"));
         let opens = is(&t, "(") || is(&t, "[") || is(&t, "{");
         match kind {
             "lifetime" if t.whole > 0 => return None,
-            "expr" if word && t.text == "_" => return Some(at + 1),
             "lifetime" => return if t.kind == T::Life { Some(at + 1) } else { None },
             "block" => return if is(&t, "{") || (is(&t, "(") && t.suffix == "~") { Some(group_end(&self.toks, at)) } else { None },
             "literal" => {
@@ -721,8 +841,14 @@ impl Parser {
                 if literal {
                     return Some(at + 1);
                 }
-                let negative = is(&t, "-") && (self.toks[at + 1].kind == T::Int || self.toks[at + 1].kind == T::Float);
-                return if negative { Some(at + 2) } else { None };
+                if !is(&t, "-") {
+                    return None;
+                }
+                let next = &self.toks[at + 1];
+                if !matches!(next.kind, T::Int | T::Float | T::Str | T::Char) && next.text != "true" && next.text != "false" {
+                    die(t.line, &format!("expected a literal, found `{}`", next.text));
+                }
+                return Some(at + 2);
             }
             "item" => {
                 let mut k = at;
@@ -731,7 +857,8 @@ impl Parser {
                 }
                 let (_, k) = visibility(&self.toks, k);
                 if let Some(it) = item_at(&self.toks, k) {
-                    return Some(it.end);
+                    let more = it.kind == "macro_rules" && is(&self.toks[it.end - 2], "}") && is(&self.toks[it.end - 1], ";");
+                    return Some(if more { it.end - 1 } else { it.end });
                 }
                 // A macro call is an item too.
                 let mut i = k;
@@ -742,18 +869,29 @@ impl Parser {
                     return None;
                 }
                 let end = group_end(&self.toks, i + 1);
-                return Some(if is(&self.toks[end], ";") { end + 1 } else { end });
+                return Some(if is(&self.toks[end], ";") && !is(&self.toks[i + 1], "{") { end + 1 } else { end });
             }
             "meta" => {
                 if is_hidden(&t) && opens {
                     return Some(group_end(&self.toks, at)); // one that another macro has matched
                 }
-                let mut k = at;
-                while self.toks[k].kind == T::Ident || is(&self.toks[k], "::") {
-                    k += 1;
-                }
-                if k == at {
+                if !may_start(kind, &t, self.mods.edition_of(&t)) {
                     return None;
+                }
+                if word && t.text == "unsafe" {
+                    return Some(group_end(&self.toks, at + 1));
+                }
+                let mut k = if is(&t, "::") { at + 1 } else { at };
+                if has_kind(&t) {
+                    k = self.given_end(at);
+                } else {
+                    while self.toks[k].kind == T::Ident && is(&self.toks[k + 1], "::") && !is(&self.toks[k + 2], "{") && !is(&self.toks[k + 2], "*") {
+                        k += 2;
+                    }
+                    if self.toks[k].kind != T::Ident {
+                        die(t.line, &format!("expected identifier, found `{}`", self.toks[k].text));
+                    }
+                    k += 1;
                 }
                 if is(&self.toks[k], "(") || is(&self.toks[k], "[") || is(&self.toks[k], "{") {
                     return Some(group_end(&self.toks, k));
@@ -765,10 +903,11 @@ impl Parser {
             }
             _ => {}
         }
-        if !may_start(kind, &t) {
+        if !may_start(kind, &t, self.mods.edition_of(&t)) {
             return None;
         }
         self.pos = at;
+        self.stmt_at = usize::MAX;
         match kind {
             "expr" | "expr_2021" => {
                 self.expr();
@@ -783,7 +922,12 @@ impl Parser {
                         return if old { Some(at + 1) } else { None }; // in 2015 it is a name
                     }
                 }
-                self.ty();
+                if kind == "ty" || is(&t, "<") || is(&t, "(") {
+                    self.ty();
+                } else {
+                    self.eat("::");
+                    self.past_path();
+                }
             }
             "pat" => {
                 self.pat();
@@ -795,7 +939,8 @@ impl Parser {
                 if self.eat(";") {
                     return Some(at + 1); // an empty one
                 }
-                if let Some(it) = item_at(&self.toks, visibility(&self.toks, at).1) {
+                self.attrs();
+                if let Some(it) = item_at(&self.toks, visibility(&self.toks, self.pos).1) {
                     return Some(it.end);
                 }
                 if self.eat("let") {
@@ -805,12 +950,14 @@ impl Parser {
                     }
                     if self.eat("=") {
                         self.expr();
+                        if self.eat("else") {
+                            self.block();
+                        }
                     }
-                    if self.eat("else") {
-                        self.block();
-                    }
+                } else if self.ends_with_braces() {
+                    self.past_path_expr();
                 } else {
-                    self.expr();
+                    self.stmt_expr();
                 }
             }
             _ => die(t.line, &format!("macro fragment `{}` is not supported", kind)),
@@ -1066,10 +1213,15 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                         out[last].past |= if part.tight { JOINT } else { HIDDEN };
                     }
                     out[last].gap = out[last].gap || part.apart;
+                    let mut past = out[first].past % BLANK;
                     if part.marked {
                         out[first].whole = part.end - part.from;
+                        past %= KIND;
                     }
-                    out[first].past = out[first].past % BLANK | part.given;
+                    out[first].past = past | part.given;
+                    if whole.is_some() {
+                        out[first - 1].past = part.given % BLANK / KIND * KIND;
+                    }
                 } else {
                     blanks.push(first);
                 }

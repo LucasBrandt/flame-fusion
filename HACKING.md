@@ -463,7 +463,11 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   has to be there before anything is parsed. Where a module's files are is a `Place`, whose number the `{` of a walked module carries as its suffix.
   In a block the way starts at the directory of the file (or inline module) around it: `fn f() { mod a { #[path = "b.rs"] mod b; } }` in `src/flat.rs` means `src/a/b.rs`.
 - `Tok.whole` on the first token of what a macro matched as `$e:expr`, `$t:ty` and so on says how many tokens belong
-  to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like.
+  to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like: what kind of fragment it was is in
+  `Tok.past` (`macros::KINDS`), and `may_be_given` says which kinds can start which.
+- Which rule of a `macro_rules!` is taken: a fragment that cannot start at a token (`may_start`, rustc's lists) leaves the turn to the next rule; one that
+  can has to parse, or that is an error in rustc. While fragments are measured (`Parser::dry`) the parser takes what rustc's parser takes, whether or not it
+  means anything (`a + b` and `Some(u8)` are types), and makes nothing of it: `past_path`, `past_path_expr`. `dev/fuzz fragments` after every change there.
 - A macro that another macro wrote has marks on its tokens already; what it writes gets a new mark whose parent is the
   old one (`mark_parents`), so a variable is called `x#3#7`. `Cx::meanings` lists what such a name can stand for.
 
@@ -556,7 +560,7 @@ its top how it is called.
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
-| `dev/fuzz` | Random programs, compared with rustc, of 21 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 22 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |

@@ -1,0 +1,15 @@
+("expr", "literal", 1, 3, 3) ("expr", "expr", 1, 3, 3) ("expr", "expr", 1, 3, 3)
+("expr", "literal", 1, 3, 3) ("expr", "expr", 1, 3, 3) ("expr", "expr", 1, 3, 3)
+("type", "type", 1, 3, 3) ("type", "type", 1, 3, 3) ("type", "type", 1, 3, 3)
+("expr", "type", 1, 3, 3) ("expr", "type", 1, 3, 3) ("expr", "type", 1, 3, 3)
+("pat", "pat", 1, 3, 3) ("pat", "pat", 1, 3, 3) ("pat", "pat", 1, 3, 3)
+"meta" "meta"
+("expr", "literal", 1, 3, 3) ("expr", "literal", 1, 3, 3)
+"expr" "item"
+("expr", "literal", 1, 3, 3) ("expr", "ident", 1, 3, 3) ("expr", "expr", 1, 3, 3) ("type", "type", 1, 3, 3)
+["expr a + 1", "expr - a", "pat a and , b", "stmt a + 1", "stmt a [b]"]
+["expr 2 + 1", "expr - 2", "pat 2 and , b", "stmt 2 + 1", "stmt 2 [b]"]
+["expr if a { b } + 1", "expr - if a { b }", "pat if a { b } and , b", "tokens if a { b } + 1", "tokens if a { b } [b]"]
+["expr if a { b } + 1 + 1", "expr - if a { b } + 1", "pat if a { b } + 1 and , b", "stmt if a { b } + 1 + 1", "stmt if a { b } + 1 [b]"]
+["expr a::b", "expr a::b + 1", "pat a::b and , b", "stmt a::b { b }", "tokens - a::b { b }"]
+["expr a<u8>", "expr a<u8> + 1", "pat a<u8> and , b", "stmt a<u8> { b }", "tokens - a<u8> { b }"]

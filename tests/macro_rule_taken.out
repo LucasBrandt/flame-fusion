@@ -1,0 +1,64 @@
+type Some(u8)
+type Fn(u8) -> a::B<u8>
+type a(u8)::b
+tokens Vec :: < u8 > (u8)
+type a + b
+type a + and = b
+type a and : b
+type a::b and : c
+type (a) + b
+type &a and = b
+type 'a + Send and = x
+type m!(a) and = 1
+type <A as B>::C(u8)
+type Vec<Vec<u8>> and = 1
+tokens Vec < Vec < u8 >> x >> y
+tokens await
+tokens continue
+type Vec<Item<'a> = u8, Of<u8>: Show + Clone, Is<>: Tr>
+a type a type something else
+path a::b and : c
+tokens < A > :: B
+tokens a + b
+tokens a ! ()
+path Fn(u8) -> u8 and : u8
+tokens a :: { b }
+tokens dyn
+tokens await
+expr a.. and , b
+tokens a .. in
+tokens return where
+expr -#[a] b
+pat a..
+pat a .. and if b
+tokens ..=
+tokens 1 .. A { x }
+tokens ref a { x }
+pat a @ .. and if b
+pat a | b and if c
+stmt _
+stmt #[a] let x = 1 and ; y
+tokens let () else >>
+tokens m ! { a } - 1
+stmt m!(a) - 1
+tokens if a { b } [c]
+stmt #[a] pub fn f() {}
+tokens ! if a { b } else { c } [0]
+stmt !(if a { b } else { c }) [0]
+tokens - & mut loop {} (0)
+stmt !unsafe { a }.f() + 1
+expr !if a { b } else { c } [0]
+meta a and b
+meta ::a::b = 1 + 2 and , c
+meta unsafe(a) and [b]
+meta a(b) and (c)
+tokens meta "a"
+literal -1 and - 2
+literal -"s" and + 1
+item m! {} and ;
+item macro_rules! x { () => {} } and ;
+tokens block unsafe {}
+tokens tokens [] vis in brackets tokens 1
+vis [] and , vis [pub] and , a
+vis [pub(crate)] vis [pub] and () crate :: a
+vis [pub] and () self , a vis [pub(in a)] and () b
