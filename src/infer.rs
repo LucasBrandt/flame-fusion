@@ -213,7 +213,7 @@ pub struct Cx {
     pub expect: HashMap<usize, Ty>,
     pub res: HashMap<usize, Res>,
     pub calls: HashMap<usize, Callee>,
-    pub renews: bool, // there is an `x = ..` in this function
+    pub renews: bool, // there is an `x = ..` in this function, or a `&raw x`
     pub slices: bool, // a pattern in this function is a `[a, ..]`
     pub meant: HashMap<usize, usize>, // for paths: the pattern whose variable it is
     pub chains: HashMap<usize, Vec<Ty>>,

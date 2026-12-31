@@ -243,6 +243,7 @@ pub struct Gen {
     seen_at: HashSet<usize>, // and somebody has the address
     empty: HashSet<usize>, // and those from which it has gone, or may have: see `Renewed`
     leaving: HashSet<(usize, usize)>, // where it does, and what
+    behind: HashSet<(usize, usize)>, // where it does and nothing comes
     vacated: HashSet<usize>, // those of these expressions that have seen to it
     cut_from: usize, // which has its variables in the scopes from this one on
     pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
@@ -404,6 +405,7 @@ impl Gen {
         self.seen_at.clear();
         self.empty.clear();
         self.leaving.clear();
+        self.behind.clear();
         self.vacated.clear();
         self.in_const = None;
         self.ends.clear();

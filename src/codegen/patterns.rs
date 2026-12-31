@@ -680,6 +680,7 @@ impl Gen {
             if self.cx.low {
                 self.empty.extend(renewed.empty);
                 self.leaving.extend(renewed.leaving);
+                self.behind.extend(renewed.behind);
             }
         }
         let outer = std::mem::replace(&mut self.cut_from, self.scopes.len() - 1);

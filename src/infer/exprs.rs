@@ -132,6 +132,7 @@ impl Cx {
                 if name == "RangeFull" { con(name) } else { con1(name, v) }
             }
             ExprKind::Cast(inner, t) => {
+                self.renews = self.renews || is_mark(t, "*ptr") && matches!(inner.kind, ExprKind::Ref(_, _));
                 let low = self.lower(t);
                 let t = self.holes(&low);
                 match &t {

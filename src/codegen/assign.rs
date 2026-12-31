@@ -344,7 +344,7 @@ impl Gen {
         if is {
             self.vacated.insert(id);
         }
-        is
+        is || root.is_some_and(|r| self.behind.contains(&(id, r)))
     }
 
     // What nobody saw to would be written over by what comes, wherever it is by then.

@@ -527,12 +527,15 @@ impl<'a> Finder<'a> {
         match &e.kind {
             ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => {}
             ExprKind::Ref(m, x) => {
-                self.lends(x);
+                self.lends(x, false);
                 self.used(x, Some(if *m { Use::Mut } else { Use::Shared }));
             }
-            ExprKind::Unary(op, x) if op.starts_with("&raw") => {
-                self.lends(x);
-                self.used(x, Some(if op == "&raw mut" { Use::Mut } else { Use::Shared }));
+            // (`&raw const x` is one of these, too.)
+            ExprKind::Cast(x, to) if is_mark(to, "*ptr") => {
+                if let ExprKind::Ref(_, x) = &x.kind {
+                    self.lends(x, true);
+                }
+                self.used(x, None);
             }
             ExprKind::Try(x) => {
                 self.used(x, None);
@@ -719,7 +722,7 @@ impl<'a> Finder<'a> {
         }
         // `c.get()` of an UnsafeCell, `o.as_ref()`: what comes of these may be made a raw pointer.
         if matches!(kind, SelfKind::Shared | SelfKind::Mut) && has_inside(&self.ty(e), &points) {
-            self.lends(x);
+            self.lends(x, false);
         }
         let Some(p) = self.place(x, by) else { return };
         // A Box is no step in the chain, but there may be one.

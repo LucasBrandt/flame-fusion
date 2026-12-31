@@ -24,6 +24,7 @@ pub struct Flow {
     assigned: Vec<(usize, Part, HashSet<Part>)>, // before a place got something else
     named: HashSet<usize>, // those that are a variable, and not what one leads to
     pub lent: HashSet<usize>, // the variables that a `&` or a `&raw` is written for
+    pub pointed: HashSet<usize>, // those of them with a `&raw`, which may be used for longer than what is in there
     left: Vec<(usize, usize)>, // where those are moved away as a whole, and which
 }
 
@@ -34,6 +35,7 @@ pub struct Renewed {
     pub known: HashSet<usize>, // those of them that somebody has the address of
     pub empty: HashSet<usize>, // without it, or perhaps: only of variables that somebody has the address of
     pub leaving: HashSet<(usize, usize)>, // where that was moved away, and which variable it was
+    pub behind: HashSet<(usize, usize)>, // the same for those that get nothing new, except through a pointer
 }
 
 // Where `break` and `continue` go.
@@ -108,7 +110,8 @@ impl Flow {
         let empty = self.assigned.iter().filter(|(id, (root, _), _)| self.named.contains(id) && roots.contains(root) && !whole.contains(id)).map(|a| a.0).collect();
         let leaving = self.left.iter().filter(|(_, root)| roots.contains(root)).copied().collect();
         let known = self.assigned.iter().filter(|(id, (root, _), _)| self.named.contains(id) && self.lent.contains(root) && whole.contains(id)).map(|a| a.0).collect();
-        Renewed { whole, known, empty, leaving }
+        let behind = self.left.iter().filter(|(_, root)| self.pointed.contains(root) && !roots.contains(root)).copied().collect();
+        Renewed { whole, known, empty, leaving, behind }
     }
 
     fn finish(self) -> Vec<Cut> {
@@ -213,7 +216,7 @@ impl Finder<'_> {
     }
 
     // `&x`, or of a part of it
-    pub fn lends(&mut self, x: &Expr) {
+    pub fn lends(&mut self, x: &Expr, raw: bool) {
         let Some(f) = &mut self.flow else { return };
         let mut x = x;
         while let ExprKind::Field(of, _) | ExprKind::Index(of, _) = &x.kind {
@@ -221,6 +224,9 @@ impl Finder<'_> {
         }
         if let (ExprKind::Path(_), Some(root)) = (&x.kind, self.cx.meant.get(&x.id)) {
             f.lent.insert(*root);
+            if raw {
+                f.pointed.insert(*root);
+            }
         }
     }
 
