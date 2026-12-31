@@ -640,7 +640,7 @@ impl Gen {
             if let Some(c) = found {
                 return if self.uses_me(&c) { format!("{}.v.{}({}, {})", atom(recv), self.name_ref(&c), recv, args[0]) } else { format!("{}.{}({})", atom(recv), self.name_ref(&c), args[0]) };
             }
-            if self.compares_oddly(&t, &|n| self.own_clone_from.contains(n)) {
+            if self.asks_clone_from(&t) {
                 self.check_refresh(&t);
                 let deque = if ["VecDeque", "HashMap", "HashSet"].contains(&con_name(&t).as_str()) { ", true" } else { "" };
                 return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}{})", recv, args[0], deque) } else { format!("{}.v = Rust.refresh({}.v, {})", atom(recv), atom(recv), args[0]) };
@@ -947,7 +947,7 @@ impl Gen {
                 "sum" | "product" => return self.summed(recv, &name, from, ret),
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
                 "hash" => {
-                    let ht = strip(&self.cx.full(&c.args[c.args.len() - 1]));
+                    let ht = hasher(&self.cx.full(&c.args[c.args.len() - 1]));
                     return self.hash_once(recv, from, &args[0], &ht);
                 }
                 "downcast_ref" | "downcast" => {
@@ -1017,7 +1017,7 @@ impl Gen {
                 return self.type_id(&c.args[0]);
             }
             if sig.name == "hash_slice" {
-                let ht = strip(&c.args[c.args.len() - 1]);
+                let ht = hasher(&self.cx.full(&c.args[c.args.len() - 1]));
                 // `u8::hash_slice` says what it is a slice of, `Hash::hash_slice` does not.
                 let own = strip(&self.cx.full(&c.self_ty));
                 let item = if con_name(&own) == "Hash" { c.args[c.args.len() - 2].clone() } else { own };
@@ -1407,6 +1407,9 @@ impl Gen {
                         _ if bare => format!("{}.v", atom(&self.val(&args[0]))),
                         _ => self.val(&args[0]),
                     };
+                    if sig.user && sig.name == "by_ref" && sig.trait_name.starts_with("std::") && matches!(&have, Ty::RefMut(x) if is_boxed_dyn(x)) {
+                        return recv;
+                    }
                     let kept = |t: &Ty| is_con(&strip_ref(t), "ManuallyDrop") && !is_con(&c.self_ty, "ManuallyDrop");
                     let (recv, have) = if sig.user && kept(&have) { (format!("{}.v", atom(&recv)), peel(&payload(&strip_ref(&have))[0])) } else { (recv, have) };
                     let mut vals = self.vals(&args[1..].to_vec());

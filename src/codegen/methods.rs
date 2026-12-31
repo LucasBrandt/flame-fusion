@@ -633,6 +633,10 @@ impl Gen {
             }
         }
         if sig.user {
+            if name == "by_ref" && sig.trait_name.starts_with("std::") && matches!(&out, Ty::RefMut(x) if is_boxed_dyn(x)) {
+                // The Box has these methods, too, and this gives a `&mut` to that.
+                return if matches!(self.own_ty(recv), Ty::RefMut(x) if is_boxed_dyn(&x)) { self.hold(recv) } else { self.cell(recv, &res) };
+            }
             let made = self.user_method(recv, args, &res, &sig, &out);
             let boxes = if name == "clone" && is_held(&out) { self.opens(recv, &res) } else { 0 };
             return (0..boxes).fold(made, |s, _| self.boxed_up(s, &out));
@@ -1026,7 +1030,7 @@ impl Gen {
                 return format!("Rust.ordered?({}, :{}, {})", r, op, x);
             }
         }
-        if name.starts_with("clone_from") && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &|n| self.own_clone_from.contains(n)) {
+        if name.starts_with("clone_from") && !self.own_clone_from.is_empty() && self.asks_clone_from(&strip(&recv_ty)) {
             let from = self.rv(&args[0]);
             if name == "clone_from_slice" {
                 self.check_refresh(&recv_ty);
@@ -1438,7 +1442,7 @@ impl Gen {
             }
             "hash" => {
                 let h = self.val(&args[0]);
-                let ht = self.ty(&args[0]);
+                let ht = hasher(&self.own_ty(&args[0]));
                 return self.hash_once(r, &recv_ty, &h, &ht);
             }
             _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) => {

@@ -112,8 +112,10 @@ impl Gen {
     // `f(&mut Some(x))`: what is dropped in the end is what is there by then, so the reference has to lead to the variable
     // that `hold` has put this in.
     pub fn kept_in<'a>(&self, s: &'a str) -> Option<&'a str> {
-        let (tmp, _) = s.strip_prefix('(')?.split_once(" = ")?;
-        if self.temps.last().is_some_and(|t| t == tmp) || self.lasting.contains(tmp) { Some(tmp) } else { None }
+        if s != self.kept {
+            return None;
+        }
+        Some(s.strip_prefix('(')?.split_once(" = ")?.0)
     }
 
     pub fn index_mut(&mut self, e: &Expr, base: &Expr, i: &Expr) -> String {

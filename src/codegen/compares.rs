@@ -9,6 +9,15 @@ impl Gen {
         self.leads_to(&strip(t), &parts, &|x| test(&con_name(x)))
     }
 
+    // Does `clone_from` for this come to somebody's own? Not through a reference: of that there is just another one.
+    pub(super) fn asks_clone_from(&self, t: &Ty) -> bool {
+        let parts = |x: &Ty| match x {
+            Ty::Con(n, args) => if self.cx.is_user(n) { self.cx.field_types(x) } else { args.clone() },
+            _ => Vec::new(),
+        };
+        self.leads_to(t, &parts, &|x| matches!(x, Ty::Con(n, _) if self.own_clone_from.contains(n)))
+    }
+
     // Something in it has an order of its own, but not the thing itself: `<` there finds its method.
     pub(super) fn holds_order(&mut self, t: &Ty) -> bool {
         self.orders_differ() && !self.splits_order(&con_name(&strip(t))) && self.has_order(t)
@@ -501,6 +510,9 @@ impl Gen {
 
     // One `hasher.write_xyz(x)`.
     pub(super) fn hash_write(&mut self, h: &str, ht: &Ty, what: &str, x: &str) -> String {
+        if is_boxed_dyn(ht) {
+            return self.hash_write(&format!("{}.v", atom(h)), &strip(ht), what, x);
+        }
         if con_name(ht) == "DefaultHasher" {
             return match what {
                 "" => format!("{}.write({})", atom(h), x),

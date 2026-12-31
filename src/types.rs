@@ -293,6 +293,14 @@ pub fn is_any(t: &Ty) -> bool {
     is_dyn(t) || matches!(t, Ty::Con(n, args) if n == "Future" || n == "object" && is_any(&args[0]))
 }
 
+// What a `&mut H` leads to, as `Gen::hash_into` has to know it: a `Box<dyn Hasher>` is in a cell.
+pub fn hasher(t: &Ty) -> Ty {
+    match t {
+        Ty::RefMut(x) if is_boxed_dyn(x) => *x.clone(),
+        _ => strip(t),
+    }
+}
+
 pub fn is_boxed_dyn(t: &Ty) -> bool {
     match t {
         Ty::Con(n, args) => !args.is_empty() && !matches!(mark_of(n, args), Mark::None | Mark::Shared) && (n == "Box" || is_boxed_dyn(&args[0])),

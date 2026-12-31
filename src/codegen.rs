@@ -259,6 +259,7 @@ pub struct Gen {
     ends: HashSet<usize>, // see `ends_here`
     closure_body: usize, // of the closure that was begun last: what is made for that ends with it, in every edition
     anew: String, // what `Gen::anew` says of the list that is made next
+    kept: String, // what `hold` has written that ends with keeping something: `(tmp = x)`
     cuts: Vec<Cut>, // the arrays that patterns take apart in this function or closure, see `find_cuts`
     cut_temps: HashMap<usize, String>, // the temporaries among them, for the expressions that they are of
     whole: HashSet<usize>, // the places that are assigned to while what they had is still there

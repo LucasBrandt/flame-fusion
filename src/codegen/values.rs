@@ -483,14 +483,16 @@ impl Gen {
             self.lasting.insert(tmp.clone());
             self.on_exit(&tmp, &t);
             self.scopes.extend(inner);
-            return format!("({} = {})", tmp, s);
+            self.kept = format!("({} = {})", tmp, s);
+            return self.kept.clone();
         }
         self.temps.push(tmp.clone());
         self.on_exit(&tmp, &t);
         if self.cuts.iter().any(|c| c.root == e.id) {
             self.cut_temps.insert(e.id, tmp.clone());
         }
-        format!("({} = {})", tmp, s)
+        self.kept = format!("({} = {})", tmp, s);
+        self.kept.clone()
     }
 
     pub(super) fn is_borrow(&self, e: &Expr) -> bool {
