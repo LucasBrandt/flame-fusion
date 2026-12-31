@@ -489,6 +489,9 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         self.reset();
         self.unique = f.has_closure || f.is_async;
+        if let Some(b) = &f.body {
+            self.note_shot(c, b);
+        }
         self.tracked = self.is_tracked(c.sig);
         self.def_at = (f.line, f.col);
         self.quiet_ids = f.quiet;

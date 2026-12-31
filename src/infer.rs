@@ -180,6 +180,7 @@ pub struct Cx {
     // Every std iterator is one type, `Iter<Item>`. Only if the program has the same trait for several of them, as in
     // `impl Tr for Peekable<I>` and `impl Tr for Chars<'_>`, does it matter which one it is, and then a third argument says so.
     pub iter_kinds: bool,
+    pub shots: bool, // and has one item at most, `one_at_most`: then `flat_map` goes another way
     pub choosing: HashSet<String>, // the methods, as `Yes.is`, and their traits, whose turn it is only if a bound holds: see `chosen_by`
     pub deciding: Cell<bool>, // is that being asked?
     pub inferred: usize, // how many bodies `types` and `bind` have been cleared for

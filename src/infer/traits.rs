@@ -94,7 +94,7 @@ impl Cx {
                     return false;
                 }
                 if self.iter_kinds && n == "Iter" {
-                    return self.matches(&xs[0], &ys[0], map) && (xs.len() < 3 || ys.len() < 3 || xs[2] == ys[2]);
+                    return self.matches(&xs[0], &ys[0], map) && (xs.len() < 3 || ys.len() < 3 || xs[2] == ys[2] || [&xs[2], &ys[2]].iter().any(|k| con_name(k).starts_with("impl#")));
                 }
                 for (x, y) in xs.iter().zip(ys) {
                     if !self.matches(x, y, map) {

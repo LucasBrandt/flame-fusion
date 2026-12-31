@@ -126,7 +126,7 @@ module Rust
   end
 
   class Flatten
-    def once? = @each == :maybe || @each == 1 || @each == 0
+    def once? = @each == :maybe || !@lent && (@each == 1 || @each == 0)
     def tried(held) = once? ? @it.tried(held) : nil
     def late? = once? && @it.late?
   end

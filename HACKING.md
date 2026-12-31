@@ -433,7 +433,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   What Ruby could not find out is refused (`unseen_ways`): `ne` with an `eq` of its own, or a `sum` of its own behind an `impl Iterator`.
   Closures that own something, the adapters' and the one that `for_each` or `fold` gets, go into one that std drops before the iterator that it
   folds; which of them goes first depends on the adapter. runtime/closures.rb knows that, and is there only if some adapter is given such a closure
-  (`"held closures"`). What makes one item at most (`Some(x)`, `once(x)`) is folded otherwise in a flat_map: `one_shot` in src/codegen/methods.rs.
+  (`"held closures"`). What makes one item at most (`Some(x)`, `once(x)`) is folded otherwise in a flat_map: `one_shot` in src/codegen/methods.rs. Where
+  the expression does not say so, the program is compiled once more with iterators that have their kinds (`Cx::shots`, `one_at_most` in src/types.rs);
+  for an `impl Iterator`, the function that returns it notes what it is (`Gen::note_shot`).
   In doubt, write all adapters times all consumers into one program and compare: that is how these were found.
 - Everything `{}` and `{:?}` print goes through `Rust::Formatter` in the runtime, a port of core::fmt.
   `write!` is a plain interpolated string unless the program could tell (`Gen::streams`: it has its
@@ -699,9 +701,6 @@ Each with a program that shows it. Take one out when it is fixed.
   found by the very same object.
 - A RefCell that is found mutably borrowed when std clones it in passing blames the line in std in most cases (`clone_place`, `Gen::dup_block_at`,
   `ClonedCells`), but whoever called for it in `clone_from`, `extend_from_within`, `concat`, `Rc::<[T]>::from`, and when a closure or an owning iterator is cloned.
-- An `iter::once(x)` in a flat_map or flatten is known by how it is written (`one_shot`). If it comes out of a variable or a function of the
-  program's, the closure that `for_each` or `fold` got goes after that of the flat_map, and not before it:
-  `it.flat_map(move |x| { let o = once(x); f(); o }).for_each(g)`.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

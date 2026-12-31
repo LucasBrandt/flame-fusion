@@ -405,6 +405,7 @@ impl Cx {
         let owner = sig.owner.clone();
         let r = if prelude && self.borrows_only(&res, name, args, &r) { Ty::Con("Iter".to_string(), vec![self.item_of(&r).unwrap(), con("borrowed")]) } else { r };
         let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, if name == "into_iter" { &by } else { &res.recv }, r) } else { r };
+        let r = if self.shots && sig.user { self.of_whom(&res.callee, r) } else { r };
         self.res.insert(e.id, res);
         if name == "clone" && args.is_empty() && !mine {
             // A copy of a T is a T. (If that is a `&Box<X>`, only the reference is copied: so says what was found.)

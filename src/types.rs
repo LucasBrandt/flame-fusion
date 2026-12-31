@@ -108,6 +108,28 @@ pub fn tells_apart() -> bool {
     FINE.load(Ordering::Relaxed) == APART
 }
 
+// Does std know of this type that it makes one item at most? (Its trait OneShot: a `flat_map` over such a thing is folded in a way
+// of its own.) None if the type does not say which iterator it is, and `hidden` is asked about an `impl Iterator`: see `Cx::shots`.
+pub fn one_at_most(t: &Ty, hidden: &dyn Fn(&Ty) -> bool) -> Option<bool> {
+    let Ty::Con(n, args) = strip(t) else { return Some(false) };
+    let lone = |n: &Ty| ["#0", "#1"].contains(&con_name(n).as_str());
+    if n != "Iter" {
+        let behind = matches!(peel(t), Ty::Ref(_) | Ty::RefMut(_));
+        return Some(n == "Option" || n == "Result" || n == "Array" && !behind && lone(&args[1]));
+    }
+    match args.get(1) {
+        Some(Ty::Con(how, _)) if how == "boxed" => return Some(false),
+        Some(Ty::Con(how, _)) if how == "one" => return Some(true),
+        Some(Ty::Con(how, of)) if how == "many" => return Some(lone(&of[0])),
+        Some(Ty::Con(how, of)) if (how == "cloned" || how == "copied") && !of.is_empty() => return one_at_most(&of[0], hidden),
+        _ => {}
+    }
+    let kind = args.get(2)?;
+    let name = con_name(kind);
+    let name = name.trim_start_matches("&mut ");
+    Some(["iter::Once", "iter::OnceWith", "iter::Empty"].contains(&name) || name.starts_with("option::") || name.starts_with("result::") || name.starts_with("impl#") && hidden(kind))
+}
+
 // Starts over if types do not say that much yet.
 pub fn finer(want: usize) {
     if FINE.load(Ordering::Relaxed) < want {

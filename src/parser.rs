@@ -640,7 +640,13 @@ fn iter_ty(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
     // Some of these have a Default that has to know what it wraps, and all can say what that is where they are asked for.
     let adapts = module == "iter" && ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain", "Peekable", "Skip", "Take", "Cycle"].contains(&name);
     let kind = con(&format!("{}::{}", module, name)); // see `Cx::iter_kinds`
-    Some(Ty::Con("Iter".to_string(), vec![item, if adapts { Ty::Con(name.to_lowercase(), args.clone()) } else { con("_") }, kind]))
+    let how = match (module, name) {
+        _ if adapts => Ty::Con(name.to_lowercase(), args.clone()),
+        ("iter", "Map" | "Filter" | "FilterMap") if is_con(&args[0], "Iter") && crate::types::one_at_most(&args[0], &|_| false) == Some(true) => con("one"),
+        ("array", "IntoIter") if args.len() > 1 => Ty::Con("many".to_string(), vec![args[1].clone()]),
+        _ => con("_"),
+    };
+    Some(Ty::Con("Iter".to_string(), vec![item, how, kind]))
 }
 
 // Every std iterator is one `Iter` type here. This is what the one called `name` in `module` yields.

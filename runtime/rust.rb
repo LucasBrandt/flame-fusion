@@ -1598,8 +1598,8 @@ module Rust
     def copied = Copied.new(self, :deep_dup.to_proc)
     def filter(&f) = Filter.new(self, f)
     def filter_map(&f) = FilterMap.new(self, f)
-    def flatten(each = nil) = Flatten.new(self, each)
-    def flat_map(each = nil, &f) = Flatten.new(Map.new(self, f), each)
+    def flatten(each = nil, lent = nil) = Flatten.new(self, each, lent)
+    def flat_map(each = nil, lent = nil, &f) = Flatten.new(Map.new(self, f), each, lent)
     def enumerate = Enumerate.new(self)
     def rev = Rev.new(self)
     def take(n) = Take.new(self, n)
@@ -3017,10 +3017,10 @@ module Rust
   end
 
   class Flatten < Adapter
-    # `each`: how long every inner iterator is, if they are arrays, or :maybe if they are options.
-    def initialize(it, each)
+    # `each`: how long every inner iterator is, if they are arrays, or :maybe if they have one item at most. `lent`: are they `&[T; N]`?
+    def initialize(it, each, lent = nil)
       @it = (@steady = it.fused?) ? it : Fuse.new(it)
-      @each = each
+      @each, @lent = each, lent
       @front, @rear = nil, nil # (in this order: a clone is made part by part)
     end
 

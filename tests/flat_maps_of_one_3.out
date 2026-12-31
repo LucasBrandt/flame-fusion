@@ -1,0 +1,487 @@
+(0, Some(3))
+(0, Some(3))
+(0, Some(3))
+(3, Some(3))
+(0, None)
+(0, None)
+(0, None)
+4
+32
+refarr 0
+  drop adapter
+  drop consumer
+refarr map 0
+  drop adapter
+  drop consumer
+refarr 2
+  drop adapter
+  drop consumer
+refarr map 2
+  drop adapter
+  drop consumer
+refarr2 0
+  drop adapter
+  drop consumer
+refarr2 map 0
+  drop adapter
+  drop consumer
+refarr2 2
+  drop adapter
+  drop consumer
+refarr2 map 2
+  drop adapter
+  drop consumer
+refarr3 0
+  drop adapter
+  drop consumer
+refarr3 map 0
+  drop adapter
+  drop consumer
+refarr3 2
+  drop adapter
+  drop consumer
+refarr3 map 2
+  drop adapter
+  drop consumer
+refopt 0
+  drop consumer
+  drop adapter
+refopt map 0
+  drop consumer
+  drop adapter
+refopt 2
+  drop consumer
+  drop adapter
+refopt map 2
+  drop consumer
+  drop adapter
+refopt2 0
+  drop consumer
+  drop adapter
+refopt2 map 0
+  drop consumer
+  drop adapter
+refopt2 2
+  drop consumer
+  drop adapter
+refopt2 map 2
+  drop consumer
+  drop adapter
+refopt3 0
+  drop consumer
+  drop adapter
+refopt3 map 0
+  drop consumer
+  drop adapter
+refopt3 2
+  drop consumer
+  drop adapter
+refopt3 map 2
+  drop consumer
+  drop adapter
+refopt4 0
+  drop adapter
+  drop consumer
+refopt4 map 0
+  drop adapter
+  drop consumer
+refopt4 2
+  drop adapter
+  drop consumer
+refopt4 map 2
+  drop adapter
+  drop consumer
+arr 0
+  drop consumer
+  drop adapter
+arr map 0
+  drop consumer
+  drop adapter
+arr 2
+  drop consumer
+  drop adapter
+arr map 2
+  drop consumer
+  drop adapter
+arr2 0
+  drop adapter
+  drop consumer
+arr2 map 0
+  drop adapter
+  drop consumer
+arr2 2
+  drop adapter
+  drop consumer
+arr2 map 2
+  drop adapter
+  drop consumer
+arrmap 0
+  drop consumer
+  drop adapter
+arrmap map 0
+  drop consumer
+  drop adapter
+arrmap 2
+  drop consumer
+  drop adapter
+arrmap map 2
+  drop consumer
+  drop adapter
+gen one 0
+  drop consumer
+  drop adapter
+gen one map 0
+  drop consumer
+  drop adapter
+gen one 2
+  drop consumer
+  drop adapter
+gen one map 2
+  drop consumer
+  drop adapter
+gen vec 0
+  drop adapter
+  drop consumer
+gen vec map 0
+  drop adapter
+  drop consumer
+gen vec 2
+  drop adapter
+  drop consumer
+gen vec map 2
+  drop adapter
+  drop consumer
+gent 0
+  drop consumer
+  drop adapter
+gent map 0
+  drop consumer
+  drop adapter
+gent 2
+  drop consumer
+  drop adapter
+gent map 2
+  drop consumer
+  drop adapter
+gentv 0
+  drop adapter
+  drop consumer
+gentv map 0
+  drop adapter
+  drop consumer
+gentv 2
+  drop adapter
+  drop consumer
+gentv map 2
+  drop adapter
+  drop consumer
+gent it 0
+  drop consumer
+  drop adapter
+gent it map 0
+  drop consumer
+  drop adapter
+gent it 2
+  drop consumer
+  drop adapter
+gent it map 2
+  drop consumer
+  drop adapter
+S one 0
+  drop consumer
+  drop adapter
+S one map 0
+  drop consumer
+  drop adapter
+S one 2
+  drop consumer
+  drop adapter
+S one map 2
+  drop consumer
+  drop adapter
+S two 0
+  drop adapter
+  drop consumer
+S two map 0
+  drop adapter
+  drop consumer
+S two 2
+  drop adapter
+  drop consumer
+S two map 2
+  drop adapter
+  drop consumer
+S own 0
+  drop consumer
+  drop adapter
+S own map 0
+  drop consumer
+  drop adapter
+S own 2
+  drop consumer
+  drop adapter
+S own map 2
+  drop consumer
+  drop adapter
+S def 0
+  drop consumer
+  drop adapter
+S def map 0
+  drop consumer
+  drop adapter
+S def 2
+  drop consumer
+  drop adapter
+S def map 2
+  drop consumer
+  drop adapter
+Q own 0
+  drop adapter
+  drop consumer
+Q own map 0
+  drop adapter
+  drop consumer
+Q own 2
+  drop adapter
+  drop consumer
+Q own map 2
+  drop adapter
+  drop consumer
+mine 0
+  drop adapter
+  drop consumer
+mine map 0
+  drop adapter
+  drop consumer
+mine 2
+  drop adapter
+  drop consumer
+mine map 2
+  drop adapter
+  drop consumer
+rec 0
+  drop adapter
+  drop consumer
+rec map 0
+  drop adapter
+  drop consumer
+rec 2
+  drop adapter
+  drop consumer
+rec map 2
+  drop adapter
+  drop consumer
+ok 0
+  drop consumer
+  drop adapter
+ok map 0
+  drop consumer
+  drop adapter
+ok 2
+  drop err
+  drop err
+  drop consumer
+  drop adapter
+ok map 2
+  drop err
+  drop err
+  drop consumer
+  drop adapter
+ok it 0
+  drop consumer
+  drop adapter
+ok it map 0
+  drop consumer
+  drop adapter
+ok it 2
+  drop err
+  drop err
+  drop consumer
+  drop adapter
+ok it map 2
+  drop err
+  drop err
+  drop consumer
+  drop adapter
+ok ok 0
+  drop consumer
+  drop adapter
+ok ok map 0
+  drop consumer
+  drop adapter
+ok ok 2
+  drop consumer
+  drop adapter
+ok ok map 2
+  drop consumer
+  drop adapter
+enumerate 0
+  drop adapter
+  drop consumer
+enumerate map 0
+  drop adapter
+  drop consumer
+enumerate 2
+  drop adapter
+  drop consumer
+enumerate map 2
+  drop adapter
+  drop consumer
+inspect 0
+  drop adapter
+  drop consumer
+inspect map 0
+  drop adapter
+  drop consumer
+inspect 2
+  drop adapter
+  drop consumer
+inspect map 2
+  drop adapter
+  drop consumer
+map map 0
+  drop consumer
+  drop adapter
+map map map 0
+  drop consumer
+  drop adapter
+map map 2
+  drop consumer
+  drop adapter
+map map map 2
+  drop consumer
+  drop adapter
+peek 0
+  drop adapter
+  drop consumer
+peek map 0
+  drop adapter
+  drop consumer
+peek 2
+  drop adapter
+  drop consumer
+peek map 2
+  drop adapter
+  drop consumer
+range 0
+  drop adapter
+  drop consumer
+range map 0
+  drop adapter
+  drop consumer
+range 2
+  drop adapter
+  drop consumer
+range map 2
+  drop adapter
+  drop consumer
+chars 0
+  drop adapter
+  drop consumer
+chars map 0
+  drop adapter
+  drop consumer
+chars 2
+  drop adapter
+  drop consumer
+chars map 2
+  drop adapter
+  drop consumer
+successors 0
+  drop adapter
+  drop consumer
+successors map 0
+  drop adapter
+  drop consumer
+successors 2
+  drop adapter
+  drop consumer
+successors map 2
+  drop adapter
+  drop consumer
+from_fn 0
+  drop adapter
+  drop consumer
+from_fn map 0
+  drop adapter
+  drop consumer
+from_fn 2
+  drop adapter
+  drop consumer
+from_fn map 2
+  drop adapter
+  drop consumer
+repeat_n 0
+  drop adapter
+  drop consumer
+repeat_n map 0
+  drop adapter
+  drop consumer
+repeat_n 2
+  drop adapter
+  drop consumer
+repeat_n map 2
+  drop adapter
+  drop consumer
+dy S 0
+  drop consumer
+  drop adapter
+dy S 0
+  drop consumer
+  drop adapter
+dy S 2
+  drop consumer
+  drop adapter
+dy S 2
+  drop consumer
+  drop adapter
+dy Q 0
+  drop consumer
+  drop adapter
+dy Q 0
+  drop consumer
+  drop adapter
+dy Q 2
+  drop consumer
+  drop adapter
+dy Q 2
+  drop consumer
+  drop adapter
+by_ref 0
+  drop consumer
+  drop adapter
+statics 0
+  drop consumer
+  drop adapter
+rev 0
+  drop consumer
+  drop adapter
+rfold 0
+  drop consumer
+  drop adapter
+sum 0
+  drop adapter
+  drop consumer
+0
+twice 0
+  drop consumer
+  drop adapter
+by_ref 2
+  drop consumer
+  drop adapter
+statics 2
+  drop consumer
+  drop adapter
+rev 2
+  drop consumer
+  drop adapter
+rfold 2
+  drop consumer
+  drop adapter
+sum 2
+  drop adapter
+  drop consumer
+3
+twice 2
+  drop consumer
+  drop adapter

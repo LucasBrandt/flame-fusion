@@ -412,13 +412,36 @@ impl Cx {
             _ if matches!(&from, Ty::Con(_, _)) => format!("{}::{}", from_name.trim_start_matches("std::"), each),
             _ => return r,
         };
-        Ty::Con(n.clone(), vec![args[0].clone(), args.get(1).cloned().unwrap_or(con("_")), con(&kind)])
+        let how = args.get(1).cloned().unwrap_or(con("_"));
+        let how = match from_name.as_str() {
+            "Array" if self.shots && each == "IntoIter" => Ty::Con("many".to_string(), vec![payload(&from)[1].clone()]),
+            "Iter" if self.shots && ["map", "filter", "filter_map", "cloned", "copied", "by_ref", "into_iter", "clone"].contains(&name) => match one_at_most(&self.exact(&from), &|_| false) {
+                Some(true) => con("one"),
+                _ if matches!(payload(&from).get(2), Some(Ty::Con(k, _)) if k.starts_with("impl#")) => return Ty::Con(n.clone(), vec![args[0].clone(), how, payload(&from)[2].clone()]),
+                _ => how,
+            },
+            _ => how,
+        };
+        Ty::Con(n.clone(), vec![args[0].clone(), how, con(&kind)])
     }
 
     // The same for what a path leads to, `str::chars`.
     pub(super) fn kind_by_path(&self, f: &Expr, on: Option<&Ty>, r: Ty) -> Ty {
         match self.calls.get(&f.id).map(|c| &self.sigs[c.sig]) {
             Some(s) if !s.user => self.with_kind(&s.owner, &s.name, on.unwrap_or(&unit()), r),
+            Some(_) if self.shots => self.of_whom(&self.calls[&f.id], r),
+            _ => r,
+        }
+    }
+
+    // An `impl Iterator` that a function of the program's returns: std sees what it is, so note whose it is. See `one_at_most`.
+    pub(super) fn of_whom(&self, c: &Callee, r: Ty) -> Ty {
+        match self.raw(&r) {
+            Ty::Con(n, args) if n == "object" => Ty::Con(n, vec![self.of_whom(c, args[0].clone()), args[1].clone()]),
+            Ty::Con(n, args) if n == "Iter" && args.len() == 1 && matches!(self.own(&self.sigs[c.sig].ret), Ty::Con(m, of) if m == "Iter" && of.len() == 1) => {
+                let by = [c.args.clone(), vec![c.self_ty.clone()]].concat();
+                Ty::Con(n, vec![args[0].clone(), con("_"), Ty::Con(format!("impl#{}", c.sig), by)])
+            }
             _ => r,
         }
     }
@@ -539,7 +562,7 @@ impl Cx {
                     return n.filter(|_| !failed).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
                 if args.len() == 3 && !self.iter_kinds && name == "Iter" {
-                    let plain = is_con(&args[1], "_");
+                    let plain = ["_", "one", "many"].contains(&con_name(&args[1]).as_str());
                     return Ty::Con(name.clone(), args[..if plain { 1 } else { 2 }].iter().map(|a| self.lower_in(a, env)).collect());
                 }
                 if let Some(a) = self.aliases.get(name) {

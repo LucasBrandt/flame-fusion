@@ -148,6 +148,8 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, un
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.found = findings::Findings::new(known.clone());
     gen.cx.unsaid_in.replace(wanted.clone());
+    gen.cx.shots = gen.found.is_known_for_all("iterators of one");
+    gen.cx.iter_kinds = gen.cx.shots;
     gen.cx.holds_boxes = gen.found.is_known_for_all("boxes");
     gen.cx.unread = std.unread();
     gen.cx.types = vec![ast::unit(); std.next_id];

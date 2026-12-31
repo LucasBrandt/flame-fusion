@@ -1179,9 +1179,14 @@ impl Gen {
                 let held = strip(&inner);
                 let mut told = None;
                 if con_name(&held) == "Array" && call[atom(r).len()..].starts_with('.') {
-                    told = Some(con_name(&payload(&held)[1])[1..].to_string());
-                } else if known && (["Option", "Result"].contains(&con_name(&inner).as_str()) || match args.first() { Some(f) => self.one_shot(f), None => self.of_one_shots(recv) }) {
-                    told = Some(":maybe".to_string());
+                    let lent = matches!(peel(&inner), Ty::Ref(_) | Ty::RefMut(_)) && known;
+                    told = Some(format!("{}{}", &con_name(&payload(&held)[1])[1..], if lent { ", true" } else { "" }));
+                } else if known {
+                    match self.makes_one(&inner).or_else(|| match args.first() { Some(f) => self.one_shot(f), None => self.of_one_shots(recv) }) {
+                        Some(true) => told = Some(":maybe".to_string()),
+                        None => self.found.want("iterators of one".to_string()), // (it is `known` why that matters)
+                        _ => {}
+                    }
                 }
                 if let Some(each) = told {
                     // `flat_map(3) { .. }`, but `flat_map(3, &method(:f))`
@@ -1573,36 +1578,70 @@ impl Gen {
         self.cx.from_iter(t, from)
     }
 
-    // Does this make an iterator that std sees to have one item at most? (Of its type we only know that it is an iterator.)
-    fn one_shot(&self, e: &Expr) -> bool {
-        match &e.kind {
-            ExprKind::Closure(_, body, _) => self.one_shot(body),
-            ExprKind::Block(Block { tail: Some(x), .. }) | ExprKind::If(_, Block { tail: Some(x), .. }, _) | ExprKind::Ref(true, x) => self.one_shot(x),
-            ExprKind::Match(_, arms) => arms.iter().any(|a| self.one_shot(&a.body)),
-            ExprKind::Call(f, _) => self.one_shot(f),
-            ExprKind::Path(p) => ["once", "once_with", "empty"].contains(&p.canon[p.canon.len() - 1].as_str()) && self.cx.calls.get(&e.id).is_some_and(|c| self.cx.sigs[c.sig].owner == "iter"),
-            ExprKind::Method(x, m, _, _) => match m.as_str() {
-                "map" | "filter" | "filter_map" | "cloned" | "copied" | "by_ref" => is_con(&strip(&self.own_ty(x)), "Iter") && self.one_shot(x),
-                "iter" | "iter_mut" | "into_iter" => match strip(&self.own_ty(x)) {
-                    Ty::Con(n, args) if n == "Array" => ["#0", "#1"].contains(&con_name(&args[1]).as_str()),
-                    t => ["Option", "Result"].contains(&con_name(&t).as_str()) || self.one_shot(x),
-                },
-                _ => false,
+    // Does this make an iterator that std sees to have one item at most? (Of its type we may only know that it is an iterator. None if
+    // the way it is written does not tell either.)
+    fn one_shot(&self, e: &Expr) -> Option<bool> {
+        let known = match &e.kind {
+            ExprKind::Closure(_, body, _) => return self.one_shot(body),
+            ExprKind::Path(p) if ["once", "once_with", "empty"].contains(&p.canon[p.canon.len() - 1].as_str()) && self.cx.calls.get(&e.id).is_some_and(|c| self.cx.sigs[c.sig].owner == "iter") => return Some(true),
+            _ => match self.own_ty(e) {
+                Ty::Fn(_, r) => self.makes_one(&r),
+                t => self.makes_one(&t),
             },
-            _ => false,
+        };
+        known.or_else(|| match &e.kind {
+            ExprKind::Block(Block { tail: Some(x), .. }) | ExprKind::Ref(true, x) | ExprKind::Call(x, _) => self.one_shot(x),
+            ExprKind::If(_, Block { tail: Some(x), .. }, _) => self.one_shot(x),
+            ExprKind::Match(_, arms) => arms.iter().find_map(|a| self.one_shot(&a.body)),
+            ExprKind::Path(p) if p.segs.len() == 1 => self.variable(p).and_then(|n| self.iters.get(&n)).and_then(|init| self.one_shot(init)),
+            ExprKind::Method(x, m, _, _) => {
+                let sig = self.cx.res.get(&e.id).map(|r| &self.cx.sigs[r.callee.sig]).filter(|s| !s.user)?;
+                match m.as_str() {
+                    "map" | "filter" | "filter_map" | "cloned" | "copied" | "by_ref" | "into_iter" | "clone" if sig.owner == "Iter" => self.one_shot(x),
+                    "into_iter" => self.makes_one(&self.own_ty(x)),
+                    "iter" | "iter_mut" => self.makes_one(&self.own_ty(x)).map(|one| one && !is_con(&strip(&self.own_ty(x)), "Array")),
+                    _ => Some(false),
+                }
+            }
+            _ => None,
+        })
+    }
+
+    fn makes_one(&self, t: &Ty) -> Option<bool> {
+        one_at_most(t, &|by| {
+            let Ty::Con(name, args) = self.cx.concrete(by) else { return false };
+            let c = Callee { sig: name[5..].parse().unwrap(), args: args[..args.len() - 1].to_vec(), self_ty: args[args.len() - 1].clone() };
+            self.found.is_known(&whose_one(&self.cx.close(&c)))
+        })
+    }
+
+    // Tells those who call this function whether its `impl Iterator` is such a one.
+    pub(super) fn note_shot(&mut self, c: &Callee, body: &Block) {
+        if !self.cx.shots || !matches!(self.cx.own(&self.cx.sigs[c.sig].ret), Ty::Con(n, args) if n == "Iter" && args.len() == 1) {
+            return;
+        }
+        let mut one = body.tail.as_ref().and_then(|x| self.one_shot(x));
+        walk_block(body, &mut |x| {
+            if let (ExprKind::Return(Some(x)), None) = (&x.kind, one) {
+                one = self.one_shot(x);
+            }
+        });
+        if one == Some(true) {
+            self.found.want(whose_one(c));
         }
     }
 
-    fn of_one_shots(&self, e: &Expr) -> bool {
-        match &e.kind {
+    // The same for the items of an iterator.
+    fn of_one_shots(&self, e: &Expr) -> Option<bool> {
+        self.cx.item_of(&self.exact_ty(e)).and_then(|t| self.makes_one(&t)).or_else(|| match &e.kind {
             ExprKind::Method(x, m, _, args) => match m.as_str() {
-                "map" => args.first().is_some_and(|f| self.one_shot(f)),
+                "map" => args.first().and_then(|f| self.one_shot(f)),
                 "iter" | "iter_mut" | "into_iter" | "drain" | "by_ref" | "rev" | "filter" | "inspect" | "fuse" | "peekable" | "skip" | "take" | "step_by" | "skip_while" | "take_while" | "chain" => self.of_one_shots(x),
-                _ => false,
+                _ => None,
             },
-            ExprKind::Array(xs, _) => xs.iter().any(|x| self.one_shot(x)),
-            _ => false,
-        }
+            ExprKind::Array(xs, _) => xs.iter().find_map(|x| self.one_shot(x)),
+            _ => None,
+        })
     }
 
     // What to say of `into_iter()` of this: that a collect() can not take over its memory, or how large its items are, if somebody asks.
@@ -1815,4 +1854,9 @@ impl Gen {
         let s = self.val(sep);
         if list { s } else { format!("[{}]", s) }
     }
+}
+
+fn whose_one(c: &Callee) -> String {
+    let args: Vec<String> = c.args.iter().map(show).collect();
+    format!("one item at most: {}|{}|{}", c.sig, args.join(","), show(&c.self_ty))
 }

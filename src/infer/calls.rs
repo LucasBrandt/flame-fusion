@@ -1624,6 +1624,9 @@ impl Cx {
         self.passed = None;
         let sig = self.sigs[i.callee.sig].clone();
         self.calls.insert(f.id, i.callee.clone());
+        if self.shots && (sig.user || sig.owner == "iter") {
+            i.ret = self.kind_by_path(f, None, i.ret); // before it says what is wanted
+        }
         self.relate(&i.callee);
         if let Some(w) = &want {
             if !self.is_object(w) || !self.is_open_assoc(&i.ret) {
