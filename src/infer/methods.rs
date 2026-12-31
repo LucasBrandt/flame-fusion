@@ -467,7 +467,7 @@ impl Cx {
                 other => other,
             };
             // (An `impl Deref<Target = T>` has no Clone, also if it is a Box: that was a copy of what it leads to.)
-            let led = !self.given.is_empty() && self.is_written_as_param(&rt) && self.std_promise(&rt, name, SelfKind::Value).is_none();
+            let led = !self.given.is_empty() && self.is_only_a_param(&rt) && self.std_promise(&rt, name, SelfKind::Value).is_none();
             if (is_own(&own) || is_mark(&own, "Pin")) && !led {
                 return own;
             }

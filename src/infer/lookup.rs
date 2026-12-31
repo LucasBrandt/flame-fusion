@@ -1229,7 +1229,7 @@ impl Cx {
         if of.is_empty() && op.is_empty() && iter.is_none() {
             return None;
         }
-        let promises = self.promises(&strip_tag(&self.tag_of(t)?));
+        let promises = self.promises(&strip_tag(&self.known_as(t)?));
         let by_iter = iter.filter(|_| promises.iter().any(|b| iterator_has(&con_name(b), name)));
         let here = |tr: &str| self.std_in_scope(match (tr, name) {
             ("Display", _) => "ToString",
@@ -1343,7 +1343,10 @@ impl Cx {
             _ => return true,
         };
         if let (Some(tag), true) = (self.known_as(t), self.is_written_as_param(t)) {
-            return self.is_promised(&tag, &self.raw(t), of);
+            let promised = self.is_promised(&tag, &self.raw(t), of);
+            if promised || !tag.starts_with('=') {
+                return promised;
+            }
         }
         match self.raw(t) {
             Ty::Ref(_) if of == "Clone" => true,
@@ -1579,7 +1582,7 @@ impl Cx {
         let own = self.root(t);
         let mut out = Vec::new();
         let contested = self.contested.get();
-        if !self.given.is_empty() && self.is_written_as_param(t) {
+        if !self.given.is_empty() && self.is_only_a_param(t) {
             // Of a T there is what was promised, and what is there for everybody; not what the type at hand has.
             if let Some((id, _, _)) = self.by_bound(t, name) {
                 return Some(vec![id]);
@@ -1661,7 +1664,7 @@ impl Cx {
     }
 
     // `impl<T: Shape> Shown for T`
-    fn is_for_all(&self, id: usize) -> bool {
+    pub(super) fn is_for_all(&self, id: usize) -> bool {
         let s = &self.sigs[id];
         let all = |t: &Ty| matches!(t, Ty::Param(_));
         !s.user || all(&s.self_ty) && !s.in_trait || s.in_trait && self.impls.get(&s.trait_name).is_some_and(|l| l.iter().any(|i| all(&i.self_ty)))
@@ -1800,6 +1803,11 @@ impl Cx {
 
     pub(super) fn is_written_as_param(&self, t: &Ty) -> bool {
         self.known_as(t).is_some_and(|tag| !tag.starts_with('&'))
+    }
+
+    // The same, but not for the `End<T>` of `where End<T>: Clone`: that has all that an `End` has.
+    pub(super) fn is_only_a_param(&self, t: &Ty) -> bool {
+        self.known_as(t).is_some_and(|tag| !tag.starts_with('&') && !tag.starts_with('='))
     }
 
     // For a number of which nobody knows yet what it is.
@@ -2401,7 +2409,7 @@ impl Cx {
             inside.push(self.tagged(x));
             t = self.own(x);
         }
-        let last = self.shallow(&inside[inside.len() - 1]);
+        let last = self.shallow(inside.last()?);
         let id = self.select(&last, &con_name(&bound), &payload(&bound), name)?;
         Some((id, inside, bound))
     }
@@ -2521,12 +2529,12 @@ impl Cx {
             while is_mark(&self.raw(&inside), "Box") && self.tag_of(&inside).is_none() {
                 inside = peel_one(&self.raw(&inside));
             }
-            self.is_written_as_param(&inside) && self.std_promise(&inside, name, SelfKind::Value).is_none() && self.by_bound(&inside, name).is_some()
+            self.is_only_a_param(&inside) && self.std_promise(&inside, name, SelfKind::Value).is_none() && self.by_bound(&inside, name).is_some()
         };
         // Nor has a `Ref<T>` one.
         let of_guarded = !of_boxed && known.is_none() && !self.given.is_empty() && !matches!(place, Ty::Ref(_)) && is_guard(&con_name(&whole)) && {
             let inside = self.deref_step(&self.tagged(unborrowed(&place)));
-            inside.is_some_and(|x| self.is_written_as_param(&x) && self.by_bound(&x, name).is_some())
+            inside.is_some_and(|x| self.is_only_a_param(&x) && self.by_bound(&x, name).is_some())
         };
         let of_boxed = of_boxed || of_guarded;
         // (A `&T` can be cloned itself. A `&mut T` cannot, and what T has comes next.)
@@ -2542,7 +2550,7 @@ impl Cx {
             // no Clone, or if all that is known about x is that it is a T.
             let mut chain = vec![start.clone()];
             let itself = |x: &Ty| {
-                if !self.given.is_empty() && self.is_written_as_param(x) && self.std_promise(x, "clone", SelfKind::Value).is_none() {
+                if !self.given.is_empty() && self.is_only_a_param(x) && self.std_promise(x, "clone", SelfKind::Value).is_none() {
                     return true;
                 }
                 let whole = self.raw(x);

@@ -1133,7 +1133,8 @@ impl Cx {
             if p.owner.is_some() && named != "<>" && !self.is_user(&named) {
                 ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named);
             } else if !ids.is_empty() && self.is_only_bounds(&ty) {
-                ids.retain(|i| !self.sigs[*i].user || !self.own_trait(&self.sigs[*i].trait_name) && !self.sigs[*i].trait_name.is_empty());
+                // (`impl<C: Config> Private for C {}` is there for every such C, and needs no promise.)
+                ids.retain(|i| !self.sigs[*i].user || !self.own_trait(&self.sigs[*i].trait_name) && !self.sigs[*i].trait_name.is_empty() || self.is_for_all(*i));
             }
             if ids.is_empty() && !self.is_user(&named) {
                 ids = under(self, &named); // `LazyLock::<u8>::new`, which makes a `Lazy`
@@ -1805,7 +1806,11 @@ impl Cx {
         while let Ty::Ref(x) | Ty::RefMut(x) = &t {
             t = self.shallow(x);
         }
-        let own: Vec<usize> = self.lookup_all(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
+        let mut own: Vec<usize> = self.lookup_all(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
+        // Of a `T: Debug` it is Debug's, whatever else the type at hand has.
+        if !self.given.is_empty() && self.sealed_in(rt).is_some_and(|x| self.by_bound(x, "fmt").is_none()) {
+            own.retain(|i| self.is_for_all(*i));
+        }
         // `(0.).fmt(f)` next to a trait that only integers have.
         let number = matches!(&t, Ty::Var(_));
         let own: Vec<usize> = own.into_iter().filter(|i| {

@@ -1,0 +1,16 @@
+cloned
+dropped false
+One([]) One([1, 2, 3])
+cloned
+cloned
+One([1, 2, 3]) One([1, 2, 3]) 3
+cloned
+[4, 5, 4, 5] 4
+dropped true
+4102
+dropped true
+["a"] ["a", "b"]
+dropped true
+dropped true
+dropped true
+dropped true
