@@ -118,6 +118,7 @@ enum Pending {
     Item(Ty, Ty),
     Assoc(Ty, String, Option<Box<Ty>>, Ty),
     AsRef(Ty, Ty),
+    Compared(Ty, Ty, usize, String), // `a == b` with one of them open: which expression that is, and the operator
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
     Join(Ty, Ty, Ty), // of these, with this, comes to
@@ -1032,6 +1033,7 @@ impl Cx {
         }
         self.solve_pending();
         self.fill_as_given();
+        self.compare_alike(None);
         if !self.casts.is_empty() {
             for (from, to) in std::mem::take(&mut self.casts) {
                 if let Ty::Var(_) = self.raw(&to) {

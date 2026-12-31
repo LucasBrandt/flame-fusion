@@ -1102,6 +1102,14 @@ impl Cx {
         if let Some((id, b)) = self.promised(&tag, &cur, name) {
             return Some((id, cur, b));
         }
+        // `impl<T: AsRef<U>> AsRef<U> for &T` is std's, and calls the one that T has.
+        let mut inner = if name == "as_ref" || name == "as_mut" { cur.clone() } else { unit() };
+        while let Ty::Ref(x) | Ty::RefMut(x) = inner {
+            inner = self.shallow(&x);
+            if let Some((id, b)) = self.promised(&tag, &inner, name).filter(|(id, _)| self.sigs[*id].user) {
+                return Some((id, inner, b));
+            }
+        }
         for (key, by) in [(format!("&{}", tag), ref_to(cur.clone())), (format!("&mut {}", tag), mut_to(cur))] {
             if let Some((id, b)) = self.promised(&key, &by, name) {
                 return Some((id, by, b));
@@ -1816,6 +1824,9 @@ impl Cx {
             self.assumed = line;
         }
         self.solve_pending();
+        if !self.known(t) {
+            self.compare_alike(Some(&self.shallow(t)));
+        }
         self.known(t)
     }
 

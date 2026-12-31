@@ -24,4 +24,11 @@ fn main() {
             println!("cargo:rustc-cfg={}", name);
         }
     }
+    let version = |var: &str| {
+        let out = Command::new(std::env::var(var).unwrap()).arg("--version").output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let (rustc, rustdoc) = (version("RUSTC"), version("RUSTDOC"));
+    let numbers: Vec<Option<&str>> = [&rustc, &rustdoc].map(|v| v.split(' ').nth(1)).to_vec();
+    println!("cargo:rustc-env=TOOLS={} {} {}", rustc.split(' ').next().unwrap(), rustdoc.split(' ').next().unwrap(), numbers[0] == numbers[1]);
 }

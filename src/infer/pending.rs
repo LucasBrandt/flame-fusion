@@ -406,6 +406,12 @@ impl Cx {
                     return;
                 }
             }
+            Pending::Compared(a, b, id, op) => {
+                if self.known(&strip(&self.shallow(a))) && self.known(&strip(&self.shallow(b))) {
+                    self.compare(*id, op, a, b);
+                    return;
+                }
+            }
             Pending::AsRef(a, b) => {
                 if self.known(a) {
                     return;

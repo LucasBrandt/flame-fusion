@@ -1,0 +1,16 @@
+true
+"abc"
+"-" ""
+  own eq &
+true
+  own eq &
+true
+3
+  own eq
+false
+0
+true false
+3
+true false
+true
+twice b

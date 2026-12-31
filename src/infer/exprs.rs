@@ -811,6 +811,43 @@ impl Cx {
         }
     }
 
+    pub(super) fn compare(&mut self, id: usize, op: &str, ta: &Ty, tb: &Ty) {
+        let (ra, rb) = (self.shallow(ta), self.shallow(tb));
+        let (sa, sb) = (self.shallow(&strip(&ra)), self.shallow(&strip(&rb)));
+        let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
+        let own = match op {
+            "!=" => "ne",
+            "<" => "lt",
+            "<=" => "le",
+            ">" => "gt",
+            ">=" => "ge",
+            _ => cmp,
+        };
+        let own = if own == cmp { None } else { self.foreign_cmp(ta, tb, own) };
+        if let Some(c) = own.or_else(|| self.foreign_cmp(ta, tb, cmp)) {
+            self.calls.insert(id, c);
+            return;
+        }
+        if con_name(&sa) == con_name(&sb) || !self.known(&sa) || !self.known(&sb) || con_name(&sa) == "_" || con_name(&sb) == "_" {
+            self.unify(&sa, &sb);
+        } else {
+            self.unify(&ra, &rb);
+        }
+    }
+
+    // What is still open is taken for the same as what it is compared with: this one, or all of them.
+    pub(super) fn compare_alike(&mut self, only: Option<&Ty>) {
+        for p in std::mem::take(&mut self.pending) {
+            match p {
+                Pending::Compared(a, b, _, _) if only.is_none_or(|t| [&a, &b].iter().any(|x| self.shallow(&strip(&self.shallow(x))) == *t)) => {
+                    let (a, b) = (strip(&self.shallow(&a)), strip(&self.shallow(&b)));
+                    self.unify(&a, &b);
+                }
+                other => self.pending.push(other),
+            }
+        }
+    }
+
     pub(super) fn binary(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
         let ta = self.infer(a);
         // `p == &x`: whatever a pointer is compared with becomes one.
@@ -843,24 +880,12 @@ impl Cx {
         let sa = self.shallow(&strip(&ra));
         let sb = self.shallow(&strip(&rb));
         if compares(op) {
-            let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
-            let own = match op {
-                "!=" => "ne",
-                "<" => "lt",
-                "<=" => "le",
-                ">" => "gt",
-                ">=" => "ge",
-                _ => cmp,
-            };
-            let own = if own == cmp { None } else { self.foreign_cmp(&ta, &tb, own) };
-            if let Some(c) = own.or_else(|| self.foreign_cmp(&ta, &tb, cmp)) {
-                self.calls.insert(e.id, c);
-                return con("bool");
-            }
-            if con_name(&sa) == con_name(&sb) || !self.known(&sa) || !self.known(&sb) || con_name(&sa) == "_" || con_name(&sb) == "_" {
-                self.unify(&sa, &sb);
+            // `let name = item.into(); if name == "def"`: what a name is, something else says, and "def" only if nothing does.
+            let open = |x: &Ty, y: &Ty| matches!(x, Ty::Var(v) if self.kinds[*v] == 'a') && self.known(y) && !scalar(y);
+            if open(&sa, &sb) || open(&sb, &sa) {
+                self.pending.push(Pending::Compared(ta, tb, e.id, op.to_string()));
             } else {
-                self.unify(&ra, &rb);
+                self.compare(e.id, op, &ta, &tb);
             }
             return con("bool");
         }

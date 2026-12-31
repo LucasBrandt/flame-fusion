@@ -1064,7 +1064,7 @@ class Plan
 
   def script_env(p, dir)
     env = package_env(p).transform_values(&:to_s)
-    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => @opts[:unchecked] ? "release" : "debug", "OPT_LEVEL" => @opts[:unchecked] ? "3" : "0", "DEBUG" => (!@opts[:unchecked]).to_s, "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"),
+    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => @opts[:unchecked] ? "release" : "debug", "OPT_LEVEL" => @opts[:unchecked] ? "3" : "0", "DEBUG" => (!@opts[:unchecked]).to_s, "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"), "RUSTDOC" => File.join(__dir__, "verneuil-rustdoc"),
       "CARGO_CFG_FEATURE" => @features.on[p.id].keys.sort.join(","), "CARGO_ENCODED_RUSTFLAGS" => "")
     env["CARGO_CFG_DEBUG_ASSERTIONS"] = "" if profile(false)["debug-assertions"]
     @features.on[p.id].each_key { |f| env["CARGO_FEATURE_#{f.upcase.tr("-", "_")}"] = "1" }

@@ -334,6 +334,12 @@ pub fn visibility(toks: &Vec<Tok>, i: usize) -> (usize, usize) {
     if scoped { (if is(toks, i + 2, "self") { 0 } else { 1 }, group_end(toks, i + 1)) } else { (2, i + 1) }
 }
 
+// `fmt::Error`, or what is in it: `fmt::Error::default`. There is more than one Error in std.
+fn fmt_error(segs: &[String]) -> Option<Found> {
+    let it = segs.len() > 1 && segs[0] == "fmt" && segs[1] == "Error";
+    it.then(|| Found::Item([vec!["FmtError".to_string()], segs[2..].to_vec()].concat()))
+}
+
 impl Modules {
     // What `async`, `c"text"` or `$e:expr` mean goes by whose words they are.
     pub fn edition_of(&self, t: &Tok) -> usize {
@@ -1093,8 +1099,11 @@ impl Modules {
         if segs.len() == 1 {
             return Some(Found::Module(own));
         }
-        if segs[1..] == ["fmt", "Error"] {
-            return Some(Found::Item(vec!["FmtError".to_string()]));
+        if segs[1] == "prelude" && segs.len() > 3 && ["Some", "None", "Ok", "Err"].contains(&segs[3].as_str()) {
+            return Some(Found::Item(segs[3..].to_vec())); // no module has these: they are variants
+        }
+        if let Some(found) = fmt_error(&segs[1..]) {
+            return Some(found);
         }
         if segs.len() > 3 && segs[2].starts_with("hash_") && ["RandomState", "DefaultHasher"].contains(&segs[3].as_str()) {
             let mut moved = vec!["std".to_string(), "hash".to_string()];
@@ -1493,7 +1502,7 @@ impl Modules {
             }
             // There is another Weak in std, another Ordering, and more than one Error.
             let one = match (of.as_str(), name.as_str()) {
-                ("fmt", "Error") if at == 0 => Some(vec!["FmtError".to_string()]),
+                ("fmt", "Error") => Some([vec!["FmtError".to_string()], segs[1..].to_vec()].concat()),
                 ("fmt", "Result") if at == 0 && !value => Some(vec![of.clone(), name.clone()]),
                 ("sync", "Weak") | ("atomic", "Ordering") if at == 0 => Some(vec![of.clone(), name.clone()]),
                 ("sync", "atomic") if at > 0 => Some([vec![of.clone()], segs.to_vec()].concat()),
@@ -1548,7 +1557,7 @@ impl Modules {
                 // `use std::*;`, where most of std is no module of ours.
                 if self.main + 1 < self.crates.len() && target == self.crates[self.main + 1].root && STD_MODULES.contains(&name.as_str()) {
                     trail.put(segs.len() - 1, 0);
-                    return Some((Found::Item(if segs == ["fmt", "Error"] { vec!["FmtError".to_string()] } else { segs.to_vec() }), true));
+                    return Some((fmt_error(segs).unwrap_or(Found::Item(segs.to_vec())), true));
                 }
                 None
             }

@@ -5,6 +5,7 @@
 # library Verneuil follows, and some try to compile a snippet to see whether a feature is there.
 # The answer to those is no: mostly the features they look for that way are not on stable. But there is
 # a std, which autocfg asks for with `extern crate std as probe;`, and there are the types that Rust has by itself.
+NAME = "rustc" unless defined?(NAME) # or rustdoc
 VERSION = "1.101.0"
 DATE = "2026-12-22"
 
@@ -39,9 +40,9 @@ end
 load File.join(__dir__, "verneuil-cargo")
 
 if ARGV.include?("-vV") || (ARGV & %w[-V --version]).any? && (ARGV & %w[-v --verbose]).any?
-  puts "rustc #{VERSION} (#{DATE})", "binary: rustc", "commit-hash: unknown", "commit-date: #{DATE}", "host: #{Cfg.triple}", "release: #{VERSION}", "LLVM version: 0.0"
+  puts "#{NAME} #{VERSION} (#{DATE})", "binary: #{NAME}", "commit-hash: unknown", "commit-date: #{DATE}", "host: #{Cfg.triple}", "release: #{VERSION}", "LLVM version: 0.0"
 elsif (ARGV & %w[-V --version]).any?
-  puts "rustc #{VERSION} (#{DATE})"
+  puts "#{NAME} #{VERSION} (#{DATE})"
 elsif ARGV.each_cons(2).include?(%w[--print cfg]) || ARGV.include?("--print=cfg")
   puts Cfg.host, "debug_assertions"
 elsif ARGV.each_cons(2).include?(%w[--print target-features]) || ARGV.include?("--print=target-features")
@@ -51,6 +52,6 @@ elsif ARGV.each_cons(2).include?(%w[--print target-features]) || ARGV.include?("
 elsif ARGV.last == "-" && plain?($stdin.read)
   nil # there it is
 else
-  warn "error: this is Verneuil's stand-in for rustc, which only knows its own version"
+  warn "error: this is Verneuil's stand-in for #{NAME}, which only knows its own version"
   exit 1
 end

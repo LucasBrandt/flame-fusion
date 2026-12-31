@@ -474,7 +474,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   the package itself in `target/verneuil`, with a `.stamp` of what they came from. The compiler tells it with `--notes FILE` which
   files and variables it read with `read_text`, `read_bytes` and `read_env` (nothing else may read any). `tests/rebuild.rb` checks
   that everything that changed is noticed. Build scripts and macro crates are compiled side by side, each in a thread (`Plan#task`).
-- `$RUSTC` for build scripts is `bin/verneuil-rustc`, which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
+- `$RUSTC` for build scripts is `bin/verneuil-rustc` (and `$RUSTDOC` is `bin/verneuil-rustdoc`), which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
   whether there is a std, and crates leave half of themselves out if not. What a build script links (C or assembly, by the crate cc)
   is not there at run time: `Rust.ffi` finds what the process itself has, and fails loudly on anything else. C gets a copy of the memory that a
   pointer leads to, and of what the pointers in there lead to (`Foreigner`), so nothing that C keeps for later may be in it: locks, threads and
