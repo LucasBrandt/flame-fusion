@@ -41,9 +41,9 @@ class Comparison
 
   attr_reader :work
 
-  # `how` runs the programs: `:run` or `:locked`.
-  def initialize(name, limit: 20, how: :run)
-    @how = how
+  # `apart`: every program has a directory of its own for temporary files.
+  def initialize(name, limit: 20, apart: false)
+    @apart = apart
     @cache = File.join(MAIN, "target/#{name}-reference")
     @work = File.join(ROOT, "target/#{name}")
     @failing = File.join(ROOT, "dev/#{name}.failing")
@@ -65,33 +65,15 @@ class Comparison
       Open3.popen3(*cmd, chdir: dir, pgroup: true, **opts) do |i, o, e, t|
         i.close
         readers = [o, e].map { |io| Thread.new { io.read }.tap { |r| r.report_on_exception = false } }
-        unless t.join(limit)
-          Process.kill(:KILL, -t.pid)
-          return ["", "timeout", 124]
-        end
+        return ["", "timeout", 124] unless t.join(limit)
         out, err = readers.map(&:value)
         status = t.value.exitstatus || 128 + t.value.termsig
+      ensure
+        Process.kill(:KILL, -t.pid) if t.alive? # also if this script is stopped: it would wait for one that never ends
       end
     end
     [out.force_encoding("UTF-8"), err.force_encoding("UTF-8").scrub, status]
   end
-
-  # The same for a program that may only write into a directory made for it, and talk to this machine: `insides.sb`. Without
-  # sandbox-exec (it comes with a Mac) nobody should call this.
-  def self.locked(env, *cmd, **opts)
-    run(env, "/bin/sh", "-c", 'export TMPDIR="$(pwd -P)"; exec /usr/bin/sandbox-exec -D "TMP=$TMPDIR" -f "$0" "$@"', LOCK, *cmd, **opts)
-  end
-
-  # What to put before a command that may write into these directories only, and has the first for temporary files: compiling
-  # may run what others have written, too.
-  def self.lock(*dirs)
-    dirs = dirs.map { |d| File.realpath(d) }
-    rules = File.read(LOCK).gsub('(subpath (param "TMP"))') { dirs.map { |d| "(subpath #{d.inspect})" }.join(" ") }
-    ["/usr/bin/env", "TMPDIR=#{dirs[0]}", "/usr/bin/sandbox-exec", "-p", rules]
-  end
-
-  CAN_LOCK = File.executable?("/usr/bin/sandbox-exec")
-  LOCK = File.join(__dir__, "insides.sb")
 
   # The list of failures on main, as of where this branch left it: {id => why}. Whatever is not there
   # works on main, no matter what the list in this checkout says. Another suite is another matter.
@@ -211,11 +193,16 @@ class Comparison
   # rustc's test runner runs tests at the same time, and says how each went when it is done: any order will do.
   def in_order(out) = out.sub(/^running \d+ tests\n\K(?:test .*\n)+/) { |block| block.lines.sort.join }
 
+  def start(x, *cmd, **opts)
+    cmd = ["/bin/sh", "-c", 'TMPDIR="$(pwd -P)" exec "$0" "$@"', *cmd] if @apart
+    self.class.run(PLAIN_ENV.merge(x.env || {}), *cmd, *x.args, **opts)
+  end
+
   # Runs it that often: [stdout, stderr, exit code], with nil for what varies.
   def outcome(x, bin, times)
     seen = []
     # (One that never ends does not get another chance.)
-    seen << self.class.send(@how, PLAIN_ENV.merge(x.env || {}), bin, *x.args, limit: @limit) while seen.size < times && seen.last&.last != 124
+    seen << start(x, bin, limit: @limit) while seen.size < times && seen.last&.last != 124
     3.times.map { |i| seen.map { |s| i == 1 ? settle(s[1]) : i == 0 && s[0].valid_encoding? ? in_order(s[0]) : s[i] }.uniq.then { |all| all.size == 1 ? all[0] : nil } }
   end
 
@@ -271,7 +258,7 @@ class Comparison
       return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip]
     end
     patience = @patient ? { limit: @limit * 5, rlimit_cpu: @limit } : { limit: @limit }
-    out, err, status = self.class.send(@how, PLAIN_ENV.merge(x.env || {}), RbConfig.ruby, "--disable-gems", rb, *x.args, **patience)
+    out, err, status = start(x, RbConfig.ruby, "--disable-gems", rb, **patience)
     # Panics say where they happen, and the two programs are not in the same place.
     err = settle(err)
     out = in_order(out) if out.valid_encoding?
