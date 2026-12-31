@@ -1244,6 +1244,22 @@ impl Cx {
         Some(SelfKind::Value).filter(|_| by_value)
     }
 
+    // `2.pow(3)`, and nobody knows yet what type the 2 has: then rustc does not see what every number can do by itself, and it is the
+    // `pow` of a trait of the program's, if a number of that kind has one.
+    fn trait_of_open_number(&self, t: &Ty, name: &str) -> Option<usize> {
+        let Ty::Var(v) = self.shallow(t) else { return None };
+        let all: &[&str] = match self.kinds[v] {
+            'i' => &["i32", "i64", "u32", "u64", "usize", "u8", "u16", "i8", "i16", "i128", "u128", "isize"],
+            'f' => &["f64", "f32"],
+            _ => return None,
+        };
+        if is_own(&self.raw(t)) || !self.theirs(&con(all[0]), name).first().is_some_and(|i| self.is_inherent(*i)) {
+            return None;
+        }
+        let own = self.trait_methods.get(name)?.iter().filter(|tr| self.own_trait(tr) && self.can_call(tr));
+        own.flat_map(|tr| all.iter().map(move |n| (tr, n))).find_map(|(tr, n)| self.select(&con(n), tr, &Vec::new(), name).filter(|i| self.sigs[*i].self_kind != SelfKind::Static))
+    }
+
     // Is it std's for a number of which nobody knows yet what type it has, whichever of them has the trait of the program's?
     fn is_every_numbers(&self, kind: char, name: &str) -> bool {
         let usual = con(if kind == 'i' { "i32" } else { "f64" });
@@ -1438,6 +1454,10 @@ impl Cx {
             let place = chain[chain.len() - 1].clone();
             let cur = self.shallow(&place);
             if !self.known(&cur) {
+                break;
+            }
+            if let Some(id) = self.trait_of_open_number(&place, name) {
+                found = Some(self.found(id, cur, chain.clone(), false));
                 break;
             }
             if self.is_pins(&place, name) || matches!(cur, Ty::Var(v) if self.kinds[v] != 'a' && !is_own(&self.raw(&place)) && self.is_every_numbers(self.kinds[v], name)) {
