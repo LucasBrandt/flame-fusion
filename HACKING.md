@@ -587,3 +587,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - `x = S { .. }` puts the new one where the old one was (`Gen::move_in`), also after `x` was moved away while somebody had its address: what goes is
   then a copy, and the place stays behind in the variable (`Renewed` in src/cuts.rs, `Rust.vacate` and `Rust.put`). Two cases are refused:
   a pattern that takes all of such a variable (`match x { y => .. }`), and a map that is pointed to as well as something inside of it.
+- An enum is a new object for each value, so who points into one is led on to what comes next: `Rust::Mem.follow`, written by `Gen::assign_to` for
+  variables and fields, and called by `Mem#put` for whatever goes through a pointer. A pointer into a variant is refused once there was another one.
+- A panic that wants to leave an `extern "C"` function aborts (`FnDef::keeps_panics`, `Rust.no_unwind`), before anything in that function is dropped.
