@@ -2066,7 +2066,7 @@ module Rust
     def over(list) = (@list = list; self)
 
     def to_a(*)
-      return super if @owned || !simple?
+      return super if @owned || !simple? && !instance_of?(Pieces)
       rest_array.tap { @i = @j }
     end
 
