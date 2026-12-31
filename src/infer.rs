@@ -127,6 +127,7 @@ enum Pending {
     Assoc(Ty, String, Option<Box<Ty>>, Ty),
     AsRef(Ty, Ty),
     Compared(Ty, Ty, usize, String), // `a == b` with one of them open: which expression that is, and the operator
+    Operated(Ty, Ty, Ty, [usize; 3], String), // `5i64 - q`, whose q nobody knows yet, and an impl for `i64 - Mine`: what comes out, the ids of the whole and of q, and the line
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
     Join(Ty, Ty, Ty), // of these, with this, comes to

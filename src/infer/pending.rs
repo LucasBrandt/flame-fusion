@@ -402,6 +402,13 @@ impl Cx {
                     return;
                 }
             }
+            Pending::Operated(a, b, out, at, op) => {
+                if self.known(a) && self.known(b) {
+                    let t = self.operate(op, a, b, *at);
+                    self.unify(out, &t);
+                    return;
+                }
+            }
             Pending::AsRef(a, b) => {
                 if self.known(a) {
                     return;

@@ -581,25 +581,33 @@ impl Cx {
         }
         let t = self.infer(a);
         let u = self.infer(b);
-        let mut s = self.unborrowed(&t);
+        let at = [e.id, b.id, e.line];
+        if self.operate_later(op, &t, &u, at).is_none() {
+            self.operate(op, &t, &u, at);
+        }
+        unit()
+    }
+
+    fn operate_on(&mut self, op: &str, t: &Ty, u: &Ty, at: [usize; 3]) -> Ty {
+        let mut s = self.unborrowed(t);
         if self.operator(&s, op_method(op)).is_empty() {
             s = strip(&s);
         }
         let mut ids = self.operator(&s, op_method(op));
         if !is_user_side(self, &s) {
             // `u32 /= Wrapper` may exist; `u32 /= 10` is still the usual thing.
-            ids.retain(|i| self.matches(&strip(&self.sigs[*i].params[0]), &strip(&self.shallow(&u)), &mut HashMap::new()));
+            ids.retain(|i| self.matches(&strip(&self.sigs[*i].params[0]), &strip(&self.shallow(u)), &mut HashMap::new()));
         }
         if !ids.is_empty() {
-            let id = self.pick(&s, &ids, &vec![u.clone()], e.line);
+            let id = self.pick(&s, &ids, &vec![u.clone()], at[2]);
             let i = self.inst(id, Some(s), &Vec::new());
-            self.unify(&i.params[0], &u);
-            self.lent_operand(b, &u, &i.params[0]);
-            self.calls.insert(e.id, i.callee);
+            self.unify(&i.params[0], u);
+            self.lent_operand(at[1], u, &i.params[0]);
+            self.calls.insert(at[0], i.callee);
             return unit();
         }
         if op != "<<=" && op != ">>=" && con_name(&s) != "Cow" {
-            self.unify(&t, &u);
+            self.unify(t, u);
         }
         unit()
     }
@@ -619,10 +627,10 @@ impl Cx {
     }
 
     // `list *= &other` with `impl MulAssign<&[u64]>`: what is lent may only deref to what is asked for.
-    pub(super) fn lent_operand(&mut self, b: &Expr, have: &Ty, want: &Ty) {
+    pub(super) fn lent_operand(&mut self, b: usize, have: &Ty, want: &Ty) {
         let (h, w) = (self.shallow(have), self.shallow(want));
         if is_borrow(&h) && is_borrow(&w) && self.is_user(&con_name(&h)) && !is_con(&strip(&w), &con_name(&h)) {
-            self.expect.insert(b.id, w);
+            self.expect.insert(b, w);
         }
     }
 
@@ -843,9 +851,35 @@ impl Cx {
                     let (a, b) = (strip(&self.shallow(&a)), strip(&self.shallow(&b)));
                     self.unify(&a, &b);
                 }
+                // As if there were std's impls only.
+                Pending::Operated(a, b, out, at, op) if only.is_none_or(|t| [&b, &out].iter().any(|x| self.shallow(x) == *t)) => {
+                    for x in [&a, &b] {
+                        if !self.known(x) {
+                            self.compare_alike(Some(&self.shallow(x))); // `(5i64 - q) * r`: first what is in the parentheses
+                        }
+                    }
+                    if !self.known(&b) {
+                        self.unify(&b, &a);
+                    }
+                    let t = self.operate(&op, &a, &b, at);
+                    self.unify(&out, &t);
+                }
                 other => self.pending.push(other),
             }
         }
+    }
+
+    // Is it too early to say whose operator that is? The program has some for this kind of number, and what the other operand is only
+    // shows later; or one of them comes out of such a thing. If so: what will come out of it.
+    fn operate_later(&mut self, op: &str, a: &Ty, b: &Ty, at: [usize; 3]) -> Option<Ty> {
+        let (a, right) = (strip(&self.shallow(a)), self.shallow(b));
+        let open = matches!(right, Ty::Var(v) if self.kinds[v] == 'a') && scalar(&a) && !self.operator(&a, op_method(op)).is_empty();
+        if !open && !self.pending.iter().any(|p| matches!(p, Pending::Operated(_, _, out, _, _) if [&a, &right].contains(&&self.shallow(out)) && !self.known(out))) {
+            return None;
+        }
+        let out = self.fresh();
+        self.pending.push(Pending::Operated(a, b.clone(), out.clone(), at, op.to_string()));
+        Some(out)
     }
 
     pub(super) fn binary(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
@@ -889,6 +923,19 @@ impl Cx {
             }
             return con("bool");
         }
+        let at = [e.id, b.id, e.line];
+        self.operate_later(op, &ta, &tb, at).unwrap_or_else(|| self.operate(op, &ta, &tb, at))
+    }
+
+    // What comes out of `a op b`, or `a op= b`, that is no comparison.
+    pub(super) fn operate(&mut self, op: &str, ta: &Ty, tb: &Ty, at: [usize; 3]) -> Ty {
+        let [whole, second, line] = at;
+        if op.ends_with('=') {
+            return self.operate_on(op, ta, tb, at);
+        }
+        let (ra, rb) = (self.shallow(ta), self.shallow(tb));
+        let sa = self.shallow(&strip(&ra));
+        let sb = self.shallow(&strip(&rb));
         // `3 * duration`: which integer (or float) the literal is depends on who can multiply one.
         if let (Ty::Var(v), Ty::Con(n, _)) = (&sa, &sb) {
             let owners: &[&str] = match self.kinds[*v] {
@@ -903,13 +950,13 @@ impl Cx {
                     self.unify(&sa, &con(owner));
                     let i = self.inst(id, Some(con(owner)), &Vec::new());
                     self.unify(&i.params[0], &rb);
-                    self.calls.insert(e.id, i.callee);
+                    self.calls.insert(whole, i.callee);
                     return i.ret;
                 }
             }
         }
         // `&a + b` is what `impl Add<B> for &A` says and nothing else: operators take no reference off.
-        let (left, right) = (self.own(&ta), self.own(&tb));
+        let (left, right) = (self.own(ta), self.own(tb));
         if self.known(&left) && self.known(&right) {
             let exact = self.operator(&left, op_method(op)).into_iter().find(|i| {
                 let s = &self.sigs[*i];
@@ -920,26 +967,25 @@ impl Cx {
             if let Some(id) = exact {
                 let i = self.inst(id, Some(left), &Vec::new());
                 self.unify(&i.params[0], &right);
-                self.calls.insert(e.id, i.callee);
+                self.calls.insert(whole, i.callee);
                 return i.ret;
             }
         }
-        let bare = self.unborrowed(&ta);
+        let bare = self.unborrowed(ta);
         for s in [&bare, &ra, &sa] {
             let ids = self.operator(s, op_method(op));
             if ids.is_empty() {
                 continue;
             }
             // `u64 | Mask` may be the program's, and then `u64 | u64` still is not: no complaint if none fits.
-            let line = if is_user_side(self, &sa) { e.line } else { 0 };
-            let id = self.pick(s, &ids, &vec![rb.clone()], line);
+            let id = self.pick(s, &ids, &vec![rb.clone()], if is_user_side(self, &sa) { line } else { 0 });
             if !is_user_side(self, &sa) && !self.matches(&strip(&self.sigs[id].params[0]), &sb, &mut HashMap::new()) {
                 continue;
             }
             let i = self.inst(id, Some(s.clone()), &Vec::new());
             self.unify(&i.params[0], &rb);
-            self.lent_operand(b, &tb, &i.params[0]);
-            self.calls.insert(e.id, i.callee);
+            self.lent_operand(second, tb, &i.params[0]);
+            self.calls.insert(whole, i.callee);
             return i.ret;
         }
         let na = con_name(&sa);
