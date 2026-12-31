@@ -608,3 +608,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - An enum is a new object for each value, so who points into one is led on to what comes next: `Rust::Mem.follow`, written by `Gen::assign_to` for
   variables and fields, and called by `Mem#put` for whatever goes through a pointer. A pointer into a variant is refused once there was another one.
 - A panic that wants to leave an `extern "C"` function aborts (`FnDef::keeps_panics`, `Rust.no_unwind`), before anything in that function is dropped.
+- A pointer that `Cell::as_ptr` gave knows only that Cell, an object, and has to hear when something else comes to where that is (`Type#enums?`: a type
+  with such parts). Assignments write `Rust::Mem.follow`, or give the type to `swap_in` and `trade_in` if something is dropped; calls of std's that move
+  things are wrapped in `Rust::Mem.staying` (`Gen::staying` has the list of them). What one of them misses is a silent wrong answer.
+- Only a program that makes a number of a pointer links receivers and `&*p` to what they are a part of (`found`: `where`), as that takes time.
+  Where in a RefCell the value lies is not rustc's place: ours says 0.
