@@ -1504,6 +1504,9 @@ impl Cx {
         traits.retain(|tr| !user || self.has_impl(&t, tr) || tr == "Debug" && self.implements(&t, tr));
         traits.sort();
         traits.dedup();
+        if traits.len() > 1 {
+            traits.retain(|tr| self.implements(&t, tr)); // `(0..3).fmt(f)` can only be Debug's
+        }
         if traits.len() != 1 {
             die(e.line, "cannot tell which trait this `fmt` belongs to; write `fmt::Display::fmt(&x, f)`");
         }

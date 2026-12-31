@@ -1,0 +1,171 @@
+(Some(5), Some(5), Some("a.xml"), 2, "a.xml-", 1, "a.xml")
+(Some(("a.xml", "")), Some(("a.xml", "")), true, false, None, "a.xml+", Some("a.xml.html"))
+(Some(""), Some(""), Some("a.xml"), Some((5, ".html")), Some(".html"), 1, "a.xml.html")
+"a.htmlb"
+"a.htmlb"
+.html
+.html
+a.htmlb
+ab.html.html.xml
+.htmlb
+ab.html
+"a..html" false
+".html" false
+"a/.html"
+"a/.html..html"
+true
+".html/.xml"
+false false true
+Equal ".html.xml"
+false None
+Some(1) true
+{".html": 1} Some(1) 1
+.html .html .html
+true Ok(0) Some(0)
+   .html|.html   |".html"|.html|5
+true true true
+true true
+Ok(".html") ".html"
+[".xml"]
+true 2 .html.xml
+Some(false) false
+5 5
+false
+5
+5
+.html
+.h
+5
+.html.html".html"
+Some(".HTML")
+Some('.')
+".xml+.html"
+".html.xml"
+2
+[".html", ".xml", ".html"]
+[".html", ".html"] true
+2
+.html
+["", ""]
+"a.xml"
+'h'
+None None
+[6]
+10
+".html.xml"
+".html.html.xml"
+".html.html"
+false false true
+false
+true
+false false
+Some(1)
+false
+false
+false
+true true
+Ok(0)
+false
+None
+[".xml"]
+[".html", ".xml"]
+false false false
+true
+true
+false None
+None false true
+None false
+None None
+None
+4
+true false
+true
+true true
+true Some(".html")
+true false
+(Some(1), Some(1), None, 2, "a-.html", 1, "a.xml.html")
+(Some(("a", ".html")), Some(("a", ".html")), true, false, None, "a+.html", Some(".html"))
+(Some(".html"), Some(".html"), Some("a"), Some((1, ".xml")), Some(".xml"), 2, "a.xml.html")
+"a.xmlb"
+"a.xmlb"
+.xml
+.xml
+a.xmlb
+ab.xml.html.xml
+.xmlb
+ab.xml
+"a..xml" true
+".xml" false
+"a/.xml"
+"a/.xml..xml"
+true
+".html/.xml"
+true true true
+Greater ".xml.xml"
+true Some(".xml")
+Some(1) true
+{".xml": 1} Some(1) 1
+.xml .xml .xml
+true Ok(1) Some(1)
+    .xml|.xml    |".xml"|.xml|5
+true true true
+true true
+Ok(".xml") ".xml"
+[".html"]
+false 2 .html.xml
+Some(true) true
+4 4
+false
+4
+4
+.xml
+.x
+4
+.xml.xml".xml"
+Some(".HTML")
+Some('.')
+".xml+.html"
+".html.xml"
+2
+[".xml", ".html", ".xml"]
+[".xml", ".xml"] true
+2
+x
+y
+["", ""]
+"a"
+'x'
+Some(("a", "b")) Some(1)
+[1, 1]
+8
+".html.xml"
+".html.xml.xml"
+".xml.xml"
+true true false
+true
+false
+true true
+Some(1)
+true
+true
+true
+true true
+Ok(1)
+true
+Some(".xml")
+[".xml"]
+[".xml"]
+true true true
+false
+false
+true Some(".xml")
+Some(".xml") false true
+Some(1) true
+Some(1) Some((".xml", 1))
+Some((".xml", 1))
+4
+true false
+true
+true true
+true Some(".xml")
+true true

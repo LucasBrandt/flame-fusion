@@ -839,7 +839,10 @@ impl Gen {
             rounds += 1;
             // One reference too many, as in `&mut &mut T` for a `&mut T`.
             let extra = match (&h, want) {
-                (Ty::Ref(a) | Ty::RefMut(a), Ty::Ref(b) | Ty::RefMut(b)) => holds_mut(a) && matches!(&**b, Ty::Con(_, _)),
+                (Ty::Ref(a) | Ty::RefMut(a), Ty::Ref(b) | Ty::RefMut(b)) => {
+                    // (Or `&&str` for a `&str`, if the outer one knows its place.)
+                    holds_mut(a) && matches!(&**b, Ty::Con(_, _)) || matches!(**a, Ty::Ref(_)) && layers(a) > layers(b) && self.is_placed(a)
+                }
                 _ => false,
             };
             let done = !extra && match (&h, want) {

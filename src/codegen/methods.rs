@@ -332,6 +332,15 @@ impl Gen {
                 let (have, want) = (self.own_ty(a), sig.params[i].clone());
                 let k = self.coerce(k, &have, &want);
                 vals.push(strip_parens(&k).to_string());
+            } else if is_con(&sig.params[i], "Pattern") && matches!(self.own_ty(a), Ty::Ref(x) | Ty::RefMut(x) if matches!(*x, Ty::Ref(_) | Ty::RefMut(_))) {
+                let k = self.rv(a); // a `&&str` may know its place
+                vals.push(k);
+            } else if self.cx.low && i == 0 && !sig.user && LOOKUPS.contains(&sig.name.as_str()) {
+                // What to look for: a String knows nothing of places to compare itself with.
+                let k = self.kept_val(a);
+                let t = self.cx.expect.get(&a.id).map_or_else(|| self.own_ty(a), |t| self.cx.full(t));
+                let place = matches!(&t, Ty::Ref(x) if matches!(**x, Ty::Ref(_)));
+                vals.push(if place { self.step(k, &t) } else { k });
             } else {
                 vals.push(self.kept_val(a));
             }

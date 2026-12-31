@@ -1,0 +1,5 @@
+1 <0..3>[1]ownBothSome(1)() "x" <0..3>[
+    "y",
+]ownBothSome(
+    1,
+)()
