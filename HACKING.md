@@ -136,6 +136,9 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
+- `let f = IntoIterator::into_iter;` becomes `|x| x.into_iter()`, and only once it is known what `f` is called with (`Pending::Spelled`; for `AsRef::as_ref` what comes
+  out counts too). `<T as IntoIterator>::into_iter(x)` is `x.into_iter()` for an x that is told to be a T (`called_on`). Where a path names a
+  trait, the type's own method of that name is out of the question (`Cx::hides`, `of_std`).
 - A number whose type is open has a trait of the program's only if some impl for a number (or for any `T`) is there (`number_could`): with
   `impl Get for &i64` alone, `6.get()` borrows the 6. And an `impl Deref for Bar<u8>` that is the only one says what `Bar(0)` is (`step_into`).
 - What an `impl Trait` is that was made out of numbers of open type, nobody knows before the function's end. The methods its bounds promise
@@ -284,7 +287,7 @@ offset), and `Rust::T` has a descriptor for every type involved. References have
 then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#[cfg(low)]` hides an item from all others.
 `verneuil --low x.rs` forces it, and every test should survive that.
 
-- `dev/modes --low` runs all of `tests/` that way, and `VERNEUIL_FLAGS=--low dev/fuzz KIND` random programs.
+- `dev/modes --low` runs all of `tests/` that way, the packages with their macros and build scripts too (`tests/package.rb`, as `tests/run` does), and `VERNEUIL_FLAGS=--low dev/fuzz KIND` random programs.
 - A method for `&T` where a `&i32` is a place lives in `Rust::Cellular`, with `_at` to its name, because a number can be asked for its own as well
   (`Gen::cell_types`). A `&self` that is a number or an enum comes without its place, until the method hands `self` on to somebody who might ask
   where that is (`hand_on_self`): then it takes a cell, as `&mut self` does.
@@ -487,6 +490,11 @@ rustc asks each token for its edition, not the crate that is compiled: a macro f
   `Tok.edition` remembers for that whose `$x` a token was, but only in programs whose crates are not all of one edition (`Modules::mixed`).
 - What a macro writes that a macro wrote: the edition of the inner `macro_rules!` item, wherever its words come from (`Parser::settle`).
 - The prelude (`TryInto` since 2021) is that of the crate.
+- Whether `async`, `await`, `dyn`, `try` or `gen` is a word or a name: itself. `older_word` in `src/lexer.rs` makes a name of the first four where the
+  file is of 2015, `r#async` with `raw` as it was written, so that nothing after it has to ask; the same for what a procedural macro answers. Only
+  `dyn` can be both in 2015: `says_dyn` looks at what follows, as rustc does. A name is printed with `r#` if it needs one in the edition of
+  whoever wrote it (`Modules::name_said`: `assert!`, `module_path!`, the names of tests).
+- The tail of a block: the block's edition and not the tail's own, `new_tails`.
 
 A trait method's parameter without a name needs no question: whoever may not leave it out has not.
 
