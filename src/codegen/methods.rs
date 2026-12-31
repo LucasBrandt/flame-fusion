@@ -110,8 +110,10 @@ impl Gen {
     pub(super) fn inside_of(&mut self, s: String, c: &Callee) -> String {
         let mut steps = 0;
         let own = HashMap::from([("Self".to_string(), c.self_ty.clone())]);
+        let to = self.cx.sigs[c.sig].self_ty.clone();
         let mut t = self.cx.sigs[c.sig].recv.clone().unwrap_or(unit());
-        loop {
+        // (An impl for `&Rc<T>` has more of them, but that is the object.)
+        while t != to {
             t = match &t {
                 Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
                 Ty::Con(n, args) if n == "Rc" || n == "Arc" => {

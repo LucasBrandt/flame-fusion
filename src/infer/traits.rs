@@ -540,8 +540,9 @@ impl Cx {
     // `T: PartialEq` is `T: PartialEq<T>`.
     pub fn has_with_itself(&self, t: &Ty, trait_name: &str) -> bool {
         let compares = (trait_name == "PartialEq" || trait_name == "PartialOrd") && self.impls.contains_key(trait_name) || trait_name == "Sum" || trait_name == "Product" || OPERATORS[..20].contains(&trait_name);
-        let compares = compares && !has_var(&self.resolved(t));
-        self.fits(t, trait_name, &if compares { vec![t.clone()] } else { Vec::new() })
+        let known = self.resolved(t);
+        let args = if compares && !has_var(&known) { vec![known] } else { Vec::new() };
+        self.fits(t, trait_name, &args)
     }
 
     // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.

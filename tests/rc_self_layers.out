@@ -1,0 +1,23 @@
+shared Rc 1 | boxed Box | atomic Arc | pinned Rc | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 | boxed Box | atomic Arc | pinned Rc | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 | boxed Box | atomic Arc | pinned Rc | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 | boxed Box | atomic Arc | pinned Arc | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 | boxed Box | atomic Arc | pinned Box | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 | boxed Box | atomic Arc | pinned Vec | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 | boxed Box | atomic Arc | pinned Point | counted Rc
+shared Rc 1 | counted Rc
+default u8 7 | boxed u8 | atomic u8 | pinned u8 | counted u8
+default u8 7 | counted u8
+shared Rc 1 | boxed Box | atomic Arc | pinned String | counted Rc
+shared Rc 1 | counted Rc
+shared Rc 1 shared Rc 1
+shared Rc 1
+boxed Box
+true
+true true
