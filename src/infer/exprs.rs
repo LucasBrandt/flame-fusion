@@ -88,13 +88,19 @@ impl Cx {
                     _ => t,
                 }
             }
-            ExprKind::Unary(op, inner) => self.unary(e, op, inner),
+            ExprKind::Unary(op, inner) => {
+                let t = self.unary(e, op, inner);
+                if op == "*" || self.given.is_empty() { t } else { self.promised_output(inner, if op == "-" { "Neg" } else { "Not" }, t) }
+            }
             ExprKind::Ref(is_mut, inner) => {
                 let t = self.infer(inner);
                 let t = if *is_mut { mut_to(t) } else { ref_to(t) };
                 if self.pinned.contains(&e.id) { con1("Pin", t) } else { t }
             }
-            ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
+            ExprKind::Binary(op, a, b) => {
+                let t = self.binary(e, op, a, b);
+                if self.given.is_empty() { t } else { self.promised_output(a, op_trait(op_method(op)), t) }
+            }
             ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
             ExprKind::Call(f, args) => {
                 self.want = want;
@@ -250,7 +256,8 @@ impl Cx {
             ExprKind::For(label, p, it, b) => {
                 let t = self.infer(it);
                 self.solve_pending();
-                let item = match self.item_of(&t) {
+                let open = if self.known(&t) { None } else { self.promised_item(&self.shallow(&t), "IntoIterator").or_else(|| self.promised_item(&self.shallow(&t), "Iterator")) };
+                let item = match self.item_of(&t).or(open) {
                     Some(i) => i,
                     // `for x in &made`, and only further down is said what collect() has made.
                     None if !self.known(&strip(&t)) => {
@@ -493,7 +500,11 @@ impl Cx {
             if !self.known(&t) {
                 self.solve_pending();
             }
-            let own = self.raw(&self.types[inner.id]);
+            let place = self.tagged(&self.types[inner.id]);
+            if let Some(x) = self.promised_target(&place) {
+                return x;
+            }
+            let own = self.raw(&place);
             let own = if is_mark(&own, "Pin") { self.raw(&peel_one(&own)) } else { own };
             if is_mark(&own, "Box") || is_mark(&own, "AssertUnwindSafe") {
                 return peel_one(&own);
@@ -608,6 +619,7 @@ impl Cx {
             self.settle_as_ref(&bt);
         }
         let mut chain = vec![self.shallow(&bt)];
+        let mut led = if self.given.is_empty() { None } else { self.led_by_bounds(&bt) };
         // `impl Index<..> for Box<Mine>` comes before what the box holds.
         let mut whole = self.own(&bt);
         while let Ty::Ref(x) | Ty::RefMut(x) = &whole {
@@ -630,7 +642,21 @@ impl Cx {
             };
         }
         loop {
+            if let Some(next) = led {
+                led = if self.given.is_empty() { None } else { self.led_by_bounds(&next) };
+                chain.push(next);
+                continue;
+            }
             let t = self.shallow(&chain[chain.len() - 1]);
+            if !self.known(&t) && !self.reveal_with_usual(&t, e.line) {
+                // An `impl Index<usize, Output = u8>`
+                if let Some(Ty::Con(_, args)) = self.tag_of(&t).and_then(|tag| self.promises(&tag).into_iter().find(|b| is_con(b, "Index"))) {
+                    let out = args.iter().find(|a| is_con(a, "=Output")).map(|a| payload(a)[0].clone()).unwrap_or(self.fresh());
+                    self.unify(&args[0], &it);
+                    self.chains.insert(e.id, chain);
+                    return out;
+                }
+            }
             let is_range = cuts(&strip(&self.shallow(&it)));
             // `impl Index<Span> for [u8]`
             let of_ours = !is_range && self.is_user(&con_name(&self.shallow(&it)));
@@ -685,7 +711,10 @@ impl Cx {
                 _ => self.step_into(&t),
             };
             match next {
-                Some(next) => chain.push(next),
+                Some(next) => {
+                    led = if self.given.is_empty() { None } else { self.led_by_bounds(&next) };
+                    chain.push(next);
+                }
                 None => die(e.line, &format!("cannot index into `{}`", show(&self.full(&t)))),
             }
         }
@@ -707,7 +736,14 @@ impl Cx {
             }
         }
         let mut chain = vec![self.shallow(t)];
+        // (Of what an `impl Deref<Target = Inner>` is, nobody can say which fields it has itself.)
+        let mut led = if self.given.is_empty() { None } else { self.led_by_bounds(t) };
         loop {
+            if let Some(next) = led {
+                led = if self.given.is_empty() { None } else { self.led_by_bounds(&next) };
+                chain.push(next);
+                continue;
+            }
             let cur = self.shallow(&chain[chain.len() - 1]);
             if let Ty::Con(n, args) = &cur {
                 if n == "tuple" {
@@ -722,10 +758,16 @@ impl Cx {
                 }
             }
             if let Ty::Var(_) = &cur {
+                if self.reveal_with_usual(&cur, e.line) {
+                    continue;
+                }
                 die(e.line, &format!("cannot infer the type of `.{}`'s owner; add an annotation", name));
             }
             match self.step_into(&cur) {
-                Some(next) => chain.push(next),
+                Some(next) => {
+                    led = if self.given.is_empty() { None } else { self.led_by_bounds(&next) };
+                    chain.push(next);
+                }
                 // What macros write sees more than this knows.
                 None if self.strict.replace(false) => {
                     let t = self.field(e, t, name);
@@ -734,6 +776,20 @@ impl Cx {
                 }
                 None => die(e.line, &format!("no field `{}` on `{}`", name, show(&self.full(t)))),
             }
+        }
+    }
+
+    // `(x + y).abs()`, where all that is known of x is a `T: Real + Add<Output = T>`: the sum is a T as well, and has Real's `abs`.
+    pub(super) fn promised_output(&self, x: &Expr, tr: &str, made: Ty) -> Ty {
+        let Some(tag) = self.tag_of(&self.types[x.id]).filter(|_| !tr.is_empty()) else { return made };
+        let Some(Ty::Con(_, args)) = self.promises(&tag).into_iter().find(|b| is_mark(b, tr)) else { return made };
+        match args.iter().find(|a| is_con(a, "=Output")).map(|a| payload(a)[0].clone()) {
+            Some(Ty::Param(n)) if n == "Self" => Ty::Tag(tag, Box::new(made)),
+            Some(said) => match self.tagged(&said) {
+                Ty::Tag(n, x) if self.full_own(&x) == self.full_own(&made) => Ty::Tag(n, Box::new(made)),
+                _ => made,
+            },
+            None => self.with_tag(&tag, "Output", made),
         }
     }
 

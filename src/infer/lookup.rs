@@ -1407,6 +1407,11 @@ impl Cx {
             if self.steps_past_pin(&mut chain, name, &mut in_pin) {
                 continue;
             }
+            if let Some(mut way) = if self.given.is_empty() { None } else { self.way_by_promises(&place, name) } {
+                chain.pop();
+                chain.append(&mut way);
+                continue;
+            }
             match self.by_rule(&place, name) {
                 Step::Unsure => break,
                 Step::Nothing => match self.next_step(&cur) {
@@ -1570,7 +1575,9 @@ impl Cx {
             return false;
         }
         if self.is_only_bounds(t) {
-            return true;
+            // (With `T: Deref<Target = S>`, a `&S` or a `Box<S>` leads to what S has.)
+            let own = self.own(t);
+            return !((is_borrow(&own) || is_own(&own)) && self.tag_of(t).is_some_and(|tag| self.promises(&tag).iter().any(|b| is_con(b, "Deref"))));
         }
         // What takes an x comes before what takes an `&x`: `x.into()` is Into's, though x has an `fn into(&self)`.
         let by_value = !is_borrow(&self.shallow(t)) && !own.iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
@@ -1649,6 +1656,99 @@ impl Cx {
         die(line, &format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty))))
     }
 
+    // What `t` leads to by `T: Deref<Target = U>`, or an `impl Deref<Target: Shape>`: all that is known of that is what was promised.
+    pub(super) fn promised_target(&mut self, t: &Ty) -> Option<Ty> {
+        let tag = self.tag_of(t).filter(|tag| !tag.starts_with('&'))?;
+        let promises = self.promises(&tag);
+        let (_, args) = promises.iter().find_map(|b| if let Ty::Con(n, args) = b { Some((n, args)).filter(|_| n == "Deref" || n == "DerefMut") } else { None })?;
+        let said = args.iter().find(|a| is_con(a, "=Target")).map(|a| payload(a)[0].clone());
+        let leads = if self.known(t) { self.project(t, "Target", None) } else { None };
+        if let Some(said) = said {
+            if let Some(real) = leads {
+                if self.tag_of(&said).is_none() {
+                    return Some(real);
+                }
+                self.unify(&said, &real);
+            }
+            return Some(said);
+        }
+        if let Some(real) = leads {
+            return Some(self.with_tag(&tag, "Target", real));
+        }
+        let open = self.fresh();
+        if let Ty::Var(v) = &open {
+            self.opaque.insert(*v, format!("{}::Target", tag));
+        }
+        Some(open)
+    }
+
+    // The same for `x.field` and `x[i]`, for which a Box is what is in it.
+    pub(super) fn led_by_bounds(&mut self, t: &Ty) -> Option<Ty> {
+        let mut t = self.tagged(t);
+        while let Some(x) = if is_mark(&t, "Box") { unmark(&t) } else { None } {
+            t = self.tagged(&x);
+        }
+        if self.tag_of(&t).is_some_and(|tag| self.promises(&tag).iter().any(|b| is_con(b, "Index") || is_con(b, "IndexMut"))) { None } else { self.promised_target(&t) }
+    }
+
+    // The same for what comes out of an `impl IntoIterator<Item = T>`, or goes into an `impl Extend<T>`, that nobody knows more about yet.
+    pub(super) fn promised_item(&mut self, t: &Ty, by: &str) -> Option<Ty> {
+        let tag = self.tag_of(t).filter(|tag| !tag.starts_with('&'))?;
+        let promises = self.promises(&tag);
+        let args = promises.iter().find_map(|b| if let Ty::Con(n, args) = b { Some(args).filter(|_| n == by || by == "Iterator" && n.ends_with(by) && n != "IntoIterator") } else { None })?;
+        let item = args.first().map(|a| if is_con(a, "=Item") { payload(a)[0].clone() } else { a.clone() });
+        Some(item.unwrap_or(self.fresh()))
+    }
+
+    // `x.name()` for an x of a type parameter that has no such method, but leads to something that was promised to have one: the way there.
+    fn way_by_promises(&mut self, place: &Ty, name: &str) -> Option<Vec<Ty>> {
+        let mut at = place.clone();
+        let mut way = Vec::new();
+        while way.len() < 100 { // (`T: Deref<Target = T>` leads nowhere)
+            let raw = self.raw(&at);
+            let next = match (&at, &raw) {
+                (Ty::Var(v), _) if self.bound_to(*v).is_some() => self.tagged(&at),
+                (Ty::Tag(_, _) | Ty::Var(_), _) => {
+                    if self.has_promised(&at, name) {
+                        return if way.iter().any(|t| self.tag_of(t).is_some_and(|tag| !tag.starts_with('&'))) { way.push(at); Some(way) } else { None };
+                    }
+                    let next = self.promised_target(&at)?;
+                    // A method that only the type itself has, whichever it is, is not what a T has.
+                    let own = self.shallow(&at);
+                    let of_std = match name { "clone" => "Clone", "to_string" => "Display", _ => "" };
+                    let has = |cx: &Cx, t: &Ty| !cx.lookup(t, name).is_empty() || !of_std.is_empty() && !cx.lacks(t, of_std);
+                    if self.tag_of(&next).is_none() && self.is_user(&con_name(&own)) && has(self, &own) && has(self, &self.own(&next)) {
+                        way.push(at);
+                        way.push(next);
+                        return Some(way);
+                    }
+                    way.push(at);
+                    next
+                }
+                (_, Ty::Ref(x) | Ty::RefMut(x)) => {
+                    if self.has_promised(&at, name) {
+                        return None;
+                    }
+                    way.push(at);
+                    *x.clone()
+                }
+                _ if is_mark(&raw, "Box") => peel_one(&raw),
+                _ => return None,
+            };
+            at = next;
+        }
+        None
+    }
+
+    fn has_promised(&self, t: &Ty, name: &str) -> bool {
+        if self.by_bound(t, name).is_some() || self.promised_by_std(t, name).is_some() {
+            return true;
+        }
+        let Some(tag) = self.tag_of(t) else { return false };
+        let tr = if name == "clone" { "Clone" } else { std_trait_with(name) };
+        self.promises(&strip_tag(&tag)).iter().any(|b| is_con(b, tr) || con_name(b).ends_with("Iterator") && (name != "len" || is_con(b, "ExactSizeIterator")) && !self.under("Iter", name).is_empty())
+    }
+
     // What a search looks at after `t`: what it leads to; and a slice comes after an array, though none leads to it.
     fn next_step(&mut self, t: &Ty) -> Option<Ty> {
         self.step_into(t).or_else(|| match con_name(t).as_str() {
@@ -1668,6 +1768,10 @@ impl Cx {
             "partial_cmp" | "lt" | "le" | "gt" | "ge" => &["PartialOrd", "Ord"],
             "cmp" | "max" | "min" | "clamp" => &["Ord"],
             "hash" => &["Hash"],
+            "as_ref" => &["AsRef"],
+            "as_mut" => &["AsMut"],
+            "borrow" => &["Borrow", "BorrowMut"],
+            "borrow_mut" => &["BorrowMut"],
             _ => return None,
         };
         if self.promises(&self.tag_of(t)?).iter().any(|b| has.contains(&con_name(b).as_str())) { self.under("Any", name).first().copied() } else { None }
@@ -1675,7 +1779,7 @@ impl Cx {
 
     // `items(vec![1, 2]).into_iter()`: what comes out of `items` has to be known now, so the numbers in there are
     // what they are if nobody says anything else. Should somebody still do so, `unify` stops.
-    fn reveal_with_usual(&mut self, t: &Ty, line: usize) -> bool {
+    pub(super) fn reveal_with_usual(&mut self, t: &Ty, line: usize) -> bool {
         let mut numbers = Vec::new();
         for p in &self.pending {
             if let Pending::Reveal(c, _, v) = p {
@@ -1867,6 +1971,13 @@ impl Cx {
     }
 
     pub(super) fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
+        if let Some(mut way) = if self.given.is_empty() || !self.known(&strip_ref(&self.shallow(ty))) { None } else { self.way_by_promises(ty, name) } {
+            let last = way.pop()?;
+            let mut res = self.search_method(&last, name, line)?;
+            way.append(&mut res.chain);
+            res.chain = way;
+            return Some(res);
+        }
         let start = self.shallow(ty);
         let lent = self.raw(ty);
         if self.orders_by_lt(&lent, name) {
@@ -2054,10 +2165,32 @@ impl Cx {
                     res.bound = Some(bound);
                     return Some(res);
                 }
+                if let Some(mut way) = if self.known(&cur) || self.given.is_empty() { None } else { self.way_by_promises(&place, name) } {
+                    chain.pop();
+                    chain.append(&mut way);
+                    continue;
+                }
                 if let (false, Some(id)) = (self.known(&cur), self.promised_by_std(&place, name)) {
                     return Some(self.found(id, cur, chain, false));
                 }
                 if !self.known(&cur) && !self.reveal_with_usual(&cur, line) {
+                    let by = if name == "extend" { "Extend" } else { "IntoIterator" };
+                    let iterated = if self.under("Iter", name).is_empty() { None } else { self.promised_item(&cur, "Iterator") };
+                    if let Some(item) = iterated {
+                        return Some(self.found(self.under("Iter", name)[0], con1("Iter", item), chain, true));
+                    }
+                    let ranged = if ["contains", "start_bound", "end_bound"].contains(&name) { self.promised_item(&cur, "RangeBounds") } else { None };
+                    if let Some(item) = ranged {
+                        return Some(self.found(self.under("Range", name)[0], con1("Range", item), chain, false));
+                    }
+                    if let (Some(item), "into_iter" | "extend") = (self.promised_item(&cur, by), name) {
+                        let like = if name == "extend" { "Vec" } else { "Iter" };
+                        return Some(self.found(self.under(like, name)[0], con1(like, item), chain, name == "into_iter"));
+                    }
+                    if let Some(next) = self.promised_target(&cur) {
+                        chain.push(next);
+                        continue;
+                    }
                     die(line, &format!("cannot infer the receiver type of `.{}()`; add an annotation", name));
                 }
                 continue;
@@ -2077,6 +2210,11 @@ impl Cx {
             }
             let place = chain[chain.len() - 1].clone();
             if self.steps_past_pin(&mut chain, name, &mut in_pin) {
+                continue;
+            }
+            if let Some(mut way) = if self.given.is_empty() { None } else { self.way_by_promises(&place, name) } {
+                chain.pop();
+                chain.append(&mut way);
                 continue;
             }
             let step = if doubt { Step::Unsure } else { self.by_rule(&place, name) };

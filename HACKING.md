@@ -166,7 +166,13 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   does not choose: `Pending::Reveal` waits until it is clear which instance of f is meant, and then
   `Cx::reveal` checks its body to see what comes out. Until then the caller has a variable that remembers its bounds
   (`Cx::opaque`), and those can say what methods, arguments and associated types there are (`vouched`).
-  An `impl Iterator`, `impl Fn` or an `impl` of another of std's traits is still what `dyn` would be.
+  An `impl Iterator` that is all a function returns, an `impl Fn` or an `impl Future` is still what `dyn` would be.
+- A function that calls itself and returns an `impl Trait` is read twice: first by `reveal`, where nothing is known of what the inner call gives but its
+  bounds, and then with the answer. So whatever is done to a variable in `opaque` has to go by bounds alone (`by_bound`, `promised_target`, `promised_item`,
+  `promised_by_std`), as rustc does it. If two functions call each other, the inner one may have to be asked again (`too_soon`).
+  What `reveal` reads in between has all that `Cx` knows about one function put aside by `trade`: a new field of that kind has to be named there.
+- What comes out of a T is often a T again, and only by its tag does it have T's methods and not those the type has itself: a copy (`still_promised`), a sum
+  (`promised_output`), what it leads to (`promised_target`, `way_by_promises`). Whoever returns such a type without its tag takes the wrong method silently.
 - `M::Output<T>`, a generic associated type, is a `Ty::Proj` whose owner is `gat~<M, T>`. Worked out, it leaves a tag
   `gat~N` on the type, so that the T can still be found where the answer, `()` say, has none.
 - Two instances of a generic type that generate the same text share a class. Those that do not get names

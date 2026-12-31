@@ -261,10 +261,15 @@ impl Cx {
             // What the function returns is its own business. The caller has the bounds.
             let v = map[g].clone();
             let tag = format!("impl~{}{}", self.bind.len(), &g[8..]);
-            let bounds: Vec<Ty> = bounds_in(&sig.bounds).iter().filter(|(of, _)| *of == Ty::Param(g.clone())).map(|(_, b)| subst(b, &map)).collect();
-            for b in bounds {
+            // (`impl Deref<Target: Shape>` is about its Target as well.)
+            let bounds: Vec<(String, Ty)> = bounds_in(&sig.bounds).iter().filter_map(|(of, b)| {
+                let key = param_key(of)?;
+                let rest = key.strip_prefix(g.as_str())?;
+                if rest.is_empty() || rest.starts_with("::") { Some((format!("{}{}", tag, rest), subst(b, &map))) } else { None }
+            }).collect();
+            for (key, b) in bounds {
                 let b = self.holes(&b);
-                self.given.entry(tag.clone()).or_insert_with(Vec::new).push(b);
+                self.given.entry(key).or_insert_with(Vec::new).push(b);
             }
             self.env.insert(tag.clone(), v.clone());
             if let Ty::Var(n) = &v {
@@ -320,10 +325,19 @@ impl Cx {
         if let Some(found) = self.revealed.get(&key) {
             return pick(found);
         }
-        if sig.in_trait && !self.defs[c.sig].body.is_some() || self.revealing.contains(&c.sig) {
+        if sig.in_trait && !self.defs[c.sig].body.is_some() {
             return None;
         }
+        if self.reveals.contains(&key) {
+            self.circles += 1;
+            return None; // it calls itself: until all of it is read, the bounds have to do
+        }
+        if self.reveals.len() > 200 {
+            die(self.defs[c.sig].line, &format!("to say what `{}` returns takes too many other functions that return an `impl Trait`", sig.name));
+        }
+        let circles = self.circles;
         self.revealing.push(c.sig);
+        self.reveals.push(key.clone());
         let mut aside = Cx::default();
         self.trade(&mut aside);
         self.infer_fn(&c);
@@ -336,8 +350,26 @@ impl Cx {
         } else {
             sig.generics.iter().filter(|g| is_open(g)).map(|g| untag(&self.full_own(&self.env[g]))).collect()
         };
+        let ret = subst(&sig.ret, &self.env);
+        let circular = self.circles > circles;
+        // `fn two() -> impl Shape { Twice(one()) }`, asked while `one` is being read, which calls `two`: nobody can say before that is done.
+        let is_open = |t: &Ty| has_inside(t, &|x| matches!(x, Ty::Var(v) if self.kinds[*v] == 'a' && !self.nevers.contains_key(v)));
+        let ret = if circular { self.resolved(&ret) } else { ret };
+        let too_soon = circular && is_open(&ret);
+        // (`fn foo() -> impl Copy { foo }`: that what foo returns returns what foo returns can stay unsaid.)
+        let is_lost = too_soon && is_open(&without_results(&ret));
         self.trade(&mut aside);
         self.revealing.pop();
+        self.reveals.pop();
+        if too_soon && !self.revealing.is_empty() {
+            return None;
+        }
+        if is_lost {
+            die(self.defs[c.sig].line, &format!("cannot tell what the `impl Trait` is that `{}` returns, which calls itself; add an annotation", sig.name));
+        }
+        if circular {
+            self.circular.insert(c.sig);
+        }
         let one = pick(&found);
         self.revealed.insert(key, found);
         one
@@ -387,6 +419,22 @@ impl Cx {
         std::mem::swap(&mut self.scope_of, &mut other.scope_of);
         std::mem::swap(&mut self.trait_of, &mut other.trait_of);
         std::mem::swap(&mut self.strict, &mut other.strict);
+        std::mem::swap(&mut self.looped, &mut other.looped);
+        std::mem::swap(&mut self.done, &mut other.done);
+        std::mem::swap(&mut self.meant, &mut other.meant);
+        std::mem::swap(&mut self.through, &mut other.through);
+        std::mem::swap(&mut self.behind_mut, &mut other.behind_mut);
+        std::mem::swap(&mut self.behind_ref, &mut other.behind_ref);
+        std::mem::swap(&mut self.slices, &mut other.slices);
+        std::mem::swap(&mut self.renews, &mut other.renews);
+        std::mem::swap(&mut self.const_tys, &mut other.const_tys);
+        std::mem::swap(&mut self.unsized_tags, &mut other.unsized_tags);
+        // And what a search for a method has noted, if it is in the middle of one.
+        std::mem::swap(&mut self.dotted, &mut other.dotted);
+        std::mem::swap(&mut self.std_first, &mut other.std_first);
+        std::mem::swap(&mut self.vouched, &mut other.vouched);
+        std::mem::swap(&mut self.hides, &mut other.hides);
+        std::mem::swap(&mut self.only_of, &mut other.only_of);
     }
 
     pub(super) fn path(&mut self, e: &Expr, p: &Path) -> Ty {
@@ -1417,7 +1465,7 @@ impl Cx {
             let owner = self.owner_ty(p);
             let tr = self.sigs[i.callee.sig].trait_name.clone();
             let decl = self.tag_of(&owner).filter(|tag| !tag.starts_with('&') && self.promises(tag).iter().any(|b| con_name(b) == tr));
-            let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && (names_self(&self.sigs[*d].ret) || gives_self(&self.sigs[*d].ret))));
+            let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && self.gives_more(&self.sigs[*d])));
             if let Some(d) = decl {
                 let told = self.inst(d, Some(owner), &p.gens);
                 for (a, b) in told.params.iter().zip(&i.params) {
@@ -1425,6 +1473,26 @@ impl Cx {
                 }
                 self.unify(&told.ret, &i.ret);
                 i.ret = told.ret;
+            } else if ["default", "clone", "from", "from_iter"].contains(&last.as_str()) {
+                // (std's traits have no declaration here. Whatever else they give is no Self.)
+                let owner = self.owner_ty(p);
+                if let (Ty::Tag(tag, x), false) = (&owner, has_var(&self.resolved(&i.ret))) {
+                    if self.full_own(x) == self.full_own(&i.ret) {
+                        i.ret = Ty::Tag(tag.clone(), Box::new(i.ret.clone()));
+                    }
+                }
+            }
+        }
+        if last == "clone" && first.len() == 1 && !self.given.is_empty() {
+            // `Clone::clone(&x)` for an x of type T
+            let mut of = self.tagged(&first[0]);
+            while let Ty::Ref(x) = &of {
+                of = self.tagged(x);
+            }
+            if let (Ty::Tag(tag, x), Ty::Con(_, _)) = (&of, self.raw(&i.ret)) {
+                if self.full_own(x) == self.full_own(&i.ret) {
+                    i.ret = Ty::Tag(tag.clone(), Box::new(i.ret.clone()));
+                }
             }
         }
         self.wanted = None;

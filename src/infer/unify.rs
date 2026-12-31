@@ -442,7 +442,9 @@ impl Cx {
         match (&a, &b) {
             (Ty::Var(x), Ty::Var(y)) => {
                 if x != y {
-                    let (from, to, t) = if self.kinds[*x] == 'a' { (*x, *y, b.clone()) } else { (*y, *x, a.clone()) };
+                    // (What an `impl Shape` is may not be known yet. That it is one stays known.)
+                    let to_x = self.kinds[*x] != 'a' || self.kinds[*y] == 'a' && matches!(ta, Ty::Tag(_, _)) && matches!(tb, Ty::Var(_));
+                    let (from, to, t) = if to_x { (*y, *x, ta.clone()) } else { (*x, *y, tb.clone()) };
                     self.bind[from] = Some(t);
                     self.forget_open();
                     if !self.nevers.is_empty() {

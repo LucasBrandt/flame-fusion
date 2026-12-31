@@ -32,7 +32,37 @@ impl Cx {
                 }
             }
         }
-        t
+        if self.given.is_empty() { t } else { self.still_promised(recv, name, t) }
+    }
+
+    // What `x.clone()` and `x.deref()` give, for an x of a type parameter.
+    fn still_promised(&mut self, recv: &Expr, name: &str, t: Ty) -> Ty {
+        let copies = ["clone", "to_owned", "max", "min", "clamp"].contains(&name);
+        if !copies && name != "deref" && name != "deref_mut" {
+            return if op_trait(name).is_empty() { t } else { self.promised_output(recv, op_trait(name), t) };
+        }
+        let mut of = self.tagged(&self.types[recv.id]);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &of {
+            of = self.tagged(x);
+        }
+        if copies {
+            // A copy of a T is a T, or the larger one of two, also if the T has a `clone` that the program wrote.
+            return match &of {
+                Ty::Tag(n, _) if matches!(t, Ty::Con(_, _)) && self.full_own(&of) == self.full_own(&t) => Ty::Tag(n.clone(), Box::new(t)),
+                _ => t,
+            };
+        }
+        // Of what an `impl Deref<Target = impl Shape>` leads to, all that is known is that it is a Shape.
+        match (self.raw(&t), self.promised_target(&of)) {
+            (Ty::Ref(_), Some(to)) => ref_to(to),
+            (Ty::RefMut(_), Some(to)) => mut_to(to),
+            _ => t,
+        }
+    }
+
+    // Is there a `Self` in what this method of a trait gives, or a `Self::Item`? An `impl Deref<Target = Self::Item>` counts.
+    pub(super) fn gives_more(&self, s: &Sig) -> bool {
+        names_self(&s.ret) || gives_self(&s.ret) || s.bounds.iter().any(|g| g.name.starts_with("impl#ret") && g.bounds.iter().any(names_self))
     }
 
     pub(super) fn is_pinned(&self, t: &Ty) -> bool {
@@ -111,6 +141,11 @@ impl Cx {
             return if name == "index" { ref_to(t) } else { mut_to(t) };
         }
         if !mine && args.is_empty() && (name == "deref" || name == "deref_mut") {
+            if !self.known(&own) && !self.reveal_with_usual(&own, e.line) {
+                if let Some(t) = self.promised_target(&own) {
+                    return if name == "deref" { ref_to(t) } else { mut_to(t) }; // (see `reveal`: nobody will write this)
+                }
+            }
             if let Some(stars) = self.stars(&rt, name == "deref_mut") {
                 let mut place = recv.clone();
                 for t in stars {
@@ -282,7 +317,7 @@ impl Cx {
         }
         if let (Some(b), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
             // What a bound's method gives back can be `Self::SerializeMap`, of which more is promised.
-            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && (names_self(&self.sigs[*d].ret) || gives_self(&self.sigs[*d].ret)));
+            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && self.gives_more(&self.sigs[*d]));
             if let (Some(d), false) = (decl, tag.starts_with('&')) {
                 let told = self.inst(d, Some(Ty::Tag(tag, Box::new(res.recv.clone()))), gens);
                 for (a, b) in told.params.iter().zip(&i.params) {
@@ -468,7 +503,7 @@ impl Cx {
                 let to = target.unwrap_or_else(unit);
                 return if name == "borrow" { ref_to(to) } else { mut_to(to) };
             }
-            "as_mut" if owner == "Any" && target.is_some() && is_dyn(&strip(&self.full(&rt))) => return mut_to(target.unwrap_or_else(unit)),
+            "as_mut" if owner == "Any" && target.is_some() && (is_dyn(&strip(&self.full(&rt))) || !self.known(&strip(&self.shallow(&rt)))) => return mut_to(target.unwrap_or_else(unit)),
             "as_ref" if owner == "Any" => {
                 if let Some((_, inner)) = self.pointed_at(&rt, "as_ref") {
                     return ref_to(inner);

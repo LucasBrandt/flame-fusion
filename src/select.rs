@@ -30,7 +30,7 @@ pub fn std_assoc(trait_name: &str, name: &str) -> bool {
 }
 
 // What a bound is about, as a key: T, T::Item, &T.
-fn param_key(t: &Ty) -> Option<String> {
+pub fn param_key(t: &Ty) -> Option<String> {
     match t {
         Ty::Param(n) | Ty::Tag(n, _) => Some(n.clone()),
         Ty::Con(n, args) if n == "gat~" => param_key(&args[0]),

@@ -332,6 +332,15 @@ pub fn names_self(t: &Ty) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Proj(b, _, _) if matches!(&**b, Ty::Param(n) if n == "Self")))
 }
 
+// With nothing said of what the functions in it return.
+pub fn without_results(t: &Ty) -> Ty {
+    match t {
+        Ty::Fn(args, _) => Ty::Fn(args.iter().map(without_results).collect(), Box::new(unit())),
+        Ty::Con(n, args) if n == "fnitem" => without_results(&args[0]), // (its name has that, too)
+        _ => with_parts(t, &without_results),
+    }
+}
+
 // The `impl Fn()` that a function returns is a closure, too, and nobody will find out which.
 pub fn unnamed_closures(t: &Ty) -> Ty {
     match t {

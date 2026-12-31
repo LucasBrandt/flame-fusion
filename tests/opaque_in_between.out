@@ -1,0 +1,27 @@
+A1
+q 'q' true
+['q', 'x'] true
+A4
+q Some(true)
+A2
+11
+A3
+end a
+drop a
+drop b
+drop c
+A5
+3
+A3
+6
+A4
+A1
+z
+Some(5)
+A7
+1
+A9
+drop moved
+5
+4
+a

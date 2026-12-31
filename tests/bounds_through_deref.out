@@ -1,0 +1,29 @@
+trait 1
+trait 1
+deref
+trait 2
+deref_mut
+trait put 3
+deref_mut
+trait put 4
+deref
+trait 2
+deref
+INHERENT 3
+trait 5
+deref_mut
+trait put 8
+trait 2
+deref
+trait 2
+u32 1 u32 2 u32 3
+trait 1 trait 2 trait 3
+trait 1 trait 2 trait 3
+trait 1 trait 2 trait 9
+trait 2
+trait 2
+clone P
+clone P
+1 9 S(3) P's P's S4 S5 5
+S6 S7
+1 2

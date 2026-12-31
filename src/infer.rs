@@ -25,7 +25,7 @@ use crate::lifetimes::{foreign, is_life, is_settled_object, left_out, rename, se
 use crate::modules::Modules;
 use crate::parser::{by_name, is_binding};
 use crate::prelude::Missing;
-use crate::select::{bounds_in, std_assoc};
+use crate::select::{bounds_in, param_key, std_assoc};
 use crate::typename::Lasting;
 pub use crate::types::*;
 
@@ -263,6 +263,9 @@ pub struct Cx {
     unsized_tags: HashSet<String>, // and which of its type parameters might be a `str`: `T: ?Sized`, and `Self` in a trait
     revealed: HashMap<String, Vec<Ty>>, // what functions that return an `impl Trait` return
     revealing: Vec<usize>,              // those being looked into
+    reveals: Vec<String>,               // the same with their types
+    circles: usize,                     // how often one of those was asked for
+    circular: HashSet<usize>,           // the functions that call themselves, and return an `impl Trait`
     // Variables for a `!`, in low mode or if the program has an impl for that. A value of that type fits anywhere, but an `Option<!>` (true)
     // is nothing else.
     pub nevers: HashMap<usize, bool>,
@@ -537,7 +540,8 @@ impl Cx {
         for (of, b) in bounds_in(&Rc::clone(&self.sigs[c.sig]).bounds) {
             // What it returns has to be what it says, and that can decide what is left open in it.
             if let (Ty::Param(g), Ty::Con(tr, args)) = (&of, &b) {
-                if g.starts_with("impl#ret") && self.traits.contains_key(tr) {
+                let ours = self.traits.contains_key(tr);
+                if g.starts_with("impl#ret") && (ours || args.iter().any(is_binding)) {
                     let v = self.env[g].clone();
                     let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| self.concrete(a)).collect());
                     for a in args.iter().filter(|a| is_binding(a)) {
@@ -546,7 +550,9 @@ impl Cx {
                             self.pending.push(Pending::Assoc(untag(&v), n[1..].to_string(), Some(Box::new(plain.clone())), x));
                         }
                     }
-                    self.pending.push(Pending::Bound(untag(&v), plain));
+                    if ours {
+                        self.pending.push(Pending::Bound(untag(&v), plain));
+                    }
                 }
             }
         }
@@ -584,6 +590,9 @@ impl Cx {
             }
         }
         self.rets.push(ret.clone());
+        if self.circular.contains(&c.sig) {
+            self.assumed = f.line; // what `reveal` has found out without knowing all has to be right
+        }
         if let Some(b) = &f.body {
             let t = self.block(b, Some(ret.clone()));
             self.unify(&ret, &t);

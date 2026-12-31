@@ -90,6 +90,7 @@ pub struct Parser {
     lives: Lives,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     impl_rets: Option<Vec<Generic>>, // and those in what it returns, if the trait is the program's
+    ret_at: usize, // where that starts
     spelled: (usize, &'static [&'static str]), // the closure last made out of one of std's trait functions, and its methods
     is_const: bool,     // the qualifiers just read included `const`
     impl_trait: String, // the trait of the impl being read
@@ -832,6 +833,7 @@ impl Parser {
             lives: Lives { fine: is_fine(), ..Lives::default() },
             impl_args: None,
             impl_rets: None,
+            ret_at: 0,
             spelled: (0, &[]),
             is_const: false,
             impl_trait: String::new(),
@@ -2065,8 +2067,10 @@ impl Parser {
         generics.extend(anon.unwrap());
         let ret = if self.eat("->") {
             let saved = self.impl_args.take();
-            let outer = std::mem::replace(&mut self.impl_rets, if is_async { None } else { Some(Vec::new()) });
+            let outer = std::mem::replace(&mut self.impl_rets, Some(Vec::new()));
+            let start = std::mem::replace(&mut self.ret_at, self.pos);
             let t = self.ty();
+            self.ret_at = start;
             let rets = std::mem::replace(&mut self.impl_rets, outer);
             self.impl_args = saved;
             generics.extend(rets.unwrap_or(Vec::new()));
@@ -2615,6 +2619,7 @@ impl Parser {
             let generic = self.is("impl") && self.impl_args.is_some();
             let marked = self.is("dyn") && self.low;
             let is_dyn = self.is("dyn");
+            let is_part = self.pos != self.ret_at;
             self.pos += 1;
             self.saw_fn.clear();
             let before = std::mem::take(&mut self.about);
@@ -2636,12 +2641,14 @@ impl Parser {
             // Iterators, functions and futures are all of one type here.
             let one = |n: &str| n.starts_with("Fn") || n.starts_with("AsyncFn") || n.ends_with("Iterator") && n != "IntoIterator" || n.ends_with("Future");
             let ours = match first {
-                Some(Ty::Con(n, _)) => !one(n) || self.mods.traits.contains(n),
+                // (But what is iterated over by the way, an `Option<impl Iterator>`, can be a range, which is no `Iter`.)
+                Some(Ty::Con(n, _)) => !one(n) || is_part && n.ends_with("Iterator") || self.mods.traits.contains(n),
                 Some(_) => false,
                 None => true,
             };
             if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
                 let name = format!("impl#ret{}", list.len());
+                bounds.extend(more.into_iter().map(|(of, b)| Ty::Con("where".to_string(), vec![about(&of, &con(&name)), b])));
                 list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called });
                 return con(&name);
             }

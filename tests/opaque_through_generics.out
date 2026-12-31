@@ -1,0 +1,43 @@
+S1
+S1
+S1
+S1
+S1
+S1
+S1
+S1
+S4 S4
+S4
+S4
+S4
+S4
+S4
+S5
+S5
+S4
+S5
+S5
+S5
+S5
+S5
+6
+7
+own S3
+own S3
+S3
+drop 3
+LINHERENT
+drop 1
+Ok("S1") Err("e3")
+own S5
+drop 5
+boxed S5
+drop 11
+drop 9
+S11
+own S8
+S8
+drop 8
+own S1
+S1
+drop 1
