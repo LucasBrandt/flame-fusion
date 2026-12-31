@@ -356,6 +356,18 @@ module Rust
       b.size <= a.size / FEW ? InStep.new(:in, b, self) : InStep.new(:both, a, b)
     end
 
+    def |(o) = in_order(union(o))
+    def &(o) = in_order(intersection(o))
+    def -(o) = in_order(difference(o))
+    def ^(o) = in_order(symmetric_difference(o))
+
+    # Nobody compares them again, but std looks whether two in a row are the same.
+    def in_order(items)
+      ks = items.to_a
+      ks = ks.each_with_index.reject { |k, i| i + 1 < ks.size && !Rust.ne(k, ks[i + 1]) }.map(&:first)
+      BTreeSet.new.tap { |s| s.m.set(ks, [nil] * ks.size).rooted = true }
+    end
+
     def difference(o)
       a, b = @m.ks, o.m.ks
       return InStep.new(:all, a, []) if a.empty? || b.empty?
@@ -370,7 +382,7 @@ module Rust
       return a.empty? if a.empty? || b.empty? || a.size > b.size
       return false if (low = a[0] <=> b[0]) < 0
       return false if (high = a[-1] <=> b[-1]) > 0
-      rest = a[(low == 0 ? 1 : 0)...(high == 0 ? [a.size - 1, 1].max : a.size)] || []
+      rest = a[(low == 0 ? 1 : 0)...(high == 0 ? a.size - 1 : a.size)] || []
       return rest.all? { |x| o.include?(x) } if rest.size <= b.size / FEW
       j = 1
       rest.all? do |x|

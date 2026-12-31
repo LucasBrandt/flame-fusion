@@ -274,6 +274,12 @@ impl Gen {
         if self.asks_capacity && op == "+" && con_name(&t) == "String" {
             return format!("Rust.plus({}, {})", x, y);
         }
+        if let Ty::Con(n, args) = strip(&t) {
+            if (n == "HashSet" || n == "BTreeSet") && !scalar(&args[0]) {
+                // What is in one of the two, or in both, is cloned.
+                return self.dup_with(&format!("({} {} {})", atom(&x), op, atom(&y)), &strip(&t), "deep_dup");
+            }
+        }
         let safe = self.is_safe(op, a, b);
         self.arith_of(op, &x, &y, &t, safe)
     }
