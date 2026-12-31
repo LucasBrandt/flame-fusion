@@ -649,8 +649,8 @@ Each with a program that shows it. Take one out when it is fixed.
   `entry(k).or_insert(..)` 4 or 5, `clone` one for each key (std: none), and Ruby's table hashes all of them again at the 9th key instead. A HashSet
   asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
-- A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
-  blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).
+- A RefCell that is found mutably borrowed when std clones it in passing blames the line in std in most cases (`clone_place`, `Gen::dup_block_at`,
+  `ClonedCells`), but whoever called for it in `clone_from`, `extend_from_within`, `concat`, `Rc::<[T]>::from`, and when a closure or an owning iterator is cloned.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

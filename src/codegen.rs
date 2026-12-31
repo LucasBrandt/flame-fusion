@@ -1243,7 +1243,7 @@ impl Gen {
                     _ => false,
                 };
                 if object {
-                    let how = self.dup_block(&t);
+                    let how = self.dup_block_at(&t, "alloc/src/vec/spec_extend_with.rs:39:44");
                     if !self.needs_drop(&t) {
                         return in_turn(&first, format!("Rust.repeat({}, {}){}", v, n, how));
                     }

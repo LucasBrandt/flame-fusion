@@ -10,6 +10,7 @@ module Rust
       x, y = a.indexed?, b.indexed?
       @indexed = x && y && (x == true ? y : x)
       @i, @n = 0, [a.left, b.left].min if @indexed == true
+      [a, b].each(&:line_up) if @indexed == true
     end
 
     def in_place? = @a.in_place?

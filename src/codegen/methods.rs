@@ -328,6 +328,13 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         let item = payload(out).first().cloned();
         if let (true, Some(t)) = (sig.owner == "Iter" && (sig.name == "cloned" || sig.name == "copied"), &item) {
+            let place = crate::places::clone_place(&self.cx.exact(t));
+            if place == Some("") {
+                return format!("{}.cloned_cells", atom(recv));
+            }
+            if place.is_some() {
+                return format!("{}.cloned{}", atom(recv), self.dup_block_at(t, ""));
+            }
             match self.dup_parts(t).as_deref() {
                 Some("false") => return recv.to_string(),
                 Some(_) => return format!("{}.map{}", atom(recv), self.dup_block(t)),
@@ -398,7 +405,11 @@ impl Gen {
             _ => None,
         };
         if let Some(t) = many {
-            block = self.dup_block(&t);
+            block = self.dup_block_at(&t, match (sig.name.as_str(), sig.owner.as_str()) {
+                ("fill", _) => "core/src/slice/specialize.rs:12:20",
+                (_, "Vec") => "alloc/src/vec/spec_extend_with.rs:39:44",
+                _ => "core/src/iter/sources/repeat_n.rs:125:37",
+            });
         }
         // What is given a closure is the last to have it, unless that is a borrowed one.
         let by_name = args.iter().zip(&vals).position(|(a, v)| sig.params.iter().any(|p| is_con(p, "Pattern")) && self.owns_code(a, v));

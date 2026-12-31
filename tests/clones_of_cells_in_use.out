@@ -1,0 +1,151 @@
+tests/clones_of_cells_in_use.rs:8:21
+  clone true
+alloc/src/slice.rs:432:38
+  vec true
+core/src/ops/function.rs:166:5
+  cloned collect true
+core/src/ops/function.rs:166:5
+  cloned count true
+core/src/ops/function.rs:250:5
+  cloned for true
+core/src/ops/function.rs:250:5
+  cloned next true
+core/src/ops/function.rs:250:5
+  cloned next_back true
+core/src/ops/function.rs:250:5
+  cloned nth true
+core/src/ops/function.rs:166:5
+  cloned last true
+core/src/ops/function.rs:166:5
+  cloned fold true
+core/src/ops/function.rs:166:5
+  cloned map collect true
+core/src/ops/function.rs:166:5
+  cloned for_each true
+core/src/ops/function.rs:166:5
+  cloned sum true
+core/src/ops/function.rs:166:5
+  cloned rev true
+core/src/ops/function.rs:166:5
+  rev cloned true
+core/src/ops/function.rs:250:5
+  filter cloned true
+core/src/iter/adapters/cloned.rs:30:32
+  cloned filter true
+core/src/ops/function.rs:166:5
+  cloned enumerate true
+core/src/ops/function.rs:166:5
+  cloned skip true
+core/src/ops/function.rs:166:5
+  cloned chain true
+core/src/iter/adapters/cloned.rs:73:55
+  cloned zip true
+core/src/iter/adapters/cloned.rs:30:32
+  cloned find true
+core/src/iter/adapters/cloned.rs:30:32
+  cloned any true
+core/src/ops/function.rs:166:5
+  cloned deque true
+core/src/ops/function.rs:166:5
+  cloned extend true
+tests/clones_of_cells_in_use.rs:32:25
+  vec! true
+  vec! 2 false
+  fill false
+alloc/src/slice.rs:432:38
+  to_vec true
+alloc/src/slice.rs:432:38
+  to_owned true
+alloc/src/slice.rs:432:38
+  Vec::from true
+core/src/ops/function.rs:166:5
+  extend_from_slice true
+tests/clones_of_cells_in_use.rs:36:62
+  clone_from cell true
+tests/clones_of_cells_in_use.rs:37:82
+  clone_from_slice true
+core/src/ops/function.rs:250:5
+  Option cloned true
+core/src/ops/function.rs:250:5
+  get cloned true
+core/src/ops/function.rs:250:5
+  last cloned true
+core/src/result.rs:1744:24
+  Result cloned true
+alloc/src/borrow.rs:78:14
+  cow true
+alloc/src/borrow.rs:78:14
+  cow to_mut true
+alloc/src/slice.rs:432:38
+  cow vec true
+alloc/src/vec/spec_extend_with.rs:39:44
+  vec! true
+alloc/src/slice.rs:432:38
+  vec! vec true
+core/src/option.rs:2280:31
+  vec! opt true
+alloc/src/vec/spec_extend_with.rs:39:44
+  resize true
+core/src/slice/specialize.rs:12:20
+  fill true
+core/src/iter/sources/repeat.rs:83:27
+  repeat true
+core/src/iter/sources/repeat.rs:83:27
+  repeat take true
+core/src/iter/sources/repeat_n.rs:125:37
+  repeat_n true
+core/src/iter/sources/repeat_n.rs:125:37
+  repeat_n collect true
+core/src/clone/uninit.rs:20:33
+  make_mut true
+alloc/src/rcs/rc.rs:2312:56
+  unwrap_or_clone true
+tests/clones_of_cells_in_use.rs:46:26
+  Clone::clone true
+core/src/ops/function.rs:166:5
+  map clone true
+core/src/ops/function.rs:166:5
+  map RefCell::clone true
+tests/clones_of_cells_in_use.rs:46:231
+  map |x| true
+core/src/ops/function.rs:166:5
+  values cloned true
+core/src/ops/function.rs:166:5
+  deque iter cloned true
+alloc/src/slice.rs:432:38
+  iter cloned vec true
+core/src/option.rs:2280:31
+  iter cloned opt true
+core/src/clone.rs:236:5
+  iter cloned tuple true
+alloc/src/slice.rs:432:38
+  option cloned vec true
+tests/clones_of_cells_in_use.rs:52:34
+  generic true
+alloc/src/slice.rs:432:38
+  generic vec true
+core/src/ops/function.rs:166:5
+  unzip true
+core/src/ops/function.rs:166:5
+  partition true
+core/src/ops/function.rs:250:5
+  max_by_key true
+core/src/iter/adapters/cloned.rs:30:32
+  position true
+core/src/ops/function.rs:250:5
+  peekable true
+core/src/iter/adapters/cloned.rs:30:32
+  all true
+core/src/ops/function.rs:250:5
+  reduce true
+core/src/ops/function.rs:166:5
+  flat_map true
+core/src/ops/function.rs:250:5
+  step_by true
+  set false
+tests/clones_of_cells_in_use.rs:50:724
+  array map true
+core/src/ops/function.rs:166:5
+  array each_ref true
+tests/clones_of_cells_in_use.rs:50:865
+  from_fn true

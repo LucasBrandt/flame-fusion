@@ -1579,7 +1579,9 @@ module Rust
     # ---- adapters ----
 
     def map(&f) = Map.new(self, f)
-    def cloned = Cloned.new(self, :deep_dup.to_proc)
+    def cloned(&f) = Cloned.new(self, f || :deep_dup.to_proc)
+    def cloned_cells = ClonedCells.new(self)
+    def line_up = nil # for a Zip, or so, that takes the items by their numbers
     def copied = Copied.new(self, :deep_dup.to_proc)
     def filter(&f) = Filter.new(self, f)
     def filter_map(&f) = FilterMap.new(self, f)
@@ -2893,6 +2895,17 @@ module Rust
   class Cloned < Map
   end
 
+  # Of RefCells. Where in std it is that one turns out to be in use depends on how the iterator is run.
+  class ClonedCells < Cloned
+    def initialize(it) = super(it, ->(x) { look(x, @lined_up ? "core/src/iter/adapters/cloned.rs:73:55" : "core/src/ops/function.rs:250:5") })
+    def look(x, place) = x.state < 0 ? Rust.panic_in(place, +"RefCell already mutably borrowed") : x.deep_dup
+    def each = @it.each { |x| yield @f.call(x) }
+    def fold_each = @it.fold_each { |x| yield(@lined_up ? @f.call(x) : look(x, "core/src/ops/function.rs:166:5")) }
+    def back_each = @it.back_each { |x| yield look(x, "core/src/ops/function.rs:166:5") }
+    def try_each = @it.try_each { |x| yield look(x, "core/src/iter/adapters/cloned.rs:30:32") }
+    def line_up = @lined_up = indexed?
+  end
+
   class Copied < Map
     def nth_item(n) = DONE.equal?(x = @it.nth_item(n)) ? x : x.deep_dup
     def nth_back_item(n) = DONE.equal?(x = @it.nth_back_item(n)) ? x : x.deep_dup
@@ -3171,7 +3184,7 @@ module Rust
     def initialize(it, n) = (@it, @n = it, n)
     def pull = @n > 0 ? (@n -= 1; @it.pull) : DONE
     def trusted? = @it.trusted?
-    def fold_each(&) = try_each(&)
+    def fold_each(&) = (@it.line_up; try_each(&))
 
     def try_each
       return if @n == 0

@@ -363,6 +363,14 @@ impl Gen {
         }
     }
 
+    // The same for what may be a RefCell that is in use, or have one in it: `place` is where std clones a `t` here.
+    pub(super) fn dup_block_at(&mut self, t: &Ty, place: &str) -> String {
+        let Some(at) = crate::places::clone_place(&self.cx.exact(t)) else { return self.dup_block(t) };
+        let copy = self.dup_with("x", t, "deep_dup");
+        let site = self.sites.mark_clone(if at.is_empty() { place } else { at });
+        format!(" {{ |x| {} }}", self.sites.at_place(&copy, site))
+    }
+
     // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.
     pub(super) fn clones_itself(&self, t: &Ty) -> bool {
         self.inside("clone", t, &|x| self.cx.is_copy(x), &|x| self.cx.is_user(&con_name(x)) && self.cx.has_impl(x, "Clone"))

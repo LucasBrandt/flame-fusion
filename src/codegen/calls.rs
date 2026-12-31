@@ -539,7 +539,10 @@ impl Gen {
             }
         }
         if (sig.rb.starts_with("Rust::Iter.repeat") || sig.rb.starts_with("Rust.times") && con_name(&made) == "Vec") && sig.name != "repeat_with" {
-            let how = self.dup_block(&payload(&made)[0]);
+            let how = self.dup_block_at(&payload(&made)[0], match sig.name.as_str() {
+                "repeat" => "core/src/iter/sources/repeat.rs:83:27",
+                _ => "core/src/iter/sources/repeat_n.rs:125:37",
+            });
             if !how.is_empty() {
                 let mut sig = sig.clone();
                 sig.name = "repeat_with".to_string();
@@ -561,13 +564,13 @@ impl Gen {
             if let Some(own) = self.own_to_owned(&holder) {
                 return format!("Rust::Cow.{}({}) {{ |x| x.{} }}", sig.name, strip_parens(recv), own);
             }
-            let how = self.dup_block(&payload(&holder)[0]);
+            let how = self.dup_block_at(&payload(&holder)[0], "alloc/src/borrow.rs:78:14");
             if !how.is_empty() {
                 return format!("Rust::Cow.{}({}){}", sig.name, strip_parens(recv), how);
             }
         }
         if sig.name == "unwrap_or_clone" && !sig.user {
-            return format!("{}.unwrap_or_clone{}", atom(&args[0]), self.dup_block(&payload(&self.cx.full(&callee.self_ty))[0]));
+            return format!("{}.unwrap_or_clone{}", atom(&args[0]), self.dup_block_at(&payload(&self.cx.full(&callee.self_ty))[0], "alloc/src/rcs/rc.rs:2312:56"));
         }
         if let (true, Some(from)) = (sig.owner == "Cow" && sig.name == "from", callee.args.last()) {
             let from = self.cx.full(from);
@@ -1029,7 +1032,7 @@ impl Gen {
             }
             if sig.rb.is_empty() {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
-                let how = if sig.name == "make_mut" { self.dup_block(&payload(&self.cx.full(&c.self_ty))[0]) } else { String::new() };
+                let how = if sig.name == "make_mut" { self.dup_block_at(&payload(&self.cx.full(&c.self_ty))[0], "core/src/clone/uninit.rs:20:33") } else { String::new() };
                 return format!("Rust::{}.{}{}({}){}", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "), how);
             }
             if sig.owner == "array" && sig.name == "from_fn" {
