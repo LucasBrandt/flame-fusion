@@ -38,6 +38,7 @@ use blocks::*;
 use drops::*;
 pub use patterns::*;
 use values::*;
+pub use values::behind;
 pub use assign::*;
 pub use ops::*;
 use text::*;
@@ -139,6 +140,7 @@ pub struct Gen {
     pub def_sig: usize,
     pub numbered: usize, // the last function whose closures have got their numbers
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
+    pub dyn_fns: bool, // see `Program`
     pub items: HashSet<usize>, // functions in variables of their very own type: see note_items
     pub def_std: String, // or where in the real std, if it is std's and says so
     pub c_main: String, // how to call main, if it is one for C

@@ -1023,6 +1023,7 @@ impl Gen {
         self.async_bodies = user.async_bodies.clone();
         self.const_blocks = user.const_blocks.clone();
         self.cx.any_memory = user.any_memory;
+        self.dyn_fns = user.dyn_fns;
         self.asked = !crate::heap::given().is_empty();
         self.cx.asked = self.asked;
         self.find_clashes(user);

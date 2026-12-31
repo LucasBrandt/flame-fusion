@@ -38,7 +38,7 @@ pub(super) fn cell_of_object(have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
 }
 
 // What a reference or a Box leads to.
-pub(super) fn behind(t: &Ty) -> Option<Ty> {
+pub fn behind(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
         Ty::Con(n, args) if n == "Box" || n == HELD => Some(args[0].clone()),
@@ -527,6 +527,7 @@ impl Gen {
             Some(t) => unnamed(&self.cx.exact(t)),
             None => return s,
         };
+        let s = self.called_as_object(s, e);
         // What a block ends in was made what is wanted in there.
         let within = match &e.kind {
             ExprKind::Block(b) => b.tail.as_ref().and_then(|t| self.cx.expect.get(&t.id)).map(|t| unnamed(&self.cx.exact(t))),

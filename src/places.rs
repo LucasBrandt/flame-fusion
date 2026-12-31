@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::codegen::Gen;
+use crate::codegen::{Gen, behind};
 use crate::names::*;
 use crate::infer::*;
 use crate::library::is_lib_line;
@@ -322,6 +322,28 @@ fn shown_name(f: &FnDef, sig: &Sig, cx: &Cx, main: &str) -> String {
     }
 }
 
+// Where core/src/ops/function.rs has the method by which something is called.
+fn fn_line(called: &str) -> Option<usize> {
+    match called {
+        "Fn" => Some(79),
+        "FnMut" => Some(166),
+        "FnOnce" => Some(250),
+        _ => None,
+    }
+}
+
+// The x of `&x` and `Box::new(x)`.
+fn held_by(e: &Expr) -> &Expr {
+    match &e.kind {
+        ExprKind::Ref(_, x) => x,
+        ExprKind::Call(f, args) if args.len() == 1 => match &f.kind {
+            ExprKind::Path(p) if p.canon.len() == 2 && p.canon[1] == "new" && ["Box", "Rc", "Arc"].contains(&p.canon[0].as_str()) => &args[0],
+            _ => e,
+        },
+        _ => e,
+    }
+}
+
 impl Gen {
     // Generates code for `e`, and marks what may panic in it.
     pub fn sited(&mut self, e: &Expr, f: &dyn Fn(&mut Gen) -> String) -> String {
@@ -330,6 +352,7 @@ impl Gen {
         let outer = std::mem::replace(&mut self.sites.here, site.clone());
         let was_planted = std::mem::replace(&mut self.sites.planted, false);
         self.note_passed(e);
+        self.note_object(e);
         let s = f(self);
         let planted = self.sites.planted;
         self.sites.planted = was_planted;
@@ -389,15 +412,54 @@ impl Gen {
                 Some(Ty::Param(p)) => sig.bounds.iter().find(|g| g.name == *p).map(|g| g.called.as_str()).unwrap_or(""),
                 _ => "",
             };
-            let line = match called {
-                "Fn" => 79,
-                "FnMut" => 166,
-                "FnOnce" => 250,
-                _ => continue,
-            };
+            let Some(line) = fn_line(called) else { continue };
             if matches!(&a.kind, ExprKind::Path(_)) {
                 self.passed.insert(a.id, line);
             }
+        }
+    }
+
+    // Which `call` of core/src/ops/function.rs calls a #[track_caller] function that is a `dyn Fn` now, if `have` is one.
+    fn dyn_line(&self, have: &Ty, want: &Ty) -> Option<usize> {
+        let (Ty::Con(n, item), Ty::Con(m, of)) = (have, want) else { return None };
+        if m == "once" || m == "also" {
+            return self.dyn_line(have, &of[0]);
+        }
+        let sig: usize = match item.get(1) {
+            Some(Ty::Con(id, _)) if n == "fnitem" && m == "dynfn" => id.strip_prefix('@')?.parse().ok()?,
+            _ => return None,
+        };
+        if !self.is_tracked(sig) {
+            return None;
+        }
+        fn_line(&con_name(of.get(1)?))
+    }
+
+    // `&show` or `Box::new(show)` as a `dyn Fn`: the function is written right there.
+    fn note_object(&mut self, e: &Expr) {
+        let Some(want) = self.cx.expect.get(&e.id).filter(|_| self.dyn_fns && self.cx.fine && !self.cx.in_lib) else { return };
+        let want = self.cx.exact(want);
+        let x = held_by(e);
+        let want = if std::ptr::eq(x, e) { Some(want) } else { behind(&want) };
+        if let (ExprKind::Path(_), Some(want), true) = (&x.kind, want, self.cx.calls.contains_key(&x.id)) {
+            if let Some(line) = self.dyn_line(&self.cx.exact(&self.cx.types[x.id]), &want) {
+                self.passed.insert(x.id, line);
+            }
+        }
+    }
+
+    // `f`, `&f` or a Box with it, where a variable holds the function: what calls that is in between now.
+    pub fn called_as_object(&mut self, s: String, e: &Expr) -> String {
+        let (true, false, Some(want)) = (self.dyn_fns && self.cx.fine, self.cx.in_lib, self.cx.expect.get(&e.id)) else { return s };
+        let (have, want) = (&self.cx.exact(&self.cx.types[e.id]), &self.cx.exact(want));
+        let line = self.dyn_line(have, want).or_else(|| self.dyn_line(&behind(have)?, &behind(want)?));
+        let inner = held_by(e);
+        match line {
+            Some(line) if !self.passed.contains_key(&inner.id) => {
+                let mark = self.sites.mark_std(&format!("core/src/ops/function.rs:{}:5", line), ',', 0);
+                format!("({}).then {{ |f| ->(*a) {{ f{}.(*a) }} }}", s, mark)
+            }
+            _ => s,
         }
     }
 
@@ -435,6 +497,9 @@ impl Gen {
             return String::new();
         }
         let line = self.passed.get(&e.id).copied();
+        if tracked && line.is_none() && self.dyn_fns {
+            finer(NAMED); // does it become a `dyn Fn`?
+        }
         if tracked && self.items.contains(&e.id) {
             return self.sites.marker((self.def_at.0, 0, '>', 0));
         }

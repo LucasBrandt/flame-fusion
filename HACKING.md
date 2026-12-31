@@ -565,8 +565,7 @@ forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`.
 
 Each with a program that shows it. Take one out when it is fixed.
 
-- A `#[track_caller]` function as a `dyn Fn` or a pointer sees its own line and not one of `core/src/ops/function.rs`. A RefCell that a
-  derived `clone` finds borrowed blames whoever called that, not the `Clone` in the `derive`.
+- A RefCell that a derived `clone` finds borrowed blames whoever called that, not the `Clone` in the `derive`.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

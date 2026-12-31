@@ -2430,6 +2430,7 @@ impl Parser {
             let mut bounds = self.bounds();
             let more = std::mem::replace(&mut self.about, before);
             let called = self.saw_fn.clone();
+            self.prog.dyn_fns |= is_dyn && !called.is_empty();
             if generic {
                 if let Some(list) = self.impl_args.as_mut() {
                     let name = format!("impl#{}", list.len());
