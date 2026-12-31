@@ -493,6 +493,9 @@ impl Gen {
                 at = b;
             }
             let t = self.own_ty(x);
+            if self.cx.expect.get(&a.id).is_some_and(|want| *self.cx.root(want) != *self.cx.root(&self.cx.types[a.id]) && show(&self.cx.full(want)) != show(&self.ty(a))) {
+                return None; // `mem::swap::<T>(&mut guard, ..)`, that is, `&mut *guard`
+            }
             if !named(at) || !self.simple_place(x) || matches!(t, Ty::Ref(_) | Ty::RefMut(_)) || self.cx.low && self.kind(&t) != Kind::Value {
                 return None;
             }

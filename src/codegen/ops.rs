@@ -357,7 +357,8 @@ impl Gen {
                     }
                 }
                 if let ExprKind::Ref(_, x) = &inner.kind {
-                    return self.mutref(x);
+                    let s = self.mutref(x);
+                    return self.as_expected(s, inner); // `&mut guard as &mut T`
                 }
                 if let (Ty::Ref(x) | Ty::RefMut(x), false) = (self.own_ty(inner), self.cx.low) {
                     // A pointer to a mere number has little use but its address, and one to a list that becomes

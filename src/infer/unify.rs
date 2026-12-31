@@ -218,7 +218,7 @@ impl Cx {
                     "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Thread" | "JoinHandle" | "Waker" | "*ptr" | "NonNull" => true,
                     "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "f32" | "f64" => true,
                     "Vec" | "String" | "str" | "tuple" | "Array" => false,
-                    _ => self.enums.contains_key(n) || is_range(t) || crate::library::is_plain(n),
+                    _ => self.enums.contains_key(n) || is_range(t) || crate::library::is_plain(n) || is_guard(n),
                 },
                 Mark::Shared => true,
                 _ => n == HELD || n == "Box" && is_any(&args[0]) || self.is_value(&args[0]),
