@@ -214,10 +214,14 @@ const LONGEST: usize = 120; // letters of a type in a name
 impl Gen {
     fn register(&mut self, p: &Program, user: bool) {
         self.cx.reading = true;
+        self.cx.own_from = self.cx.sigs.len();
         self.register_all(p, user);
         self.tell_apart();
         self.cx.reading = false;
-        self.cx.name_constants();
+        if user {
+            self.cx.infer_wanted();
+        }
+        self.cx.name_constants(true);
     }
 
     fn register_all(&mut self, p: &Program, user: bool) {
@@ -1249,7 +1253,7 @@ impl Gen {
     fn attempt<F: FnOnce(&mut Gen) -> String>(&mut self, f: F) -> Result<String, String> {
         // (With `f` in two places, Verneuil thinks that it may be copied, and compiles itself twice.)
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-        if done.as_ref().is_err_and(|why| !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) || why.is::<Missing>() || why.is::<Finer>()) {
+        if done.as_ref().is_err_and(|why| !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) || why.is::<Missing>() || why.is::<Finer>() || why.is::<Unsaid>()) {
             std::panic::resume_unwind(done.unwrap_err());
         }
         done.map_err(|why| match why.downcast_ref::<String>() {

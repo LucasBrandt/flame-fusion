@@ -9,6 +9,8 @@ mod check;
 mod exprs;
 mod calls;
 mod methods;
+mod constants;
+pub use constants::*;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -183,6 +185,11 @@ pub struct Cx {
     too_soon: RefCell<HashSet<String>>, // the constants named by types that could not be worked out while reading
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
+    pub unsaid_in: RefCell<Vec<Wanted>>, // see infer/constants.rs
+    unsaid_at: usize, // which of them is being looked into
+    pub noting: Cell<bool>, // are more of them being looked for?
+    pub own_from: usize, // the first signature that is not std.rsi's
+    pub said: HashMap<String, HashMap<usize, Callee>>, // by the bodies wanted: what is called in there, by expression
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     pub macro_since: HashMap<usize, usize>,
     of_std: HashMap<usize, &'static str>,

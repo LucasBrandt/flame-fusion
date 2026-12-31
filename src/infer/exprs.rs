@@ -322,7 +322,7 @@ impl Cx {
                 if *is_vec {
                     return con1("Vec", t);
                 }
-                let count = self.eval(n);
+                let count = self.count(n);
                 if self.choosy.contains("Copy") && count > 1 && !matches!(&x.kind, ExprKind::Path(_) | ExprKind::Block(_)) {
                     self.pending.push(Pending::Bound(t.clone(), con("Copy")));
                 }

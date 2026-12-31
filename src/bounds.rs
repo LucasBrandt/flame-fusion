@@ -164,7 +164,7 @@ impl Gen {
                 if let Some((at, _)) = variable(e).and_then(|name| self.declared(name)) {
                     return Some(self.known.spans.get(&at).copied().unwrap_or(whole));
                 }
-                within(if self.is_static(p) || variable(e).is_some_and(|x| self.name_of(x).is_some()) { None } else { self.cx.constant_if_plain(e).map(|v| (v, v)) })
+                within(if self.is_static(p) || variable(e).is_some_and(|x| self.name_of(x).is_some()) { None } else { self.cx.constant_if_plain(e, false).map(|v| (v, v)) })
             }
             _ if self.cx.calls.contains_key(&e.id) => if calm(e) { Some(whole) } else { None },
             ExprKind::Unary(op, a) if op == "-" && calm(a) => within(self.span(a).and_then(|s| spanned("-", (0, 0), s))),

@@ -19,6 +19,7 @@ pub enum Val {
     List(Vec<Val>), // arrays and tuples
     Data(String, String, Vec<(String, Val)>), // the type, the variant if it is an enum, the fields
     Mut(usize, Vec<String>), // a `&mut`: of which variable in `Room::vars`, and the way to the part of it
+    Unseen, // a function, a closure, a float: nothing here looks into one
 }
 
 // Why there is no value.
@@ -27,12 +28,22 @@ pub enum Stop {
     Clever(usize),
     Deep(usize),
     Missing(usize, String),
+    Sizeless(usize, String), // rustc's layout of this is not known here
+    Unsaid, // what type a parameter of a function stands for has to come from the checker
     Return(Val),
     Break(String, Val),
     Continue(String),
 }
 
 type Out = Result<Val, Stop>;
+
+// Whose code is being worked out.
+#[derive(Clone, Copy)]
+pub enum Body<'a> {
+    Expr(&'a Expr, &'a str), // and its type, if that is known
+    Const(&'a str, Option<&'a ConstAt>),
+    Fn(usize),
+}
 
 // What the names around an expression stand for.
 struct Room<'a> {
@@ -42,11 +53,23 @@ struct Room<'a> {
     depth: usize,
     fuel: usize,
     known: Vec<(Ty, Ty)>, // the bounds of this function: a type, and the trait it has
+    body: Body<'a>,
+    unsaid: Vec<String>, // the type parameters of this function that are guesses in `env`, or not there at all
+    asks: bool, // whether it is worth it to compile once more for the answer
 }
 
 impl<'a> Room<'a> {
-    fn new(env: &'a HashMap<String, Ty>, depth: usize) -> Room<'a> {
-        Room { env, vars: Vec::new(), base: 0, depth, fuel: FUEL, known: Vec::new() }
+    fn new(env: &'a HashMap<String, Ty>, body: Body<'a>) -> Room<'a> {
+        Room { env, vars: Vec::new(), base: 0, depth: 0, fuel: FUEL, known: Vec::new(), body, unsaid: Vec::new(), asks: true }
+    }
+
+    // For something that this needs. A constant that needs itself would go on forever.
+    fn deeper<'b>(&self, env: &'b HashMap<String, Ty>, body: Body<'b>, line: usize) -> Result<Room<'b>, Stop> {
+        if self.depth > DEPTH { Err(Stop::Deep(line)) } else { Ok(Room { depth: self.depth + 1, asks: self.asks, ..Room::new(env, body) }) }
+    }
+
+    fn is_unsaid(&self, t: &Ty) -> bool {
+        !self.unsaid.is_empty() && has_inside(t, &|x| matches!(x, Ty::Con(n, _) | Ty::Param(n) if self.unsaid.contains(n)))
     }
 
     fn find(&self, name: &str) -> Option<usize> {
@@ -121,35 +144,50 @@ fn typed(v: Val, t: &Ty) -> Val {
 
 impl Cx {
     pub fn eval(&self, e: &Expr) -> i128 {
-        self.constant_in(e, &self.env).unwrap_or_else(|| self.clever(e.line).unwrap_or(0))
+        self.constant_in(Body::Expr(e, "usize"), &self.env).unwrap_or_else(|| self.clever(e.line).unwrap_or(0))
     }
 
     // None if it depends on something not known yet.
-    pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
-        let mut room = Room::new(env, 0);
+    pub fn constant_in(&self, body: Body, env: &HashMap<String, Ty>) -> Option<i128> {
+        let e = match body {
+            Body::Expr(e, _) => e,
+            Body::Const(name, _) => &self.const_vals[name],
+            Body::Fn(_) => return None,
+        };
+        let mut room = Room::new(env, body);
         match self.value(e, &mut room) {
             Ok(Val::Int(n, _)) => Some(n),
             Ok(_) => self.clever(e.line),
             Err(Stop::Unknown) => None,
-            Err(Stop::Missing(line, name)) if !self.reading => die(line, &format!("`{}` is not a constant", name)),
+            Err(Stop::Missing(line, name)) if !self.waits() => die(line, &format!("`{}` is not a constant", name)),
+            Err(Stop::Sizeless(line, what)) if !self.waits() => die(line, &format!("the size of {} depends on internals of rustc that Verneuil does not model", what)),
             Err(Stop::Clever(line)) => self.clever(line),
             Err(Stop::Deep(line)) => die(line, "this constant needs itself, or goes too deep"),
             Err(_) => self.clever(e.line),
         }
     }
 
-    // The same for whoever does not need it.
-    pub fn constant_if_plain(&self, e: &Expr) -> Option<i128> {
-        let mut room = Room::new(&self.env, 0);
+    // The same for whoever does not need it, or not so much that it `asks` the checker.
+    pub fn constant_if_plain(&self, e: &Expr, asks: bool) -> Option<i128> {
+        self.constant_so_far(e, Body::Expr(e, ""), &self.env, asks)
+    }
+
+    pub fn constant_so_far(&self, e: &Expr, body: Body, env: &HashMap<String, Ty>, asks: bool) -> Option<i128> {
+        let mut room = Room { asks, ..Room::new(env, body) };
         match self.value(e, &mut room) {
             Ok(Val::Int(n, _)) => Some(n),
             _ => None,
         }
     }
 
+    // Is this only a try, and there will be another?
+    fn waits(&self) -> bool {
+        self.reading || self.noting.get()
+    }
+
     // While signatures are read, a constant that cannot be worked out is kept for whoever needs it.
     fn clever(&self, line: usize) -> Option<i128> {
-        if !self.reading {
+        if !self.waits() {
             die(line, CLEVER);
         }
         self.gave_up.set(true);
@@ -159,7 +197,7 @@ impl Cx {
     fn number(&self, e: &Expr, room: &mut Room) -> Result<(i128, String), Stop> {
         match self.settled(e, room)? {
             Val::Int(n, t) => Ok((n, t)),
-            Val::Data(t, variant, _) => self.discr_of(&t, &variant, e.line, room.depth).map(|n| (n, String::new())),
+            Val::Data(t, variant, _) => self.discr_of(&t, &variant, e.line, room).map(|n| (n, String::new())),
             _ => Err(Stop::Clever(e.line)),
         }
     }
@@ -172,7 +210,7 @@ impl Cx {
             let mut next = 0;
             for v in &e.variants {
                 if let Some(d) = &v.discr {
-                    next = wrap(self.eval(d), &ty);
+                    next = wrap(self.constant_in(Body::Expr(d, &ty), &self.env).unwrap_or_else(|| self.clever(d.line).unwrap_or(0)), &ty);
                 }
                 out.push(next);
                 next += 1;
@@ -181,7 +219,7 @@ impl Cx {
         out
     }
 
-    fn discr_of(&self, ty: &str, variant: &str, line: usize, depth: usize) -> Result<i128, Stop> {
+    fn discr_of(&self, ty: &str, variant: &str, line: usize, room: &Room) -> Result<i128, Stop> {
         let def = self.enums.get(ty).ok_or(Stop::Clever(line))?;
         let at = def.variants.iter().position(|v| v.name == variant).ok_or(Stop::Clever(line))?;
         // From the last one before it that says what it is: another may well be made from this one.
@@ -189,7 +227,7 @@ impl Cx {
         let first = match said.and_then(|i| def.variants[i].discr.as_ref()) {
             Some(d) => {
                 let none = HashMap::new();
-                self.number(d, &mut deeper(&none, depth, line)?)?.0
+                self.number(d, &mut room.deeper(&none, Body::Expr(d, &discr_type(&def.repr)), line)?)?.0
             }
             None => 0,
         };
@@ -267,7 +305,7 @@ impl Cx {
                 let (x, _) = self.number(a, room)?;
                 Ok(Val::Int(wrap(x, &name), name))
             }
-            ExprKind::Closure(_, _, _) => Ok(unit_val()), // as long as nobody calls it
+            ExprKind::Closure(_, _, _) | ExprKind::Float(_) => Ok(Val::Unseen),
             ExprKind::Tuple(items) => Ok(Val::List(self.values(items, room)?)),
             ExprKind::Array(items, false) => Ok(Val::List(self.values(items, room)?)),
             ExprKind::Repeat(x, n, false) => {
@@ -393,7 +431,7 @@ impl Cx {
             ExprKind::Macro(name, _) if name.trim_start_matches("debug_").starts_with("assert") => Ok(unit_val()),
             ExprKind::Path(p) => self.named(e, p, room),
             ExprKind::Call(f, args) => match &f.kind {
-                ExprKind::Path(p) => self.called(e, p, args, room),
+                ExprKind::Path(p) => self.called(e, f.id, p, args, room),
                 _ => clever(),
             },
             ExprKind::Method(recv, name, _, args) => self.method_value(e, recv, name, args, room),
@@ -544,7 +582,7 @@ impl Cx {
                     digits => digits.parse().map(int).map_err(|_| Stop::Unknown),
                 };
             }
-            Some(_) if p.canon.len() == 1 => return Err(Stop::Unknown),
+            Some(_) if p.canon.len() == 1 => return Err(if room.unsaid.contains(name) { self.unsaid(room) } else { Stop::Unknown }),
             _ => {}
         }
         if p.canon.len() > 1 {
@@ -552,6 +590,9 @@ impl Cx {
                 Some(t) => self.lower_in(t, room.env),
                 None => self.lower_in(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()), room.env),
             };
+            if p.owner.as_ref().is_some_and(|t| room.is_unsaid(t)) || p.owner.is_none() && room.unsaid.contains(&p.canon[p.canon.len() - 2]) {
+                return Err(self.unsaid(room));
+            }
             // `T::VALUE` with a `T: MultipleOf<Second, u32>`
             let by = room.known.iter().find(|(t, b)| *t == owner && self.has_const(&con_name(b), name)).map(|k| k.1.clone());
             let written = &p.canon[p.canon.len() - 2];
@@ -583,7 +624,7 @@ impl Cx {
                 if let (true, Some(v)) = (settled, self.worked_out.borrow().get(&question)) {
                     return Ok(v.clone());
                 }
-                let v = self.value(v, &mut deeper(&env, room.depth, e.line)?)?;
+                let v = self.value(v, &mut room.deeper(&env, Body::Const(&at.key, Some(&at)), e.line)?)?;
                 let v = self.consts.get(&at.key).map(|t| typed(v.clone(), t)).unwrap_or(v);
                 if settled && !lends(&v) {
                     self.worked_out.borrow_mut().insert(question, v.clone());
@@ -593,7 +634,7 @@ impl Cx {
         }
         if let Some(v) = self.const_vals.get(name) {
             let none = HashMap::new();
-            let v = self.value(v, &mut deeper(&none, room.depth, e.line)?)?;
+            let v = self.value(v, &mut room.deeper(&none, Body::Const(name, None), e.line)?)?;
             return Ok(self.consts.get(name).map(|t| typed(v.clone(), t)).unwrap_or(v));
         }
         if name == "None" {
@@ -602,21 +643,76 @@ impl Cx {
         if self.structs.contains_key(name) {
             return Ok(Val::Data(name.clone(), String::new(), Vec::new()));
         }
-        Err(Stop::Missing(e.line, name.clone()))
+        let is_fn = if p.canon.len() == 1 { self.fns.contains_key(name) || ["Some", "Ok", "Err"].contains(&name.as_str()) } else {
+            let owner = p.owner.clone().unwrap_or_else(|| con(&p.canon[p.canon.len() - 2]));
+            self.trait_methods.contains_key(name) || !self.under(&con_name(&self.lower_in(&owner, room.env)), name).is_empty()
+        };
+        if is_fn { Ok(Val::Unseen) } else { Err(Stop::Missing(e.line, name.clone())) }
     }
 
-    fn called(&self, e: &Expr, p: &Path, args: &[Expr], room: &mut Room) -> Out {
+    fn measure(&self, t: &Ty, sizes: bool, line: usize) -> Out {
+        if has_open(t) {
+            return Err(Stop::Unknown);
+        }
+        let l = self.layout_of(t).map_err(|what| Stop::Sizeless(line, format!("`{}`", what)))?;
+        if let Some(what) = self.made_up(t) {
+            return Err(Stop::Sizeless(line, what.to_string()));
+        }
+        Ok(Val::Int(if sizes { l.size } else { l.align } as i128, "usize".to_string()))
+    }
+
+    // What the checker knows about a call in here, if it has been asked.
+    fn said_of(&self, at: usize, room: &Room) -> Option<&Callee> {
+        if self.said.is_empty() { None } else { self.said.get(&self.body_key(room))?.get(&at) }
+    }
+
+    fn body_key(&self, room: &Room) -> String {
+        let mut env: Vec<String> = room.env.iter().map(|(k, t)| format!("{} {}", k, show(t))).collect();
+        env.sort();
+        match room.body {
+            Body::Expr(e, _) => format!("{}", e.id),
+            Body::Const(name, _) => format!("const {}|{}", name, env.join(",")),
+            Body::Fn(id) => format!("fn {}|{}", id - self.own_from.min(id), env.join(",")),
+        }
+    }
+
+    // Has it asked, or says that nobody knows.
+    fn unsaid(&self, room: &Room) -> Stop {
+        if room.asks && !self.reading && room.unsaid.is_empty() && !room.env.values().any(has_open) {
+            let what = match room.body {
+                Body::Expr(e, ty) => Asked::Expr(e.clone(), ty.to_string()),
+                Body::Const(name, at) => Asked::Const(name.to_string(), at.cloned()),
+                Body::Fn(id) if id < self.own_from => return Stop::Unsaid,
+                Body::Fn(id) => Asked::Fn(id - self.own_from),
+            };
+            self.ask(Wanted { key: self.body_key(room), what, env: room.env.clone(), moved: 0, needed: true, failed: false });
+        }
+        Stop::Unsaid
+    }
+
+    fn called(&self, e: &Expr, f: usize, p: &Path, args: &[Expr], room: &mut Room) -> Out {
         let name = p.canon[p.canon.len() - 1].as_str();
         if args.is_empty() && !p.gens.is_empty() && ["size_of", "align_of", "min_align_of"].contains(&name) {
-            let t = self.lower_in(&p.gens[0], room.env);
-            if has_open(&t) {
-                return Err(Stop::Unknown);
+            if room.is_unsaid(&p.gens[0]) {
+                return Err(self.unsaid(room));
             }
-            let l = self.layout_of(&t).map_err(|_| Stop::Unknown)?;
-            if self.made_up(&t).is_some() {
-                return Err(Stop::Unknown);
-            }
-            return Ok(Val::Int(if name == "size_of" { l.size } else { l.align } as i128, "usize".to_string()));
+            return self.measure(&self.lower_in(&p.gens[0], room.env), name == "size_of", e.line);
+        }
+        let said = self.said_of(f, room);
+        if args.len() == 1 && ["size_of_val", "align_of_val"].contains(&name) && !self.const_fns.contains_key(name) {
+            let Some(c) = said else { return Err(self.unsaid(room)) };
+            let sizes = name == "size_of_val";
+            return match (&c.args[0], sizes) {
+                (Ty::Con(n, _), true) if n == "str" => match self.settled(&args[0], room)? {
+                    Val::Str(s) => Ok(Val::Int(s.len() as i128, "usize".to_string())),
+                    _ => Err(Stop::Clever(e.line)),
+                },
+                (t, true) if is_slice(t) => match (self.settled(&args[0], room)?, self.measure(&payload(t)[0], true, e.line)?) {
+                    (Val::List(l), Val::Int(n, u)) => Ok(Val::Int(n * l.len() as i128, u)),
+                    _ => Err(Stop::Clever(e.line)),
+                },
+                (t, _) => self.measure(t, sizes, e.line),
+            };
         }
         if name == "assert_unchecked" {
             return Ok(unit_val());
@@ -679,29 +775,49 @@ impl Cx {
             let fields = vals.into_iter().enumerate().map(|(i, v)| (format!("_{}", i), self.as_field(&ty, &format!("_{}", i), v))).collect();
             return Ok(Val::Data(ty, variant, fields));
         }
+        if let Some(c) = said {
+            let f = Rc::clone(&self.defs[c.sig]);
+            return if f.is_const { self.run_fn(&f, c.sig, vals, &self.env_of(c), Vec::new(), room, e.line) } else { Err(Stop::Clever(e.line)) };
+        }
         let mut env = HashMap::new();
+        let mut id = None;
         let f = if owner.is_empty() || self.const_fns.contains_key(name) && self.under(&owner, name).is_empty() {
             self.const_fns.get(name).cloned()
         } else {
             let ids = self.under(&owner, name);
-            ids.iter().find(|i| self.defs[**i].is_const).or(ids.first()).map(|id| {
-                self.matches(&self.sigs[*id].self_ty, &whole, &mut env); // `impl<const MIN: u8> Ranged<MIN>`
-                Rc::clone(&self.defs[*id])
+            id = ids.iter().find(|i| self.defs[**i].is_const).or(ids.first()).copied();
+            id.map(|id| {
+                self.matches(&self.sigs[id].self_ty, &whole, &mut env); // `impl<const MIN: u8> Ranged<MIN>`
+                Rc::clone(&self.defs[id])
             })
         };
         let f = f.filter(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
         for (g, t) in f.generics.iter().zip(&p.gens) {
-            env.insert(g.name.clone(), self.lower_in(t, room.env));
-        }
-        // What the arguments say: `per(Second)` for a `fn per<T>(larger: T)`, `sorted([3, 1])` for `sorted<const N: usize>(a: [u8; N])`.
-        for (param, v) in f.params.iter().zip(&vals) {
-            if let Some(t) = &param.ty {
-                let v = room.settled(v.clone(), e.line)?;
-                said_by(t, &v, &f.generics, &mut env);
+            if !is_con(t, "_") && !room.is_unsaid(t) {
+                env.insert(g.name.clone(), self.lower_in(t, room.env));
             }
         }
+        let own = |g: &String| g != "Self" && !g.starts_with('?');
+        let mut unsaid: Vec<String> = f.generics.iter().map(|g| &g.name).chain(id.iter().flat_map(|id| &self.sigs[*id].generics)).filter(|g| own(g) && !env.contains_key(*g)).cloned().collect();
+        // What the arguments say: `per(Second)` for a `fn per<T>(larger: T)`, `sorted([3, 1])` for `sorted<const N: usize>(a: [u8; N])`.
+        for (i, (param, v)) in f.params.iter().zip(&vals).enumerate() {
+            if let Some(t) = &param.ty {
+                let v = room.settled(v.clone(), e.line)?;
+                let had = env.len();
+                said_by(t, &v, &f.generics, &mut env);
+                // Mostly that is a guess: a reference is what it leads to here, and a `W<u8>` is a `W`.
+                if env.len() > had && f.self_kind == SelfKind::Static && self.says_type(&args[i], room) {
+                    unsaid.retain(|g| !is_con(t, g));
+                }
+            }
+        }
+        // (How long an array is, is no guess.)
+        unsaid.retain(|g| !env.get(g).is_some_and(|t| con_name(t).starts_with('#')));
         if let Some(t) = room.env.get("Self").filter(|_| p.segs[0] == "Self") {
             env.insert("Self".to_string(), t.clone());
+            if room.unsaid.contains(&"Self".to_string()) {
+                unsaid.push("Self".to_string());
+            }
         } else if !owner.is_empty() {
             env.insert("Self".to_string(), whole);
         }
@@ -718,11 +834,31 @@ impl Cx {
                 }
             }
         }
-        self.run_fn(&f, vals, &env, room, e.line)
+        for g in &unsaid {
+            env.entry(g.clone()).or_insert_with(|| Ty::Param(g.clone())); // and not a constant or a type of that name
+        }
+        let id = id.or_else(|| self.fns.get(name).copied()).unwrap_or(0);
+        self.run_fn(&f, id, vals, &env, unsaid, room, e.line)
     }
 
-    fn run_fn(&self, f: &FnDef, args: Vec<Val>, env: &HashMap<String, Ty>, room: &mut Room, line: usize) -> Out {
-        let mut inner = deeper(env, room.depth, line)?;
+    // Is what this is all that there is to say about its type? `Second`, for a `struct Second;`, and `5u8`.
+    fn says_type(&self, e: &Expr, room: &Room) -> bool {
+        match &e.kind {
+            ExprKind::Int(_, suffix) => !suffix.is_empty(),
+            ExprKind::Bool(_) | ExprKind::Char(_) => true,
+            ExprKind::Path(p) => p.canon.len() == 1 && room.find(&p.segs[0]).is_none() && !self.const_vals.contains_key(&p.canon[0]) && self.structs.get(&p.canon[0]).is_some_and(|s| s.generics.is_empty()),
+            _ => false,
+        }
+    }
+
+    fn env_of(&self, c: &Callee) -> HashMap<String, Ty> {
+        let sig = &self.sigs[c.sig];
+        sig.generics.iter().cloned().zip(c.args.iter().cloned()).chain(if sig.owner.is_empty() { None } else { Some(("Self".to_string(), c.self_ty.clone())) }).collect()
+    }
+
+    fn run_fn(&self, f: &FnDef, id: usize, args: Vec<Val>, env: &HashMap<String, Ty>, unsaid: Vec<String>, room: &mut Room, line: usize) -> Out {
+        let mut inner = room.deeper(env, Body::Fn(id), line)?;
+        inner.unsaid = unsaid;
         inner.fuel = room.fuel;
         inner.base = room.vars.len();
         inner.vars = std::mem::take(&mut room.vars);
@@ -745,6 +881,7 @@ impl Cx {
         let body = f.body.as_ref().ok_or(Stop::Clever(line))?;
         let out = match self.run_block(body, &mut inner) {
             Err(Stop::Return(v)) => Ok(v),
+            Err(Stop::Unsaid) => Err(self.unsaid(room)),
             other => other,
         };
         room.fuel = inner.fuel;
@@ -780,12 +917,19 @@ impl Cx {
             }
         }
         if let Val::Data(ty, _, _) = &x {
-            if let Some(f) = self.under(ty, name).iter().map(|id| Rc::clone(&self.defs[*id])).find(|f| f.is_const) {
-                let env: HashMap<String, Ty> = [("Self".to_string(), con(ty))].into_iter().collect();
+            if let Some((id, f)) = self.under(ty, name).iter().map(|id| (*id, Rc::clone(&self.defs[*id]))).find(|f| f.1.is_const) {
+                let said = self.said_of(e.id, room);
+                let id = said.map_or(id, |c| c.sig);
+                let mut env = said.map(|c| self.env_of(c)).unwrap_or_else(|| [("Self".to_string(), con(ty))].into_iter().collect());
+                let mut unsaid: Vec<String> = if said.is_some() { Vec::new() } else { self.sigs[id].generics.clone() };
+                env.extend(unsaid.iter().map(|g| (g.clone(), Ty::Param(g.clone()))));
+                if said.is_none() && self.sigs[id].n_impl > 0 {
+                    unsaid.push("Self".to_string());
+                }
                 let me = if f.self_kind == SelfKind::Mut { self.behind(recv, room).map(|(at, steps)| Val::Mut(at, steps))? } else { x };
                 let mut all = vec![me];
                 all.extend(self.values(args, room)?);
-                return self.run_fn(&f, all, &env, room, e.line);
+                return self.run_fn(&f, id, all, &env, unsaid, room, e.line);
             }
         }
         let vals = self.values(args, room)?;
@@ -971,16 +1115,11 @@ fn lent(whole: &Val, now: Val) -> Val {
 // Is there a `&mut` in it? That is one only to whoever has the variable.
 fn lends(v: &Val) -> bool {
     match v {
-        Val::Int(_, _) | Val::Str(_) => false,
+        Val::Int(_, _) | Val::Str(_) | Val::Unseen => false,
         Val::List(items) => items.iter().any(lends),
         Val::Data(_, _, fields) => fields.iter().any(|(_, v)| lends(v)),
         Val::Mut(_, _) => true,
     }
-}
-
-// For something that this needs. A constant that needs itself would go on forever.
-fn deeper<'a>(env: &'a HashMap<String, Ty>, depth: usize, line: usize) -> Result<Room<'a>, Stop> {
-    if depth > DEPTH { Err(Stop::Deep(line)) } else { Ok(Room::new(env, depth + 1)) }
 }
 
 fn said_by(t: &Ty, v: &Val, generics: &[Generic], env: &mut HashMap<String, Ty>) {

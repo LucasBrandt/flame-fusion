@@ -1,5 +1,6 @@
 // What the program and std declare, and types as they are written: `lower` turns them into those the checker works with.
 use super::*;
+use crate::consteval::Body;
 
 impl Cx {
     pub fn declare(&mut self, p: &Program, user: bool) {
@@ -270,12 +271,37 @@ impl Cx {
 
     // `const PLAIN: u8 = Config::PLAIN.encode(); impl Format<PLAIN> { .. }`: what PLAIN is takes functions that
     // are known only once everything has been read.
-    pub fn name_constants(&mut self) {
-        let names = std::mem::take(&mut *self.too_soon.borrow_mut());
-        let known: HashMap<String, Ty> = names.into_iter().map(|n| { let t = self.lower(&con(&n)); (n, t) }).filter(|(n, t)| !is_con(t, n)).collect();
+    pub fn name_constants(&mut self, last: bool) {
+        let mut names: Vec<String> = self.too_soon.take().into_iter().collect();
+        names.sort_by_key(|n| (n.len(), n.clone())); // the lengths in the order they are written
+        let none = HashMap::new();
+        let known: HashMap<String, Ty> = names.into_iter().map(|n| {
+            let (e, body) = match n.strip_prefix("#?") {
+                Some(k) => {
+                    let e = &self.lengths[k.parse::<usize>().unwrap()];
+                    (e, Body::Expr(e, ""))
+                }
+                None if last => {
+                    let t = self.lower(&con(&n));
+                    return (n, t);
+                }
+                None => (&self.const_vals[&n], Body::Const(&n, None)),
+            };
+            let v = if is_about_self(e) { None } else { self.constant_so_far(e, body, &none, true) };
+            let t = v.map_or(con(&n), |v| con(&format!("#{}", v)));
+            (n, t)
+        }).filter(|(n, t)| {
+            if is_con(t, n) && !last {
+                self.too_soon.borrow_mut().insert(n.clone());
+            }
+            !is_con(t, n)
+        }).collect();
         if known.is_empty() {
             return;
         }
+        self.proved.borrow_mut().clear();
+        self.projected.borrow_mut().clear();
+        self.worked_out.borrow_mut().clear();
         let all = |list: &mut Vec<Ty>| list.iter_mut().for_each(|t| *t = subst_con(t, &known));
         for old in self.sigs.iter_mut().filter(|s| s.user) {
             let mut s = (**old).clone();
@@ -492,7 +518,7 @@ impl Cx {
                 }
                 if args.is_empty() && self.const_vals.contains_key(name) && !self.structs.contains_key(name) && !self.enums.contains_key(name) {
                     // `[u8; TAIL_BYTES]`
-                    let n = self.constant_in(&self.const_vals[name], &HashMap::new());
+                    let n = self.constant_in(Body::Const(name, None), &HashMap::new());
                     let failed = self.gave_up.replace(false);
                     let n = n.filter(|_| !failed);
                     if self.reading && n.is_none() {
@@ -503,8 +529,11 @@ impl Cx {
                 if name.starts_with("#?") {
                     let k: usize = name[2..].parse().unwrap();
                     // `[T; N * 2]` waits until N is known.
-                    let n = self.constant_in(&self.lengths[k], env);
+                    let n = self.constant_in(Body::Expr(&self.lengths[k], ""), env);
                     let failed = self.gave_up.replace(false);
+                    if self.reading && failed {
+                        self.too_soon.borrow_mut().insert(name.clone());
+                    }
                     return n.filter(|_| !failed).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
                 if args.len() == 3 && !self.iter_kinds && name == "Iter" {

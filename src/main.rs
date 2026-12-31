@@ -130,7 +130,7 @@ fn expand(text: &str, fine: bool) -> String {
     text
 }
 
-fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, unchecked: bool, lines: bool, keep_going: bool, known: &HashSet<String>) -> Gen {
+fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, unchecked: bool, lines: bool, keep_going: bool, known: &HashSet<String>, wanted: &mut Vec<infer::Wanted>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
     gen.says_names = says_names;
@@ -145,6 +145,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, un
     gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.found = findings::Findings::new(known.clone());
+    gen.cx.unsaid_in.replace(wanted.clone());
     gen.cx.holds_boxes = gen.found.is_known_for_all("boxes");
     gen.cx.unread = std.unread();
     gen.cx.types = vec![ast::unit(); std.next_id];
@@ -162,12 +163,19 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, un
                 gen.complete = true;
                 return gen;
             }
+            if why.is::<infer::Unsaid>() {
+                *wanted = gen.cx.unsaid_in.take();
+                if std::env::var("VERNEUIL_MISSED").is_ok() {
+                    eprintln!("compiled again for the types in {}", wanted.iter().map(|w| if w.failed { "?" } else { w.key.as_str() }).collect::<Vec<_>>().join(", "));
+                }
+                return compile(std, user, says_names, unchecked, lines, keep_going, known, wanted);
+            }
             if let Some(Missing(name)) = why.downcast_ref::<Missing>() {
                 if std::env::var("VERNEUIL_MISSED").is_ok() {
                     eprintln!("looked up late: {}", name);
                 }
                 std.read_late(&[name.clone()].into_iter().collect());
-                return compile(std, user, says_names, unchecked, lines, keep_going, known);
+                return compile(std, user, says_names, unchecked, lines, keep_going, known, wanted);
             }
             eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
             std::process::exit(1)
@@ -364,14 +372,15 @@ fn work() {
         let says_names = user.words.contains("PhantomData") || user.words.contains("MaybeUninit");
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
         let mut known: HashSet<String> = if boxes { HashSet::from(["boxes".to_string()]) } else { HashSet::new() };
-        let mut gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known);
+        let mut wanted = Vec::new();
+        let mut gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known, &mut wanted);
         while !gen.complete {
             let more = gen.found.into_wanted();
             if std::env::var("VERNEUIL_MISSED").is_ok() {
                 eprintln!("compiled again for {:?}", more.difference(&known).collect::<Vec<_>>());
             }
             known.extend(more);
-            gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known);
+            gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known, &mut wanted);
         }
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();

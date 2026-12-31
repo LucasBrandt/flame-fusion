@@ -639,7 +639,7 @@ impl Cx {
                 match n.as_str() {
                     "tuple" | "Option" | "Reverse" | "Result" | "Poll" | "Bound" | "ControlFlow" => args.iter().all(|a| self.is_copy(a)),
                     "Array" | "MaybeUninit" | "ManuallyDrop" => self.is_copy(&args[0]),
-                    "*ptr" | "NonNull" | "PhantomData" | "Layout" | "fnptr" => true,
+                    "*ptr" | "NonNull" | "PhantomData" | "Layout" | "fnptr" | "fnitem" => true,
                     "Ordering" => true,
                     // Derived, it asks the same of every type parameter: a `Full<Vec<i32>>` still has a list to drop.
                     _ if args.is_empty() => self.derives(n, "Copy") || self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy"),

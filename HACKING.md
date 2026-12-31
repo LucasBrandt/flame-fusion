@@ -36,7 +36,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/infer.rs`, `src/infer/` | Type inference and trait resolution (`Cx`). `declare` reads declarations and lowers types, `traits` says what implements what, `unify` is about variables, `lookup` finds the method that is meant, `check`, `exprs`, `calls` and `methods` go through a body. Questions it cannot answer yet wait in `pending`. |
 | `src/select.rs`, `src/facts.rs` | Which impl of several it is, and what a type parameter promises; which of std's types implement what. |
 | `src/between.rs`, `src/having.rs` | Which of std's types have a trait: with a parameter (`From<T>`, `Add<T>`, by hand), and without (written by `dev/having`). |
-| `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. A `&mut` is the place it leads to (`Val::Mut`), and functions share one list of variables for that. |
+| `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. A `&mut` is the place it leads to (`Val::Mut`), and functions share one list of variables for that. It sees values and not types: what a type parameter is, it asks the checker (`src/infer/constants.rs`). |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs`, `src/codegen/` | Functions, expressions (`Gen`). `survey` looks at the whole program first; `blocks` has scopes and statements, `drops` dropping and copying, `patterns` matches, `values` coercions, `assign` places and the cells that `&mut` needs, `ops` operators and conversions, `text` formatting, `compares` comparing, sorting and hashing; then `closures`, `calls` and `methods`. |
 | `src/findings.rs` | What only shows while compiling and changes what is written already. |
@@ -71,6 +71,10 @@ from the inside. They go into `Gen::found`. Whoever asks there is written down: 
 again (`Gen::mend`), and if that is not enough the whole program is. So ask `is_known` for the text of the function being
 written, and `is_known_for_all` (or anything, inside of `for_all`) for what is kept or seen by others; never keep an
 answer and hand it to somebody who did not ask. That a program looks at memory at all (`wants_low`) always starts over.
+A length or const argument like `[u8; size_of_result(make)]` needs types while nobody can work any out, since something else is being checked. Then the
+program starts over as well (`Cx::ask`), and `Cx::infer_wanted` has the checker look at the bodies of such constants before anything else, what they need first.
+In the evaluator, only what `says_type` and the arguments of a path say of a type parameter is certain; whatever else a value looks like is a guess, and to
+use it as a type is `Stop::Unsaid`.
 `VERNEUIL_MISSED=1` prints why a program was compiled again, and names of std that were looked up late; `src/` itself should never
 be, and names that the compiler looks for itself belong in `ASKED`.
 
