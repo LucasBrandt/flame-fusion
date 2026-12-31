@@ -391,6 +391,7 @@ pub fn core_class(name: &str) -> String {
         "UnsafeCell" => "Rust::Cell",
         "Lazy" => "Rust::Lazy",
         "Thread" => "Rust::ThreadHandle",
+        "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => "Rust::Guard",
         "SyncSender" => "Rust::SyncSender",
         _ if name.starts_with("Atomic") => "Rust::Atomic",
         _ if name.starts_with("dyn ") => "Object", // whatever is in the box

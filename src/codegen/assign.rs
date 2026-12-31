@@ -45,7 +45,7 @@ impl Gen {
                 match self.own_ty(inner) {
                     Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
                     Ty::Con(n, _) if n == "*ptr" => return format!("{}.live", atom(&self.hold(inner))),
-                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
+                    Ty::Con(n, _) if is_guard(&n) || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
                         let s = self.hold(inner);
                         return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
                     }
@@ -216,7 +216,7 @@ impl Gen {
                         }
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)), &format!("{}.v", atom(&s))))
                     }
-                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
+                    Ty::Con(n, _) if is_guard(&n) || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
                         let s = self.hold(inner);
                         if drops && !is_word(&s) {
                             return format!("Rust.reset({}, {})", s, v);

@@ -333,7 +333,7 @@ impl Gen {
                 return format!("{}.hash_chunks.then {{ |names, bits| names.each {{ |name| {} }}; {} }}", atom(s), name, bits);
             }
             "()" | "PhantomData" => return "nil".to_string(),
-            "Rc" | "Cow" | "Guard" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),
+            "Rc" | "Cow" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),
             "Ordering" => return self.hash_write(h, ht, "i8", &format!("{}.discr", atom(s))),
             "Range" | "RangeInclusive" | "RangeFrom" | "RangeTo" | "RangeToInclusive" => {
                 let mut parts = Vec::new();

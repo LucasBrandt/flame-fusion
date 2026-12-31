@@ -65,6 +65,7 @@ pub struct VTable {
     pub force: bool,
     pub is_error: bool,
     pub is_any: bool,
+    pub is_guard: bool, // what is in there is a guard itself, not the place that it leads to
 }
 
 #[derive(Clone, Debug)]
@@ -946,7 +947,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
+        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any", is_guard: is_guard(&con_name(t)) });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -1468,6 +1469,7 @@ impl Gen {
         if direct {
             return x.to_string();
         }
+        let x = &if v.is_guard { format!("Rust::Cell.temp({})", x) } else { x.to_string() };
         let mut parts = Vec::new();
         for s in &v.slots {
             parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, s.how));

@@ -454,7 +454,7 @@ impl Gen {
         }
         // Whatever in std hands out a guard, and a Once, which is taken while it runs.
         let mut guards: HashSet<&str> = ["call_once", "call_once_force"].into();
-        guards.extend(self.cx.sigs.iter().zip(&self.cx.defs).filter(|(s, d)| (!s.user || is_lib_line(d.line)) && show(&s.ret).contains("Guard")).map(|(s, _)| s.name.as_str()));
+        guards.extend(self.cx.sigs.iter().zip(&self.cx.defs).filter(|(s, d)| (!s.user || is_lib_line(d.line)) && has_inside(&s.ret, &|t| con_name(t).ends_with("Guard") || is_guard(&con_name(t)))).map(|(s, _)| s.name.as_str()));
         self.tracks = self.any_drop || calls.values().any(|seen| seen.iter().any(|m| guards.contains(m.as_str())));
         for b in BORROWS {
             self.loud.insert(b.to_string());

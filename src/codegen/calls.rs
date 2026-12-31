@@ -1395,7 +1395,7 @@ impl Gen {
                     // `Slice::len(&list)` with a list of the program's own that derefs to a Slice.
                     let own = con_name(&c.self_ty);
                     let leads = self.cx.is_user(&holder) && self.cx.is_user(&own) && !is_dyn(&c.self_ty) && self.cx.deref_step(&strip_ref(&have)).is_some();
-                    let held = (leads || ["Rc", "Guard", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && holder != own;
+                    let held = (leads || is_guard(&holder) || ["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && holder != own;
                     let recv = if sig.user && !held { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
                     return self.call_path(&c, &recv, &have, &vals, &out, e.line);
                 }

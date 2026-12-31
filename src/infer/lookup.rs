@@ -341,7 +341,7 @@ impl Cx {
             _ if is_own(&x) => tr == "Deref" || !is_arc(&x),
             _ => match con_name(&x).as_str() {
                 "Vec" => !is_slice(&x),
-                "String" | "std::OsString" | "std::PathBuf" | "Guard" => true,
+                "String" | "std::OsString" | "std::PathBuf" | "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => true,
                 "Rc" | "Cow" | "std::CString" => tr == "Deref",
                 n => self.is_user(n) && self.implements(&x, tr),
             },
@@ -1976,7 +1976,7 @@ impl Cx {
             // A Guard or the like has neither, but what it leads to may be a Box or Pin.
             let mut beyond = chain.clone();
             let mut next = t.clone();
-            while ["ManuallyDrop", "Guard", "Lazy"].contains(&con_name(&next).as_str()) {
+            while is_guard(&con_name(&next)) || ["ManuallyDrop", "Lazy"].contains(&con_name(&next).as_str()) {
                 next = self.deref_step(&next)?;
                 if self.pointed_at(&next, name).is_some() || self.has_pins_own(&next, name) {
                     let mut res = self.search_method(&next, name, line)?;
@@ -2252,7 +2252,7 @@ impl Cx {
     // A type of the program's own without this trait?
     pub(super) fn lacks(&self, t: &Ty, trait_name: &str) -> bool {
         let n = con_name(t);
-        let single = ["Guard", "Lazy", "Mutex", "RwLock", "Condvar", "Barrier", "Once", "UnsafeCell", "JoinHandle", "Receiver"].contains(&n.as_str());
+        let single = is_guard(&n) || ["Lazy", "Mutex", "RwLock", "Condvar", "Barrier", "Once", "UnsafeCell", "JoinHandle", "Receiver"].contains(&n.as_str());
         if trait_name == "Clone" && !self.is_user(&n) && !is_own(&self.raw(t)) && (single || n.starts_with("Atomic")) {
             return true;
         }

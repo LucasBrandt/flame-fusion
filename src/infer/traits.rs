@@ -935,7 +935,7 @@ impl Cx {
         match &t {
             Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
             Ty::Con(n, args) => match n.as_str() {
-                "Rc" | "Guard" | "Lazy" | "Cow" | "ManuallyDrop" | "*ptr" => Some(args[0].clone()),
+                "Rc" | "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" | "Lazy" | "Cow" | "ManuallyDrop" | "*ptr" => Some(args[0].clone()),
                 _ => {
                     for i in self.impls.get("Deref")? {
                         let mut map = HashMap::new();
@@ -1045,7 +1045,7 @@ impl Cx {
                     Some(args[0].clone())
                 }
                 "HashMap" | "BTreeMap" => Some(tuple(args.clone())),
-                "Rc" | "Guard" => self.item_of(&ref_to(args[0].clone())),
+                "Rc" | "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => self.item_of(&ref_to(args[0].clone())),
                 _ if n.starts_with("dyn ") => self.dyn_item(&n[4..], args),
                 _ => {
                     for trait_name in ["Iterator", "IntoIterator"] {

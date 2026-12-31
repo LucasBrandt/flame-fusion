@@ -1327,7 +1327,7 @@ impl<T> BinaryHeap<T> {
     fn push(&mut self, x: T);
     fn pop(&mut self) -> Option<T>;
     fn peek(&self) -> Option<&T>;
-    fn peek_mut(&mut self) -> Option<Guard<T>>;
+    fn peek_mut(&mut self) -> Option<PeekMut<T>>;
     fn iter(&self) -> Iter<&T>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
     fn into_sorted_vec(self) -> Vec<T>;
@@ -1350,7 +1350,7 @@ impl<T> BinaryHeap<T> {
 }
 
 impl PeekMut {
-    #[rb("Rust::BinaryHeap.pop_top($1)")] fn pop<T>(g: Guard<T>) -> T;
+    #[rb("Rust::BinaryHeap.pop_top($1)")] fn pop<T>(g: PeekMut<T>) -> T;
 }
 
 impl<T> Range<T> {
@@ -1453,10 +1453,10 @@ impl<T> Weak<T> {
 
 impl<T> RefCell<T> {
     #[rb("Rust::RefCell.new($1)")] fn new(x: T) -> RefCell<T>;
-    fn borrow(&self) -> Guard<T>;
-    fn borrow_mut(&self) -> Guard<T>;
-    fn try_borrow(&self) -> Result<Guard<T>, BorrowError>;
-    fn try_borrow_mut(&self) -> Result<Guard<T>, BorrowMutError>;
+    fn borrow(&self) -> Ref<T>;
+    fn borrow_mut(&self) -> RefMut<T>;
+    fn try_borrow(&self) -> Result<Ref<T>, BorrowError>;
+    fn try_borrow_mut(&self) -> Result<RefMut<T>, BorrowMutError>;
     #[rb("$0.v")] fn into_inner(self) -> T;
     #[rb("$0.swap($1)")] fn replace(&self, x: T) -> T;
     #[at("core/src/cell.rs:1436:14")] #[rb("$0.swap($D)")] fn take(&self) -> T;
@@ -1468,16 +1468,16 @@ impl<T> RefCell<T> {
 }
 
 impl Ref {
-    #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&T) -> &U>(g: Guard<T>, f: F) -> Guard<U>;
-    #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&T) -> Option<&U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
-    #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&T) -> (&U, &V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
-    #[rb("$1.cell.borrow!")] fn clone<T>(g: &Guard<T>) -> Guard<T>;
+    #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&T) -> &U>(g: Ref<T>, f: F) -> Ref<U>;
+    #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&T) -> Option<&U>>(g: Ref<T>, f: F) -> Result<Ref<U>, Ref<T>>;
+    #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&T) -> (&U, &V)>(g: Ref<T>, f: F) -> (Ref<U>, Ref<V>);
+    #[rb("$1.cell.borrow!")] fn clone<T>(g: &Ref<T>) -> Ref<T>;
 }
 
 impl RefMut {
-    #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&mut T) -> &mut U>(g: Guard<T>, f: F) -> Guard<U>;
-    #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&mut T) -> Option<&mut U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
-    #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&mut T) -> (&mut U, &mut V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
+    #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&mut T) -> &mut U>(g: RefMut<T>, f: F) -> RefMut<U>;
+    #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&mut T) -> Option<&mut U>>(g: RefMut<T>, f: F) -> Result<RefMut<U>, RefMut<T>>;
+    #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&mut T) -> (&mut U, &mut V)>(g: RefMut<T>, f: F) -> (RefMut<U>, RefMut<V>);
 }
 
 impl<T> Cell<T> {
@@ -1600,7 +1600,7 @@ impl<T> LocalKey<RefCell<T>> {
 impl<T> Mutex<T> {
     #[rb("Rust::Mutex.new($1)")] fn new(x: T) -> Mutex<T>;
     #[rb("Rust::Mutex.new($1)")] fn from(x: T) -> Mutex<T>;
-    fn lock(&self) -> Result<Guard<T>, PoisonError<Guard<T>>>;
+    fn lock(&self) -> Result<MutexGuard<T>, PoisonError<MutexGuard<T>>>;
     fn into_inner(self) -> Result<T, PoisonError<T>>;
     #[rb("$0.get_mut$M")] fn get_mut(&mut self) -> Result<&mut T, PoisonError<&mut T>>;
     fn is_poisoned(&self) -> bool;
@@ -1610,8 +1610,8 @@ impl<T> Mutex<T> {
 impl<T> RwLock<T> {
     #[rb("Rust::RwLock.new($1)")] fn new(x: T) -> RwLock<T>;
     #[rb("Rust::RwLock.new($1)")] fn from(x: T) -> RwLock<T>;
-    fn read(&self) -> Result<Guard<T>, PoisonError<Guard<T>>>;
-    fn write(&self) -> Result<Guard<T>, PoisonError<Guard<T>>>;
+    fn read(&self) -> Result<RwLockReadGuard<T>, PoisonError<RwLockReadGuard<T>>>;
+    fn write(&self) -> Result<RwLockWriteGuard<T>, PoisonError<RwLockWriteGuard<T>>>;
     fn into_inner(self) -> Result<T, PoisonError<T>>;
     #[rb("$0.get_mut$M")] fn get_mut(&mut self) -> Result<&mut T, PoisonError<&mut T>>;
     fn is_poisoned(&self) -> bool;
@@ -1619,13 +1619,13 @@ impl<T> RwLock<T> {
 }
 
 impl RwLockWriteGuard {
-    #[rb("Rust::RwLock.downgrade($1)")] fn downgrade<T>(g: Guard<T>) -> Guard<T>;
+    #[rb("Rust::RwLock.downgrade($1)")] fn downgrade<T>(g: RwLockWriteGuard<T>) -> RwLockReadGuard<T>;
 }
 
 impl Condvar {
     #[rb("Rust::Condvar.new")] fn new() -> Condvar;
-    fn wait<T>(&self, g: Guard<T>) -> Result<Guard<T>, PoisonError<Guard<T>>>;
-    fn wait_while<T, F: Fn(&mut T) -> bool>(&self, g: Guard<T>, f: F) -> Result<Guard<T>, PoisonError<Guard<T>>>;
+    fn wait<T>(&self, g: MutexGuard<T>) -> Result<MutexGuard<T>, PoisonError<MutexGuard<T>>>;
+    fn wait_while<T, F: Fn(&mut T) -> bool>(&self, g: MutexGuard<T>, f: F) -> Result<MutexGuard<T>, PoisonError<MutexGuard<T>>>;
     fn notify_one(&self);
     fn notify_all(&self);
 }

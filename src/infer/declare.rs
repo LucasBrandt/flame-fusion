@@ -49,16 +49,6 @@ impl Cx {
                     self.iter_kinds = self.iter_kinds || n == "Iter" && a.len() == 3 && !seen.insert(con_name(tr));
                 }
             }
-            for im in p.impls.iter().filter(|im| !im.guard.is_empty()) {
-                let head = im.trait_ty.iter().flat_map(|t| payload(t)).chain([im.self_ty.clone()]).any(|t| is_con(unborrowed(&t), "Guard"));
-                if let (Some(tr), true) = (&im.trait_ty, head) {
-                    let kinds = self.guarded.entry(con_name(tr)).or_insert_with(Vec::new);
-                    if !kinds.contains(&im.guard) {
-                        kinds.push(im.guard.clone());
-                    }
-                }
-            }
-            self.guarded.retain(|_, kinds| kinds.len() > 1);
             // A finer look costs time, so only where it decides something.
             let (chosen, methods) = self.chosen_by(p);
             self.iter_kinds |= chosen.contains("ExactSizeIterator") || chosen.contains("DoubleEndedIterator");
@@ -534,9 +524,6 @@ impl Cx {
                     }
                     "ControlFlow" => if args.len() == 1 {
                         return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]);
-                    }
-                    "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => if args.len() == 1 {
-                        return con1("Guard", self.lower_in(&args[0], env));
                     }
                     "ScopedJoinHandle" => if args.len() == 1 {
                         return con1("JoinHandle", self.lower_in(&args[0], env));

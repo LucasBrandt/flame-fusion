@@ -397,7 +397,7 @@ impl Cx {
                 let to = match &from {
                     Ty::Con(n, _) if n == "String" => Some(con("str")),
                     Ty::Con(n, args) if n == "Vec" && !is_slice(&from) => Some(slice_of(args[0].clone())),
-                    Ty::Con(n, _) if self.is_user(n) || name == "as_deref" && ["Rc", "Cow", "Guard", "Lazy", "ManuallyDrop"].contains(&n.as_str()) => self.deref_step(&from),
+                    Ty::Con(n, _) if self.is_user(n) || name == "as_deref" && (is_guard(n) || ["Rc", "Cow", "Lazy", "ManuallyDrop"].contains(&n.as_str())) => self.deref_step(&from),
                     _ => unmark(&self.raw(&item)).filter(|_| is_mark(&self.raw(&item), "Box")),
                 };
                 if to.is_some() {

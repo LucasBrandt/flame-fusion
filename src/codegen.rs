@@ -462,9 +462,6 @@ impl Gen {
             }
         }
         let sig = self.cx.sigs[c.sig].clone();
-        if let Some(kinds) = self.cx.guarded.get(&sig.trait_name).filter(|_| sig.trait_args.iter().chain([&sig.self_ty]).any(|t| is_con(unborrowed(t), "Guard"))) {
-            die(f.line, &format!("`{}` has impls for {}, which Verneuil cannot tell from each other yet", sig.trait_name, kinds.join(" and ")));
-        }
         self.reset();
         self.unique = f.has_closure || f.is_async;
         self.tracked = self.is_tracked(c.sig);
@@ -643,7 +640,7 @@ impl Gen {
     fn debugs_plainly(&self, t: &Ty) -> bool {
         let t = strip(t);
         let n = con_name(&t);
-        if ["Rc", "Cow", "Guard", "Lazy"].contains(&n.as_str()) {
+        if is_guard(&n) || ["Rc", "Cow", "Lazy"].contains(&n.as_str()) {
             return payload(&t).iter().all(|x| self.debugs_plainly(x));
         }
         !n.starts_with("dyn ") && (!self.cx.has_impl(&t, "Debug") || self.cx.derives(&n, "Debug") || is_lib(&n))
@@ -905,7 +902,7 @@ impl Gen {
                 format!("{}.cell", self.place(inner, false))
             } else {
                 // Somebody may want to see the guard itself, and not only what it guards.
-                let seen = is_con(&self.own_ty(inner), "Guard") && self.cx.expect.get(&e.id).is_none_or(|t| is_con(&strip(&self.cx.full(t)), "Guard"));
+                let seen = is_guard(&con_name(&self.own_ty(inner))) && self.cx.expect.get(&e.id).is_none_or(|t| is_guard(&con_name(&strip(&self.cx.full(t)))));
                 let quiet = self.quiet;
                 self.quiet = quiet && !seen;
                 let s = self.hold(inner);
@@ -1626,7 +1623,7 @@ impl Gen {
                 return format!("{}.iter_mut_ref", atom(&s));
             }
         }
-        if self.cx.is_user(&n) || ["Option", "Result", "Rc", "Guard", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
+        if self.cx.is_user(&n) || is_guard(&n) || ["Option", "Result", "Rc", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
             return self.to_iter(&s, t);
         }
         if self.leaving(t) == "into_iter" {

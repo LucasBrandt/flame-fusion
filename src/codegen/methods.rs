@@ -714,7 +714,7 @@ impl Gen {
                 return if name == "as_deref_mut" || self.wants_cell(&out) { r } else { format!("{}.map(&:v)", atom(&r)) };
             }
             let from = strip(&of);
-            if name == "as_deref" && ["Rc", "Cow", "Guard", "Lazy", "ManuallyDrop"].contains(&con_name(&from).as_str()) {
+            if name == "as_deref" && (is_guard(&con_name(&from)) || ["Rc", "Cow", "Lazy", "ManuallyDrop"].contains(&con_name(&from).as_str())) {
                 let r = self.receiver(recv, &res, SelfKind::Shared);
                 let inner = self.cx.full(&payload(&from)[0]);
                 return if is_con(&from, "Rc") && self.is_placed(&inner) { format!("{}.map {{ |x| Rust.rc_ptr(x, {}).cell }}", atom(&r), self.type_ref(&inner)) } else { format!("{}.map(&:v)", atom(&r)) };
@@ -732,7 +732,7 @@ impl Gen {
         if (name == "as_mut" || name == "as_deref_mut") && sig.owner == "Result" {
             // Each side has its own kind: a String is its own reference, a number needs a cell.
             let sides = payload(&self.cx.full(&res.recv));
-            let held = name == "as_deref_mut" && (matches!(self.cx.own(&sides[0]), Ty::RefMut(_)) || is_con(&sides[0], "Guard"));
+            let held = name == "as_deref_mut" && (matches!(self.cx.own(&sides[0]), Ty::RefMut(_)) || is_guard(&con_name(&sides[0])));
             let (ok, err) = (!held && self.kind(&sides[0]) != Kind::InPlace, self.kind(&sides[1]) != Kind::InPlace);
             if ok != err {
                 let outer = std::mem::replace(&mut self.borrowing, true);
@@ -1174,7 +1174,7 @@ impl Gen {
                 return format!("{}.or_let_go(:{}{}{})", atom(r), name, if msg.is_empty() { ", nil" } else { &msg }, parts);
             }
             // Of an `Option<&mut i32>`, that is a reference to the number.
-            "as_deref_mut" if wants_ref && matches!(self.cx.own(&payload(&recv_ty)[0]), Ty::RefMut(_)) || name == "as_deref_mut" && wants_ref && is_con(&payload(&recv_ty)[0], "Guard") => {
+            "as_deref_mut" if wants_ref && matches!(self.cx.own(&payload(&recv_ty)[0]), Ty::RefMut(_)) || name == "as_deref_mut" && wants_ref && is_guard(&con_name(&payload(&recv_ty)[0])) => {
                 return format!("{}.as_held_mut", atom(r));
             }
             "extend_from_slice" | "extend_from_within" if sig.owner == "Vec" && self.any_drop && self.dup_all(&payload(&recv_ty)[0]) => {

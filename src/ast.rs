@@ -315,7 +315,6 @@ pub struct ImplDef {
     pub decls: Vec<Generic>, // `type X: Bounds;` in a trait
     pub consts: Vec<ConstDef>,
     pub line: usize,
-    pub guard: String, // which guard this is for: they are all one type here
 }
 
 #[derive(Clone, Debug)]

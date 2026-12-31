@@ -43,6 +43,12 @@ pub fn is_held(t: &Ty) -> bool {
     matches!(t, Ty::Con(n, args) if n == HELD && !args.is_empty())
 }
 
+// What stands for something in a cell or behind a lock. In Ruby they are all `Rust::Guard`s, in Rust types of their own:
+// some lack what others have. (In a `match` they are written out, for the same reason.)
+pub fn is_guard(name: &str) -> bool {
+    matches!(name, "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard")
+}
+
 // How many of them are around something, references aside.
 pub fn held_layers(t: &Ty) -> usize {
     match t {

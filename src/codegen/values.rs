@@ -333,7 +333,7 @@ impl Gen {
                 Kind::InPlace => s,
                 Kind::Value => format!("{}.v", atom(&s)),
             },
-            Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" || n == HELD => format!("{}.v", atom(&s)),
+            Ty::Con(n, _) if n == "Rc" || is_guard(n) || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" || n == HELD => format!("{}.v", atom(&s)),
             _ => {
                 if self.writing {
                     if let Some(c) = self.cx.deref_callee(from, "deref_mut") {
@@ -416,7 +416,7 @@ impl Gen {
         loop {
             let next = match &t {
                 Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
-                Ty::Con(n, args) if n == "Guard" || n == HELD => args[0].clone(),
+                Ty::Con(n, args) if is_guard(n) || n == HELD => args[0].clone(),
                 _ => return s,
             };
             s = self.step(s, &t);
@@ -878,7 +878,7 @@ impl Gen {
                 }
             }
             let outer = std::mem::replace(&mut self.writing, matches!(want, Ty::RefMut(_)));
-            let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n) || ["ManuallyDrop", "Guard", "Lazy"].contains(&n.as_str()));
+            let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n) || is_guard(n) || ["ManuallyDrop", "Lazy"].contains(&n.as_str()));
             s = self.step(s, &h);
             // (Of a `&mut` or kept Box in there, what it leads to, unless that itself is to be changed.)
             let led = matches!(next, Ty::RefMut(_)) && !matches!(want, Ty::RefMut(b) if matches!(**b, Ty::RefMut(_))) || is_held(&next) && !leads_to_held(want);

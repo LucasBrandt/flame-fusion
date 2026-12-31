@@ -640,7 +640,7 @@ impl Gen {
         if is_held(from) {
             return format!("Rust::Ptr.of({}, {})", s, ty);
         }
-        if con_name(from) == "Guard" {
+        if is_guard(&con_name(from)) {
             return format!("Rust::Ptr.of({}, {})", if self.kind(t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s }, ty);
         }
         if con_name(from) == "ManuallyDrop" {

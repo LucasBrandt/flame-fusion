@@ -128,12 +128,15 @@ impl Cx {
                 "Cell" | "RefCell" | "Mutex" | "RwLock" | "UnsafeCell" | "Reverse" | "ManuallyDrop" | "Pin" | "Rc" | "Range" | "AssertUnwindSafe" => {
                     if parts.iter().any(|x| is_slice(x) || is_mark(x, "str")) { Some(true) } else { all() }
                 }
-                "Result" | "Ordering" | "NonZero" | "Instant" | "SystemTime" | "TypeId" | "NonNull" | "RangeInclusive" | "RangeFrom" | "Guard" | "ErrorKind" | "ThreadId" => Some(false),
+                "Result" | "Ordering" | "NonZero" | "Instant" | "SystemTime" | "TypeId" | "NonNull" | "RangeInclusive" | "RangeFrom" | "ErrorKind" | "ThreadId" => Some(false),
+                n if is_guard(n) => Some(false),
                 n if n.ends_with("Error") && n != "FmtError" => Some(false),
                 _ => None,
             },
             "Display" => match name {
-                "Rc" | "Cow" | "Pin" | "Guard" => all(),
+                "Rc" | "Cow" | "Pin" => all(),
+                "PeekMut" => Some(false),
+                n if is_guard(n) => all(),
                 "Option" | "Result" | "tuple" | "()" | "Cell" | "RefCell" | "Mutex" | "RwLock" | "OnceCell" | "OnceLock" | "UnsafeCell" | "PhantomData" | "Duration" | "Instant" | "SystemTime"
                 | "Layout" | "Thread" | "Sender" | "SyncSender" | "Receiver" | "JoinHandle" | "Ordering" | "TypeId" | "Range" | "RangeInclusive" | "RangeFrom" | "RangeTo" | "RangeFull" | "NonNull" | "*ptr" | "Iter" | "Reverse" | "ManuallyDrop" | "MaybeUninit" | "Weak" => Some(false),
                 n if LISTS.contains(&n) || WHOLE.contains(&n) || is_slice(t) || n.starts_with("Atomic") => Some(false),

@@ -175,7 +175,6 @@ pub struct Cx {
     // Every std iterator is one type, `Iter<Item>`. Only if the program has the same trait for several of them, as in
     // `impl Tr for Peekable<I>` and `impl Tr for Chars<'_>`, does it matter which one it is, and then a third argument says so.
     pub iter_kinds: bool,
-    pub guarded: HashMap<String, Vec<String>>, // the traits with impls for more than one kind of guard, and which those are
     pub choosing: HashSet<String>, // the methods, as `Yes.is`, and their traits, whose turn it is only if a bound holds: see `chosen_by`
     pub deciding: Cell<bool>, // is that being asked?
     pub lazy: std::cell::Cell<(bool, bool)>, // some type is a LazyCell, a LazyLock: here they are the same

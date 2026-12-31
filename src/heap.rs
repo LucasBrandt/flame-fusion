@@ -90,11 +90,11 @@ pub fn has_say(p: &Program) -> bool {
 }
 
 // The owners in std.rsi whose functions never allocate, unless what they give says so or they are among LOUD.
-const QUIET: [&str; 65] = [
+const QUIET: [&str; 64] = [
     "Any", "Option", "Result", "Ordering", "Int", "UInt", "Float", "f32", "f64", "char", "bool", "str", "Vec", "Array", "array", "slice", "ptr", "mem", "cmp", "convert", "hint", "iter",
     "Iter", "Cell", "UnsafeCell", "RefCell", "OnceCell", "atomic", "Atomic_", "AtomicPtr", "NonNull", "PtrTo", "Pointer_", "MaybeUninit", "ManuallyDrop", "Layout", "alloc", "System", "Range",
     "RangeInclusive", "RangeFrom", "RangeTo", "RangeToInclusive", "RangeFull", "Bound", "ControlFlow", "Poll", "tuple", "fmt", "Formatter", "DebugStruct", "DebugTuple", "DebugList", "DebugSet", "DebugMap",
-    "PhantomData", "*ptr", "any", "ascii", "Utf8Error", "ParseIntError", "()", "Guard", "Ref", "RefMut",
+    "PhantomData", "*ptr", "any", "ascii", "Utf8Error", "ParseIntError", "()", "Ref", "RefMut",
 ];
 
 const LOUD: [&str; 12] = [

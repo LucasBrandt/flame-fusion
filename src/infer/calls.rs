@@ -1694,7 +1694,7 @@ impl Cx {
     // The Target of a type of std's that is no reference and has no `deref` in std.rsi or src/std.
     pub(super) fn std_target(&self, t: &Ty) -> Option<Ty> {
         match self.own(t) {
-            Ty::Con(n, args) if ["Box", "Rc", "Arc", "Guard", "Lazy", "Cow"].contains(&n.as_str()) => Some(args[0].clone()),
+            Ty::Con(n, args) if is_guard(&n) || ["Box", "Rc", "Arc", "Lazy", "Cow"].contains(&n.as_str()) => Some(args[0].clone()),
             t => contents(&t),
         }
     }

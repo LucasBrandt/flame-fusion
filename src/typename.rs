@@ -49,7 +49,7 @@ impl Homes {
 
     // How many lifetimes the type of that name has.
     pub fn free_in(&self, name: &str) -> usize {
-        self.lifetimes.get(name).copied().unwrap_or_else(|| find_home(name).map_or((name == "Guard") as usize, |(_, n)| n))
+        self.lifetimes.get(name).copied().unwrap_or_else(|| find_home(name).map_or(0, |(_, n)| n))
     }
 
     // The path in front of what a method of this impl declares, for an impl in module `here`.
@@ -76,7 +76,7 @@ const HOMES: [(&str, &str); 125] = [
     ("alloc::borrow", "Cow' ToOwned"),
     ("alloc::boxed", "Box"),
     ("alloc::collections", "TryReserveError"),
-    ("alloc::collections::binary_heap", "BinaryHeap"),
+    ("alloc::collections::binary_heap", "BinaryHeap PeekMut'"),
     ("alloc::collections::btree::map", "BTreeMap"),
     ("alloc::collections::btree::set", "BTreeSet"),
     ("alloc::collections::linked_list", "LinkedList"),
@@ -100,7 +100,7 @@ const HOMES: [(&str, &str); 125] = [
     ("core::any", "Any TypeId"),
     ("core::array", "TryFromSliceError"),
     ("core::borrow", "Borrow BorrowMut"),
-    ("core::cell", "BorrowError BorrowMutError Cell RefCell UnsafeCell"),
+    ("core::cell", "BorrowError BorrowMutError Cell Ref' RefCell RefMut' UnsafeCell"),
     ("core::cell::lazy", "LazyCell"),
     ("core::cell::once", "OnceCell"),
     ("core::char::convert", "CharTryFromError ParseCharError"),
@@ -189,8 +189,8 @@ const HOMES: [(&str, &str); 125] = [
     ("std::sync::once_lock", "OnceLock"),
     ("std::sync::poison", "PoisonError sync::TryLockError"),
     ("std::sync::poison::condvar", "Condvar"),
-    ("std::sync::poison::mutex", "Mutex"),
-    ("std::sync::poison::rwlock", "RwLock"),
+    ("std::sync::poison::mutex", "Mutex MutexGuard'"),
+    ("std::sync::poison::rwlock", "RwLock RwLockReadGuard' RwLockWriteGuard'"),
     ("std::thread::id", "ThreadId"),
     ("std::thread::join_handle", "JoinHandle"),
     ("std::thread::local", "AccessError LocalKey"),
@@ -410,7 +410,7 @@ pub fn unclear(t: &Ty, names: bool) -> Option<String> {
                 Ty::Fn(_, _) => Some("a function type that was not written out".to_string()),
                 other => unclear(other, names),
             }
-            "Guard" | "Lazy" | "Iter" | "Future" if names => Some(format!("`{}`", crate::infer::show(t))),
+            "Lazy" | "Iter" | "Future" if names => Some(format!("`{}`", crate::infer::show(t))),
             _ if names && n.starts_with("Atomic") => Some(format!("`{}`", n)),
             _ => deeper(args),
         },

@@ -59,7 +59,7 @@ impl Gen {
         match t {
             Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop", "PhantomData"].contains(&n.as_str()) => false,
             Ty::Con(n, args) => match n.as_str() {
-                "Guard" => true,
+                "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => true,
                 "Rc" => self.counts || (self.any_drop && self.drops_in(&args[0], seen)),
                 "Weak" => self.counts,
                 "Sender" | "SyncSender" => true,

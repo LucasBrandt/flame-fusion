@@ -10,8 +10,8 @@ TYPES = <<~LIST
   BTreeMap BTreeMap<$,$> | HashMap HashMap<$,$> | Box Box<$> | Rc Rc<$> | Arc Arc<$> | Weak std::rc::Weak<$> | ArcWeak std::sync::Weak<$>
   *ptr *const$ | *ptr *mut$ | NonNull std::ptr::NonNull<$> | fnptr fn($)->$ | Cell Cell<$> | RefCell RefCell<$> | UnsafeCell UnsafeCell<$>
   OnceCell OnceCell<$> | LazyCell LazyCell<$> | LazyLock LazyLock<$> | Mutex Mutex<$> | RwLock RwLock<$> | OnceLock OnceLock<$>
-  Guard std::cell::Ref<'static,$> | Guard std::cell::RefMut<'static,$> | Guard MutexGuard<'static,$> | Guard RwLockReadGuard<'static,$>
-  Guard RwLockWriteGuard<'static,$> | Condvar Condvar | Barrier Barrier | Once std::sync::Once | BarrierWaitResult BarrierWaitResult
+  Ref std::cell::Ref<'static,$> | RefMut std::cell::RefMut<'static,$> | MutexGuard MutexGuard<'static,$> | RwLockReadGuard RwLockReadGuard<'static,$>
+  RwLockWriteGuard RwLockWriteGuard<'static,$> | PeekMut std::collections::binary_heap::PeekMut<'static,$> | Condvar Condvar | Barrier Barrier | Once std::sync::Once | BarrierWaitResult BarrierWaitResult
   PoisonError PoisonError<$> | TryLockError TryLockError<$> | AtomicPtr AtomicPtr<$> | Atomic AtomicI32 | Atomic AtomicBool | Ordering std::cmp::Ordering
   Ordering std::sync::atomic::Ordering | Reverse Reverse<$> | Wrapping Wrapping<i32> | Saturating Saturating<i32> | NonZero NonZero<i32>
   PhantomData PhantomData<$> | PhantomPinned std::marker::PhantomPinned | ManuallyDrop ManuallyDrop<$> | MaybeUninit MaybeUninit<$>
@@ -57,17 +57,24 @@ LIST
 REST = %w[Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Copy Error Neg Not IntoIterator Deref DerefMut Pointer Unpin].freeze
 SHARED = { "Send" => %w[Send Sync], "Sync" => %w[Send Sync], "UnwindSafe" => %w[UnwindSafe RefUnwindSafe], "RefUnwindSafe" => %w[UnwindSafe RefUnwindSafe] }.freeze
 PROBES = { "Send" => %w[Cell<i32> MutexGuard<'static,i32>], "Sync" => %w[Cell<i32> MutexGuard<'static,i32>], "UnwindSafe" => ["Cell<i32>", "&'static mut i32"], "RefUnwindSafe" => ["Cell<i32>", "&'static mut i32"] }.freeze
+# A PeekMut<T> is only there for a `T: Ord`.
+ORDERED = { "Nothing" => "Ordered<PhantomPinned>", "MutexGuard<'static,i32>" => "Ordered<MutexGuard<'static,i32>>" }.freeze
 
 types = TYPES.tr("\n", "|").split("|").map(&:strip).reject(&:empty?).map { |l| l.split(" ", 2) }
 asked = []
 (REST + SHARED.keys).each do |tr|
   probes = PROBES[tr] ? ["i32"] + PROBES[tr] : ["All", "Nothing"]
-  types.each_with_index { |(_, rust), i| (rust.include?("$") ? probes : probes.first(1)).each_with_index { |p, k| asked << [tr, i, k, rust.gsub("$", " #{p}")] } }
+  types.each_with_index { |(_, rust), i| (rust.include?("$") ? probes : probes.first(1)).each_with_index { |p, k| asked << [tr, i, k, rust.gsub("$", " #{rust.include?("PeekMut") ? ORDERED.fetch(p, p) : p}")] } }
 end
 answers = Dir.mktmpdir do |dir|
   File.write("#{dir}/h.rs", <<~RUST)
     use std::{alloc::*, borrow::*, cell::*, cmp::Reverse, collections::*, error::Error, ffi::*, fmt::{self, Debug, Display, Pointer}, hash::*, marker::*, mem::*, net::*, num::*, ops::*, panic::*, path::{Path, PathBuf, Component, Components, Prefix}, process::*, rc::Rc, sync::{*, atomic::{AtomicBool, AtomicI32, AtomicPtr}, mpsc::{Receiver, Sender, SyncSender, SendError, RecvError, TryRecvError, RecvTimeoutError, TrySendError}}, task::*, time::*};
     pub struct Nothing(PhantomPinned);
+    pub struct Ordered<T>(T);
+    impl<T> PartialEq for Ordered<T> { fn eq(&self, _: &Self) -> bool { true } }
+    impl<T> Eq for Ordered<T> {}
+    impl<T> PartialOrd for Ordered<T> { fn partial_cmp(&self, _: &Self) -> Option<std::cmp::Ordering> { None } }
+    impl<T> Ord for Ordered<T> { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } }
     #[derive(Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Default, Clone, Copy)] pub struct All;
     impl Display for All { fn fmt(&self, _: &mut fmt::Formatter) -> fmt::Result { Ok(()) } }
     impl Error for All {}
@@ -106,7 +113,7 @@ end
 File.write("#{__dir__}/../src/having.rs", <<~RUST)
   // Written by dev/having: which of std's types have which of its traits, by what the compiler calls them. Those that are not
   // named have it if there is a `+` in front, and else not. `Vec-` does not, `Vec*` does if what is in there does, `Arc<both` if that
-  // is Send and Sync. `Guard?`: some that are called that do, and some do not.
+  // is Send and Sync. `Iter?`: some that are called that do, and some do not.
   pub const NAMES: &str = " #{types.map(&:first).uniq.join(" ")} ";
   pub const HAVING: [(&str, &str); #{rows.size}] = [
   #{rows.join("\n")}
