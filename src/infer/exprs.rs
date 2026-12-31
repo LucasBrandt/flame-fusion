@@ -188,6 +188,9 @@ impl Cx {
                         if let (ExprKind::Int(_, _), Ty::Var(_), true) = (&x.kind, self.raw(&from), is_int(&con_name(&t))) {
                             self.unify(&from, &t);
                         }
+                        if let Ty::Var(_) = &t {
+                            self.expect.insert(inner.id, t.clone()); // `Box::new(x) as _`, which may turn out to be a `Box<dyn Tr>`
+                        }
                         if let (Ty::Var(_), Ty::Fn(_, _)) = (&t, self.shallow(&from)) {
                             self.unify(&t, &from); // `.map(project as _)`
                         }

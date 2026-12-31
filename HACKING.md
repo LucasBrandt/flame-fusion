@@ -153,6 +153,9 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   anywhere: whoever teaches the compiler another name of std's adds it there (`OPERATORS`, `GIVEN`, `FORMATS` in src/facts.rs).
 - An answer that is given up on must not look like a no. `Cx::fits` stops with a message after 2000 bounds that follow from each other;
   when it said no after 40, an associated type quietly became a `()`.
+- `let r: &dyn Shape = &x;` does not say that x is a `dyn Shape`, not even if nobody knows yet what it is: `check` unifies by `unify_as`, and the open
+  type waits in `Cx::objects` until something else says more. Only what may be unsized (`T: ?Sized`) is the object itself, and what is left at the
+  end, or asked for a method before that, is taken for such a one (`settle_object`). What is wanted of a loop or labelled block is wanted of each `break`.
 - The type of a `match` or `if` without a wanted type is that of the first branch, unless a later one is what it leads to: `led_by_later`.
 - `x.f()` where several of the program's impls have an `f` goes by `Cx::by_rule`, rustc's own search step by step: extend that, and
   not the guesses after it, which are for what std.rsi files differently. While it runs (`sealed`), a type parameter of the function at

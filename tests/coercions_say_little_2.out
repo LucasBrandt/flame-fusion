@@ -1,0 +1,77 @@
+-- g2
+dyn coercions_say_little_2::Who
+alloc::boxed::Box<dyn coercions_say_little_2::Who>
+dyn coercions_say_little_2::Who
+dyn coercions_say_little_2::Who
+alloc::string::String
+-- g3
+dyn coercions_say_little_2::Who
+dyn coercions_say_little_2::Who
+-- g4
+dyn coercions_say_little_2::Who
+Box of a u8
+[u8]
+2
+-- g8
+dyn coercions_say_little_2::Who
+u8
+[u8]
+dyn coercions_say_little_2::Who
+-- g9
+dyn coercions_say_little_2::Who
+u8
+dyn coercions_say_little_2::Who
+-- g10
+a String
+a u8
+-- g11
+Box of a u8
+Box of a String
+-- g12
+Box of a u8
+Box of a u8
+Box of a String
+-- g13
+u8
+Box of a u8
+-- g14
+u8
+a u8
+-- g15
+u8
+a u8
+-- g16
+u8
+a u8
+-- g17
+u8
+alloc::string::String
+a u8
+a String
+-- g21
+u8
+a u8
+Box of a u8
+-- g22
+u8
+a u8
+a String
+-- g23
+u8
+a u8
+Box of a u8
+-- g24
+u8
+Box of a u8
+-- g25
+u8
+true
+Box of a u8
+-- g27
+a u8
+-- g28
+Box of a u8
+-- g29
+u8
+a u8
+alloc::string::String
