@@ -108,7 +108,11 @@ impl Gen {
                     if self.cx.is_copy(t) {
                         return false;
                     }
-                    self.cx.exact_fields(t).iter().any(|f| self.drops_in(f, seen))
+                    let drops = self.cx.exact_fields(t).iter().any(|f| self.drops_in(f, seen));
+                    if drops {
+                        self.drop_memo.insert(show(t), true); // (a no may be due to a type that is still being looked at)
+                    }
+                    drops
                 }
             },
             Ty::Fn(_, _) => self.any_drop,

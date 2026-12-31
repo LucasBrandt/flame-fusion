@@ -399,8 +399,12 @@ impl Cx {
                     }
                     match self.structs.get(n) {
                         Some(s) if self.is_user(n) && !s.fields.is_empty() => {
-                            let types = self.fields_of(&s.generics, args, &s.fields);
-                            let last = &types[types.len() - 1];
+                            // `struct Around<T>(u8, T)`: as the T is.
+                            let last = &s.fields[s.fields.len() - 1];
+                            if let Some(at) = s.generics.iter().position(|g| is_mark(&last.ty, &g.name)) {
+                                return args.get(at).is_some_and(|x| self.is_unsized(self.root(x)));
+                            }
+                            let last = &self.fields_of(&s.generics, args, &vec![last.clone()])[0];
                             last != t && self.is_unsized(last)
                         }
                         _ => false,

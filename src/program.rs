@@ -209,6 +209,8 @@ fn mentions(text: &str) -> Vec<usize> {
     text.split('\u{1}').skip(1).filter_map(|s| s[..s.find('\u{2}')?].parse().ok()).collect()
 }
 
+const LONGEST: usize = 120; // letters of a type in a name
+
 impl Gen {
     fn register(&mut self, p: &Program, user: bool) {
         self.cx.reading = true;
@@ -310,7 +312,7 @@ impl Gen {
             // Two traits, or two impls of one, can each give a type an `ID`.
             let mut key = format!("{}::{}", con_name(&self_ty), c.name);
             if self.cx.consts.contains_key(&key) {
-                key = format!("{}_{}", key, label(&im.trait_ty.as_ref().map(|t| show(t)).unwrap_or_default()).to_uppercase());
+                key = format!("{}_{}", key, self.label(&im.trait_ty.as_ref().map(|t| show(t)).unwrap_or_default()).to_uppercase());
             }
             let base = key.clone();
             let mut n = 2;
@@ -517,7 +519,7 @@ impl Gen {
             // `impl PartialEq<Other>`, or `PartialEq<&Name> for Name`: `==` itself belongs to Self against Self.
             let shown = show(&self.cx.sigs[id].params[0]);
             let refs = if by_ref { "from_ref_" } else if shown.starts_with("&&") { "ref_" } else { "" };
-            let arg = format!("{}{}", refs, label(&shown));
+            let arg = format!("{}{}", refs, self.label(&shown));
             self.cx.rnames[id] = format!("{}_{}", f.name, arg);
             return;
         }
@@ -559,10 +561,10 @@ impl Gen {
                 };
                 let lead = if s.owner.starts_with('&') { "ref_" } else { "" };
                 let first = if arg.starts_with('&') && lead == "ref_" { "ref_" } else { "" };
-                let mut name = format!("{}_{}{}{}", method_ident(&s.name), lead, first, label(&arg));
+                let mut name = format!("{}_{}{}{}", method_ident(&s.name), lead, first, self.label(&arg));
                 if used.contains(&name) && !s.trait_args.is_empty() {
                     // `Distribution<u32>` and `Distribution<u64>` both sample from an `&mut R`.
-                    let of: Vec<String> = s.trait_args.iter().map(|t| label(&show(t))).collect();
+                    let of: Vec<String> = s.trait_args.iter().map(|t| self.label(&show(t))).collect();
                     name = format!("{}_{}", method_ident(&s.name), of.join("_"));
                 }
                 let plain = name.clone();
@@ -746,18 +748,18 @@ impl Gen {
             return type_name(&name);
         }
         let shown = self.args_in(t);
-        let mut found = None;
-        for (i, u) in self.type_uses.iter().enumerate() {
-            if u.canon == name && u.args == shown {
-                found = Some(i);
+        let key = format!("{}<{}", name, shown);
+        let at = match self.use_at.get(&key) {
+            Some(at) => *at,
+            None => {
+                let at = self.type_uses.len();
+                self.type_uses.push(TypeUse { canon: name, args: shown });
+                self.use_at.insert(key, at);
+                self.touch(t);
+                at
             }
-        }
-        if found.is_none() {
-            self.type_uses.push(TypeUse { canon: name.clone(), args: shown });
-            found = Some(self.type_uses.len() - 1);
-            self.touch(t);
-        }
-        format!("\u{3}{}\u{2}", found.unwrap())
+        };
+        format!("\u{3}{}\u{2}", at)
     }
 
     fn args_in(&mut self, t: &Ty) -> String {
@@ -791,6 +793,7 @@ impl Gen {
                 u.args = p;
             }
         }
+        self.use_at = self.type_uses.iter().enumerate().map(|(i, u)| (format!("{}<{}", u.canon, u.args), i)).collect();
         for i in &mut self.instances {
             if let Some(p) = merged(&i.home, &i.self_args) {
                 i.self_args = p;
@@ -905,7 +908,7 @@ impl Gen {
         }
         let count = self.cx.traits[trait_name].generics.len().min(args.len());
         let of: Vec<String> = args[..count].iter().map(show).collect();
-        format!("{}_for_{}", base, label(&of.join(" ")))
+        format!("{}_for_{}", base, self.label(&of.join(" ")))
     }
 
     // `trait Shape: PartialEq<Foo>`: the method with which a `dyn Shape` compares with a Foo.
@@ -917,7 +920,7 @@ impl Gen {
         let method = STD_SLOTS.iter().find(|s| s.0 == tr)?.1;
         let found = self.cx.seen_as(&t, tr);
         let of = if found.len() == 1 { &found[0] } else { found.iter().find(|x| show(x) == show(arg))? };
-        Some(format!("{}_for_{}", method, label(&show(of))))
+        Some(format!("{}_for_{}", method, self.label(&show(of))))
     }
 
     // How `t` answers as a `dyn Trait<X>`, of which `of` is the `Trait<X>`. It may be another `Trait<Y>` as well.
@@ -944,7 +947,7 @@ impl Gen {
                 self.formats_as(&tr, t);
             }
             if let (Some((method, native)), false) = (STD_SLOTS.iter().find(|s| s.0 == tr).map(|s| (s.1, s.2)), args.is_empty()) {
-                let base = format!("{}_for_{}", method, label(&show(&args[0])));
+                let base = format!("{}_for_{}", method, self.label(&show(&args[0])));
                 let slot = match self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), method).filter(|c| self.cx.sigs[c.sig].user) {
                     Some(c) => {
                         Slot { base, instance: self.instance(&c), native: "", how: self.how_called(&c) }
@@ -1301,7 +1304,7 @@ impl Gen {
                 // `impl Tr<4> for S` and `impl Tr<5> for S` can each leave it to the trait.
                 id.push_str(&at.trait_args.iter().map(|a| format!("|{}", show(a))).collect::<String>());
             }
-            name = format!("{}_{}", label(&show(t)).to_uppercase(), last);
+            name = format!("{}_{}", self.label(&show(t)).to_uppercase(), last);
             if self.cx.is_user(&plain) && !is_own(t) {
                 self.class_ref(t);
                 let args = self.args_label(&plain, &args_of(t));
@@ -1517,10 +1520,23 @@ impl Gen {
         type_name(&u.canon)
     }
 
+    // `label`, but no longer than anyone would read: of what is longer only the beginning is said, and which one it is.
+    // (No other label is that long, so this is none of them.)
+    fn label(&self, types: &str) -> String {
+        let whole = label(types);
+        if whole.len() <= LONGEST {
+            return whole;
+        }
+        let start = whole[..LONGEST].to_string();
+        let mut long = self.long_labels.borrow_mut();
+        let next = long.len() + 1;
+        format!("{}_{}", start, long.entry(whole).or_insert(next))
+    }
+
     // `I32_UNIT` for `Map<i32, ()>`. Without the punctuation `<(i32, i32)>` and `<i32, i32>` read the same,
     // so whoever comes second gets a number.
     fn args_label(&self, canon: &str, args: &str) -> String {
-        let base = label(&args.replace("&mut ", "mut ").replace("&", "ref ")).to_uppercase();
+        let base = self.label(&args.replace("&mut ", "mut ").replace("&", "ref ")).to_uppercase();
         let mut taken = self.labels.borrow_mut();
         let all = taken.entry(format!("{} {}", canon, base)).or_insert_with(Vec::new);
         let k = match all.iter().position(|a| a == args) {
@@ -1658,7 +1674,7 @@ impl Gen {
                     for (k, this) in kinds.iter().enumerate() {
                         let first = room.iter().find(|i| kind(**i, &self.instances) == *this).unwrap();
                         let own = self.own_args(*first);
-                        let tail = if user || home.is_empty() { label(&own) } else { label(&format!("{} {}", self.instances[*first].self_args, own)) };
+                        let tail = if user || home.is_empty() { self.label(&own) } else { self.label(&format!("{} {}", self.instances[*first].self_args, own)) };
                         let mut name = format!("{}_{}", method_word(&self.instances[*first].base, &self.cx.sigs[self.instances[*first].callee.sig].name), tail);
                         if self.likes(*first) {
                             name = self.instances[*first].base.clone();
@@ -1985,34 +2001,39 @@ impl Gen {
         }
         let none = Vec::new();
         let mine = by_home.get(name).unwrap_or(&none);
-        let mut versions: Vec<String> = Vec::new();
+        // (Of a type a thousand deep there are a thousand versions, so each of them is looked at once.)
+        let mut versions: Vec<&str> = Vec::new();
+        let mut of_version: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut having: HashMap<&str, HashSet<&str>> = HashMap::new(); // the versions that have a method with this text
         for i in mine {
-            let a = &self.instances[*i].self_args;
-            if !versions.contains(a) {
-                versions.push(a.clone());
+            let a = self.instances[*i].self_args.as_str();
+            let all = of_version.entry(a).or_insert_with(Vec::new);
+            if all.is_empty() {
+                versions.push(a);
             }
+            all.push(*i);
+            having.entry(done[*i].as_str()).or_insert_with(HashSet::new).insert(a);
         }
         for u in &self.type_uses {
-            if u.canon == name && !versions.contains(&u.args) {
-                versions.push(u.args.clone());
+            if u.canon == name && !of_version.contains_key(u.args.as_str()) {
+                of_version.insert(&u.args, Vec::new());
+                versions.push(&u.args);
             }
         }
         let split = self.split.contains(name);
-        let mut written: Vec<String> = Vec::new();
+        let mut written: HashSet<&str> = HashSet::new();
         let mut special: Vec<String> = Vec::new();
         for i in mine {
-            let common = !split || versions.iter().all(|v| mine.iter().any(|j| self.instances[*j].self_args == *v && done[*j] == done[*i]));
-            if common && !written.contains(&done[*i]) {
-                if !done[*i].is_empty() {
-                    parts.push(indent(&done[*i]));
-                }
-                written.push(done[*i].clone());
+            let text = done[*i].as_str();
+            let common = !split || having[text].len() == versions.len();
+            if common && written.insert(text) && !text.is_empty() {
+                parts.push(indent(text));
             }
         }
         if split {
             for v in &versions {
-                let body: Vec<String> = mine.iter().filter(|i| self.instances[**i].self_args == *v && !written.contains(&done[**i]) && !done[**i].is_empty()).map(|i| done[*i].clone()).collect();
-                let class = self.class_name(&TypeUse { canon: name.to_string(), args: v.clone() });
+                let body: Vec<&str> = of_version[v].iter().map(|i| done[*i].as_str()).filter(|d| !d.is_empty() && !written.contains(d)).collect();
+                let class = self.class_name(&TypeUse { canon: name.to_string(), args: v.to_string() });
                 special.push(format!("{} = {}.specialize do\n{}\nend", class, type_name(name), indent(&body.join("\n\n"))));
             }
         }

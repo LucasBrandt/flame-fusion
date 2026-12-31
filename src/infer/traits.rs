@@ -1057,21 +1057,33 @@ impl Cx {
                 "Rc" | "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => self.item_of(&ref_to(args[0].clone())),
                 _ if n.starts_with("dyn ") => self.dyn_item(&n[4..], args),
                 _ => {
-                    for trait_name in ["Iterator", "IntoIterator"] {
-                        for imp in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
-                            let mut map = HashMap::new();
-                            if self.matches(&imp.self_ty, &t, &mut map) {
-                                if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
-                                    self.settle_map(&imp.bounds, &mut map);
-                                    return Some(self.renormalize(&subst(&a.ty, &map)));
-                                }
-                            }
-                        }
+                    // An iterator around an iterator around an iterator: what the innermost has, all ask, each several times.
+                    let key = if args.is_empty() || self.reading || !is_closed(&t) { String::new() } else { format!("{} Item", show(&t)) };
+                    if let Some(known) = self.projected.borrow().get(&key) {
+                        return known.clone();
                     }
-                    None
+                    let found = self.item_by_impl(&t);
+                    if !key.is_empty() {
+                        self.projected.borrow_mut().insert(key, found.clone());
+                    }
+                    found
                 }
             },
             _ => None,
         }
+    }
+    fn item_by_impl(&self, t: &Ty) -> Option<Ty> {
+        for trait_name in ["Iterator", "IntoIterator"] {
+            for imp in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                if self.matches(&imp.self_ty, t, &mut map) {
+                    if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                        self.settle_map(&imp.bounds, &mut map);
+                        return Some(self.renormalize(&subst(&a.ty, &map)));
+                    }
+                }
+            }
+        }
+        None
     }
 }

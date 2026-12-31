@@ -10,7 +10,7 @@ use crate::names::{int_bits, is_signed};
 
 const CLEVER: &str = "this constant is too clever to use in a type";
 const FUEL: usize = 4_000_000;
-const DEPTH: usize = 400; // constants and functions in each other; of functions rustc itself allows 128
+const DEPTH: usize = 2000; // constants and functions in each other; rustc allows 128, unless told otherwise with `#![recursion_limit]`
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Val {
@@ -576,8 +576,18 @@ impl Cx {
             if let Some(at) = self.const_at(&owner, name, by.as_ref()) {
                 let env = self.const_env(&at, &owner);
                 let v = self.const_vals.get(&at.key).ok_or(if at.in_trait { Stop::Unknown } else { Stop::Clever(e.line) })?;
+                // Once for each type: `T::NUM + 1` asks the types within the type, and whoever asks about one asks about the next.
+                let settled = !self.reading && !matches!(v.kind, ExprKind::Int(_, _)) && is_closed(&owner);
+                let question = if settled { format!("{}|{}{}", at.key, show(&owner), if at.in_trait { at.trait_args.iter().map(|a| format!("|{}", show(a))).collect() } else { String::new() }) } else { String::new() };
+                if let (true, Some(v)) = (settled, self.worked_out.borrow().get(&question)) {
+                    return Ok(v.clone());
+                }
                 let v = self.value(v, &mut deeper(&env, room.depth, e.line)?)?;
-                return Ok(self.consts.get(&at.key).map(|t| typed(v.clone(), t)).unwrap_or(v));
+                let v = self.consts.get(&at.key).map(|t| typed(v.clone(), t)).unwrap_or(v);
+                if settled && !lends(&v) {
+                    self.worked_out.borrow_mut().insert(question, v.clone());
+                }
+                return Ok(v);
             }
         }
         if let Some(v) = self.const_vals.get(name) {
@@ -954,6 +964,16 @@ fn lent(whole: &Val, now: Val) -> Val {
         Val::List(items) => Val::List((0..items.len()).map(|i| part(i.to_string())).collect()),
         Val::Data(ty, variant, fields) => Val::Data(ty, variant, fields.into_iter().map(|(n, _)| (n.clone(), part(n))).collect()),
         other => other,
+    }
+}
+
+// Is there a `&mut` in it? That is one only to whoever has the variable.
+fn lends(v: &Val) -> bool {
+    match v {
+        Val::Int(_, _) | Val::Str(_) => false,
+        Val::List(items) => items.iter().any(lends),
+        Val::Data(_, _, fields) => fields.iter().any(|(_, v)| lends(v)),
+        Val::Mut(_, _) => true,
     }
 }
 

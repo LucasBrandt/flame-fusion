@@ -610,6 +610,11 @@ pub fn has_var(t: &Ty) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Var(_) | Ty::Proj(_, _, _) | Ty::Param(_)))
 }
 
+// Nothing about it is open, nor said by a parameter of the function at hand: what is found out about it once is so everywhere.
+pub fn is_closed(t: &Ty) -> bool {
+    !has_inside(t, &|x| matches!(x, Ty::Var(_) | Ty::Proj(_, _, _) | Ty::Param(_) | Ty::Tag(_, _)))
+}
+
 pub fn array_ty(elem: Ty, n: usize, is_vec: bool) -> Ty {
     if is_vec {
         return con1("Vec", elem);
@@ -635,49 +640,106 @@ pub fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
 pub fn show(t: &Ty) -> String {
     match t {
         Ty::Con(n, args) if args.is_empty() => if n == "tuple" { "()".to_string() } else { n.strip_prefix('#').unwrap_or(n).to_string() },
+        _ => {
+            let mut out = String::new();
+            show_in(t, &mut out);
+            out
+        }
+    }
+}
+
+// All into one string: types can lie a thousand deep in each other.
+fn show_in(t: &Ty, out: &mut String) {
+    match t {
         Ty::Con(n, args) => {
-            let parts: Vec<String> = args.iter().map(|a| show(a)).collect();
-            if n == "tuple" {
-                return format!("({})", parts.join(", "));
+            if args.is_empty() {
+                out.push_str(if n == "tuple" { "()" } else { n.strip_prefix('#').unwrap_or(n) });
+                return;
             }
-            if n == "*ptr" {
-                return format!("*{} {}", if parts.get(1).is_some_and(|k| k == "const") { "const" } else { "mut" }, parts[0]);
+            match n.as_str() {
+                "tuple" => {
+                    out.push('(');
+                    show_all(args, out);
+                    out.push(')');
+                }
+                "*ptr" => {
+                    out.push_str(if args.get(1).is_some_and(|k| is_con(k, "const")) { "*const " } else { "*mut " });
+                    show_in(&args[0], out);
+                }
+                "Vec" => {
+                    out.push_str(if is_slice(t) { "[" } else { "Vec<" });
+                    show_in(&args[0], out);
+                    out.push(if is_slice(t) { ']' } else { '>' });
+                }
+                "dynfn" => {
+                    out.push_str("dyn ");
+                    if let Some(kind) = args.get(1).filter(|k| !is_con(k, "Fn")) {
+                        show_in(kind, out);
+                    }
+                    show_in(&args[0], out);
+                }
+                "atomic" => out.push_str("atomic::Ordering"),
+                "object" => show_in(&args[1], out),
+                "of~" => {
+                    show_in(&args[0], out);
+                    let how: String = args[1..].iter().map(show).collect::<Vec<_>>().join(" ");
+                    if how.trim() != "~" {
+                        out.push_str(&format!(" {{{}}}", how.trim()));
+                    }
+                }
+                "fnitem" => {
+                    out.push_str("fnitem<");
+                    show_all(if args.len() > 2 { &args[..2] } else { args }, out); // the rest is about how it was written
+                    out.push('>');
+                }
+                // (No guards among these names: then Ruby looks the name up, and does not compare it with one after the other.)
+                _ => {
+                    if n.starts_with('#') {
+                        out.push_str(&n[1..]);
+                        return;
+                    }
+                    out.push_str(n);
+                    out.push('<');
+                    show_all(args, out);
+                    out.push('>');
+                }
             }
-            if is_slice(t) {
-                return format!("[{}]", parts[0]);
-            }
-            if n == "fnitem" && parts.len() > 2 {
-                return format!("{}<{}>", n, parts[..2].join(", ")); // the rest is about how it was written
-            }
-            if n == "dynfn" {
-                let kind = parts.get(1).filter(|k| *k != "Fn").map_or("", |k| k);
-                return format!("dyn {}{}", kind, parts[0]);
-            }
-            if n == "atomic" {
-                return "atomic::Ordering".to_string();
-            }
-            if n == "object" {
-                return parts[1].clone();
-            }
-            if n == "of~" {
-                let how: String = args[1..].iter().map(show).collect::<Vec<_>>().join(" ");
-                return if how.trim() == "~" { parts[0].clone() } else { format!("{} {{{}}}", parts[0], how.trim()) };
-            }
-            if n.starts_with('#') {
-                return n[1..].to_string();
-            }
-            format!("{}<{}>", n, parts.join(", "))
         }
-        Ty::Ref(t) => format!("&{}", show(t)),
-        Ty::RefMut(t) => format!("&mut {}", show(t)),
+        Ty::Ref(t) => {
+            out.push('&');
+            show_in(t, out);
+        }
+        Ty::RefMut(t) => {
+            out.push_str("&mut ");
+            show_in(t, out);
+        }
         Ty::Fn(args, r) => {
-            let parts: Vec<String> = args.iter().map(|a| show(a)).collect();
-            format!("fn({}) -> {}", parts.join(", "), show(r))
+            out.push_str("fn(");
+            show_all(args, out);
+            out.push_str(") -> ");
+            show_in(r, out);
         }
-        Ty::Param(n) => n.clone(),
-        Ty::Var(_) => "_".to_string(),
-        Ty::Proj(b, n, _) => format!("<{}>::{}", show(b), n),
-        Ty::Tag(_, x) => show(x),
+        Ty::Param(n) => out.push_str(n),
+        Ty::Var(_) => out.push('_'),
+        Ty::Proj(b, n, _) => {
+            out.push('<');
+            show_in(b, out);
+            out.push_str(">::");
+            out.push_str(n);
+        }
+        Ty::Tag(_, x) => show_in(x, out),
+    }
+}
+
+fn show_all(list: &[Ty], out: &mut String) {
+    if let [one] = list {
+        return show_in(one, out);
+    }
+    for (i, t) in list.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        show_in(t, out);
     }
 }
 

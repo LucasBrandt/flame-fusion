@@ -119,6 +119,7 @@ pub struct Gen {
     pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, such a place for one
     pub queue: Vec<usize>,
     pub type_uses: Vec<TypeUse>,
+    pub use_at: HashMap<String, usize>, // where in there a type is
     pub by_closure: HashMap<String, (String, usize)>, // type arguments that name closures or kinds of iterators: the same without, and how many they name
     pub vtables: Vec<VTable>,
     pub vtable_keys: HashMap<String, usize>,
@@ -205,6 +206,7 @@ pub struct Gen {
     pub reused: bool, // a closure is used after it was given away
     shared_enums: RefCell<HashSet<String>>, // types copied without a copy being made
     pub for_objects: HashSet<String>, // traits with something compiled for their trait objects: see `boxed`
+    pub long_labels: RefCell<HashMap<String, usize>>, // those cut short, by what they would be
     pub labels: RefCell<HashMap<String, Vec<String>>>, // the type arguments that were given each name
     poked: HashSet<String>,                 // types changed from the inside
     pub changed_enums: HashSet<String>,     // the same for what no copy may share: see `shares_clones`

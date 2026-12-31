@@ -276,6 +276,7 @@ pub struct Cx {
     pub guessing: Cell<bool>,
     proving: RefCell<Vec<String>>, // the questions `fits` is in the middle of
     proved: RefCell<HashMap<String, bool>>,
+    pub worked_out: RefCell<HashMap<String, crate::consteval::Val>>, // what the associated constants of a type are
     scope: Vec<Generic>, // bounds in force while signatures are read
     want: Option<Ty>,
     rets: Vec<Ty>,
