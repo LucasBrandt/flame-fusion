@@ -1295,7 +1295,7 @@ impl Cx {
             t if is_mark(&t, "Pin") => return Some(whose),
             t => t,
         };
-        if name == "clone" && matches!(led, Ty::Ref(_)) { Some(whose) } else { None }
+        if matches!(led, Ty::Ref(_)) { Some(whose) } else { None }
     }
 
     pub(super) fn arity(&self, name: &str) -> usize {

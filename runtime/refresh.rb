@@ -17,27 +17,27 @@ module Rust
       when :own then own_refresh(x, y, inner, other, &put)
       when :one
         return x if x.equal?(y) && !x.respond_to?(:_0)
-        return renew(x, y, copied, dropped, &put) unless x.instance_of?(y.class) && x.respond_to?(:_0)
+        return refresh_whole(x, y, copied, dropped, &put) unless x.instance_of?(y.class) && x.respond_to?(:_0)
         x.class[refresh(x._0, y._0, x.is_a?(Err) ? other : inner) { |v| put&.(x.class[v]) }]
       when :cell
         panic_in("core/src/cell.rs:1463:44", +"RefCell already mutably borrowed") if y.state < 0
         refresh_in(x, y.v, inner)
         x
       when :cow
-        return renew(x, y, copied, dropped, &put) unless x.is_a?(Cow::Owned) && y.is_a?(Cow::Owned)
+        return refresh_whole(x, y, copied, dropped, &put) unless x.is_a?(Cow::Owned) && y.is_a?(Cow::Owned)
         Cow::Owned[refresh(x.v, y.v, inner) { |v| put&.(Cow::Owned[v]) }]
       when :heap
         refresh_list(x.a, y.a, inner)
         x
       when :list, :linked then refresh_list(x, y, inner, kind == :linked)
-      when :boxed then x.size == y.size ? refresh_list(x, y, inner) : renew(x, y, copied, dropped, &put)
+      when :boxed then x.size == y.size ? refresh_list(x, y, inner) : refresh_whole(x, y, copied, dropped, &put)
       when :afresh
         old = x.dup
         x.clear
         drop_parts(old, dropped)
         x.is_a?(::Hash) || x.is_a?(::Set) ? x.replace(dup_parts(y, copied)) : y.each { |v| x << dup_parts(v, copied == true || copied[0]) }
         x
-      else renew(x, y, copied, dropped, &put)
+      else refresh_whole(x, y, copied, dropped, &put)
       end
     end
 
@@ -79,7 +79,7 @@ module Rust
       nil
     end
 
-    def renew(x, y, copied, dropped)
+    def refresh_whole(x, y, copied, dropped)
       made = dup_parts(y, copied)
       if x.is_a?(Enum) || !x.instance_of?(made.class) || !x.respond_to?(:replace)
         yield made if block_given?

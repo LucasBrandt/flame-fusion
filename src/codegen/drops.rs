@@ -280,7 +280,7 @@ impl Gen {
         if (n == "Box" || n == HELD) && unmark(&args[0]).is_none() && self.own_clone_from.contains(&con_name(&args[0])) {
             // (`impl Clone for Box<Mine>`)
             if let Some(c) = self.cx.callee(&con1("Box", args[0].clone()), "clone_from", &Vec::new()).filter(|c| self.cx.sigs[c.sig].user) {
-                return Some(self.own_plan(&c, n == HELD));
+                return Some(self.own_plan(t, &c, n == HELD));
             }
         }
         if n == "Box" || n == HELD {
@@ -292,7 +292,7 @@ impl Gen {
         }
         if self.own_clone_from.contains(n) {
             let c = self.cx.callee(t, "clone_from", &Vec::new())?;
-            return Some(self.own_plan(&c, false));
+            return Some(self.own_plan(t, &c, false));
         }
         match n.as_str() {
             // (Only a `Box<[T]>` has a Clone, whatever became of the Box.)
@@ -311,9 +311,9 @@ impl Gen {
     }
 
     // `kept`: it is that of a Box that is an object of its own.
-    fn own_plan(&mut self, c: &Callee, kept: bool) -> String {
+    fn own_plan(&mut self, t: &Ty, c: &Callee, kept: bool) -> String {
         let (name, by_place) = (self.name_ref(c), self.uses_me(c));
-        format!("[:own{}, true, true, :{}, {}]", if kept { "_box" } else { "" }, name, by_place)
+        format!("[:own{}, {}, :{}, {}]", if kept { "_box" } else { "" }, self.copied_and_dropped(t), name, by_place)
     }
 
     fn refresh_node(&mut self, kind: &str, t: &Ty, inside: &[Ty]) -> Option<String> {
