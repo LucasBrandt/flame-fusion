@@ -148,6 +148,28 @@ pub struct ItemAt {
     pub end: usize,
 }
 
+// Is what starts here turned off from the inside: `impl A { #![cfg(windows)] .. }`?
+pub fn off_inside(toks: &Vec<Tok>, from: usize, cfgs: &HashSet<String>) -> bool {
+    let mut i = from;
+    while i < toks.len() && !is(toks, i, ";") && !is(toks, i, "}") {
+        if is(toks, i, "{") && !(i > from && ["<", ",", "="].contains(&toks[i - 1].text.as_str())) {
+            i += 1;
+            while is(toks, i, "#") && is(toks, i + 1, "!") {
+                let end = group_end(toks, i + 2);
+                let mut attrs = Attrs::default();
+                attrs.read(&toks[i..end].to_vec(), 0, cfgs);
+                if attrs.off {
+                    return true;
+                }
+                i = end;
+            }
+            return false;
+        }
+        i = if toks[i].kind == T::Punct && opens(&toks[i].text) { group_end(toks, i) } else { i + 1 };
+    }
+    false
+}
+
 pub fn item_at(toks: &Vec<Tok>, at: usize) -> Option<ItemAt> {
     if at >= toks.len() || toks[at].kind != T::Ident {
         return None;
@@ -310,6 +332,10 @@ impl Modules {
             if start && toks[i].kind == T::Ident {
                 let (vis, at) = visibility(toks, i);
                 if let Some(it) = item_at(toks, at) {
+                    if off_inside(toks, at, &self.crates[self.krate].cfgs) {
+                        i = it.end;
+                        continue;
+                    }
                     self.declare(toks, &it, at, vis, m);
                     if it.kind != "impl" && it.kind != "macro_rules" {
                         found += 1;

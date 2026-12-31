@@ -108,7 +108,7 @@ TokenStream [Ident { ident: "a",  }, Ident { ident: "b",  }, Punct { ch: '+', sp
 a|b|+|(c)|,|"d"|*|
 #[repr(C)] #[derive(Clone)] pub struct Two;
 P#Alone,GBracket,P#Alone,GBracket,Ipub,Istruct,ITwo,P;Alone
-Braced Same { a: 0 }
+Braced Same { a: 0 } Pair { type: [1, 2], b: [3] } true false Some(Less) Greater true Round(0, "") false Unit true
 x = "y", 1 + 2, z(a, b)
 #[allow(dead_code)] #[derive(Dv, Clone)] #[dv(skip, name = "q")] pub struct
 Thing<'a, T: Clone = i32> where T: 'a

@@ -186,6 +186,7 @@ pub struct Cx {
     pub macro_since: HashMap<usize, usize>,
     of_std: HashMap<usize, &'static str>,
     trait_blocks: HashMap<usize, usize>,
+    hides: RefCell<String>, // the type whose own methods the receiver at hand does not have: all that is known of it is `T: Clone`
     only_of: Cell<&'static str>, // the trait that the method being looked at has to be of, if the program says so
     block_at: Cell<Option<usize>>, // the one around the method call being looked at
     pub held: RefCell<HashSet<String>>, // variables that a macro still means after another took their name
@@ -839,7 +840,7 @@ impl Cx {
                 return done;
             }
         }
-        if OPEN_TO_ALL.contains(&name.as_str()) || self.choosy.contains(&name) {
+        if OPEN_TO_ALL.contains(&name.as_str()) || args.is_empty() && self.choosy.contains(&name) {
             // Of std's types nobody wrote down what they have; and a derive is one more way.
             let own = self.derives(&con_name(&of), &name) && args.first().is_none_or(|a| self.matches(&of, a, &mut HashMap::new()));
             if !self.is_user(&con_name(&of)) || own {

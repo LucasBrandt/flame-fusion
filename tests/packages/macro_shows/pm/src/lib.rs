@@ -36,3 +36,9 @@ pub fn no_derive(ends: proc_macro::TokenStream, item: proc_macro::TokenStream) -
     assert!(!text.contains("derive"), "{text}");
     if ends.is_empty() { item } else { format!("{}{}", text.trim_end_matches(';'), ends).parse().unwrap() }
 }
+
+// Gives what it is told instead of the item.
+#[proc_macro_attribute]
+pub fn instead(new: proc_macro::TokenStream, _: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    new
+}

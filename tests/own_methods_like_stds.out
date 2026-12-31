@@ -1,0 +1,16 @@
+true false Equal Some(Equal) false
+Loud(2) <5>
+Loud(2) Loud(2) 4
+(Some(3), [8, 10])
+std hash
+Loud(-1) Loud(40) 6 Loud(8)
+trait name own name Loud(2) trait name
+Loud(41) trait name
+(Loud(2), Some(Loud(6)), "trait name")
+4 -2 -1
+false false 9 8 7
+own clone own to_string own to_owned own as_ref own borrow
+own map own deref own add own default own from
+1 4
+Loud(2)
+[Loud(4), Loud(2)] Some(Loud(4))

@@ -133,7 +133,12 @@ impl Cx {
             // Not where the type is a parameter: `I: IntoIterator` is what it is in every edition.
             let refs = !mine && self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
             if refs { by = ref_to(rt.clone()) }
-            self.find_method(&by, name, e.line)
+            if self.passes_own(&rt, name, self.edition(e.id)) {
+                self.hides.replace(con_name(&strip(&self.shallow(&strip(&self.shallow(&rt))))));
+            }
+            let found = self.find_method(&by, name, e.line);
+            self.hides.borrow_mut().clear();
+            found
         };
         if !self.sigs[res.callee.sig].user && self.sigs[res.callee.sig].owner == "Vec" {
             if crate::heap::OF_LISTS.contains(&name) && res.chain.iter().any(|t| is_con(&strip(&self.shallow(t)), "std::VecIn")) {

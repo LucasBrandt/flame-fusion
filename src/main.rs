@@ -6,6 +6,7 @@ mod captures;
 mod cuts;
 mod codegen;
 mod consteval;
+mod derived;
 mod discards;
 mod copies;
 mod crates;

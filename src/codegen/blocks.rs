@@ -564,6 +564,9 @@ impl Gen {
             let t = self.own_ty(e);
             let mut e = e;
             while let (ExprKind::Repeat(x, _, false), false) = (&e.kind, self.needs_drop(&t)) {
+                if self.const_blocks.contains(&x.id) {
+                    break; // not even that for `[const { .. }; 0]`
+                }
                 e = x; // it may be larger than the memory, as long as nobody looks
             }
             if self.is_place(e) {

@@ -14,7 +14,7 @@ use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
 use crate::typename::Lasting;
 use crate::names::named_field;
-use crate::modules::{group_end, item_at, visibility, Modules};
+use crate::modules::{group_end, item_at, off_inside, visibility, Modules};
 
 // `global_asm!("nop")`: without a label, nobody can get there. At its opening bracket.
 pub fn does_nothing(toks: &[Tok], at: usize) -> bool {
@@ -1330,7 +1330,7 @@ impl Parser {
 
     fn item_here(&mut self) {
         let attrs = self.attrs();
-        if attrs.off || (attrs.has("test") && !self.wanted_test()) {
+        if attrs.off || (attrs.has("test") && !self.wanted_test()) || off_inside(&self.toks, self.pos, &self.mods.crates[self.mods.krate].cfgs) {
             self.skip_stmt();
             return;
         }

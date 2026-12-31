@@ -790,9 +790,18 @@ impl Cx {
     }
 
     pub(super) fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
+        let i = self.resolve_path(p, line, args);
+        self.hides.borrow_mut().clear();
+        i
+    }
+
+    fn resolve_path(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() > 1 {
             let ty = self.owner_ty(p);
+            if self.is_only_bounds(&ty) {
+                self.hides.replace(con_name(&strip(&self.shallow(&ty)))); // `T::from(1)` is not what the type has itself
+            }
             if let (true, Some(w)) = (last == "default" && args.is_empty(), self.wanted.clone()) {
                 // `take(Box::default())`: which Box is asked for tells the impls apart.
                 let same = matches!((self.raw(&ty), self.raw(&w)), (Ty::Con(n, _), Ty::Con(m, _)) if n == m);

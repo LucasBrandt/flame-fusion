@@ -25,6 +25,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/crates.rs` | The crates of one program: reads the plan, answers `cfg`, reads attributes. |
 | `src/lexer.rs`, `src/tokens.rs` | Tokens. Each carries a hygiene `mark`, and the crate it was written in. And back to text, for `stringify!`. |
 | `src/expand.rs` | One crate's files into one token stream: `mod x;`, cfg, macros that write items. |
+| `src/derived.rs` | Derives as source, for a struct that an attribute macro below them turns into something else. |
 | `src/modules.rs` | Before parsing: finds every `mod` and `use`, resolves paths to full names, across crates. |
 | `src/macros.rs`, `src/bridge.rs` | `macro_rules!`, on tokens; procedural macros: starts the compiled macro crate as a Ruby process and talks to it. |
 | `src/parser.rs`, `src/ast.rs` | The tree. |

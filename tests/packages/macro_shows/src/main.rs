@@ -42,7 +42,44 @@ struct Same {
 #[allow(dead_code)]
 struct Tuple;
 fn derived() -> String {
-    format!("{:?} {:?}", Braced::default(), Same::default().clone())
+    format!("{:?} {:?} {}", Braced::default(), Same::default().clone(), changed())
+}
+
+// And they go by what the type was before the macro.
+#[derive(Debug, PartialEq, Eq, PartialOrd, std::cmp::Ord, Hash)]
+#[pm::instead(struct Pair<T, const N: usize> where T: Copy { more: f32, r#type: [T; N], b: Vec<T> })]
+struct Pair<T = u8, const N: usize = 2> where T: Copy {
+    r#type: [T; N],
+    b: Vec<T>,
+}
+#[derive(Debug, PartialEq, Default)]
+#[pm::instead(#[derive(Clone)] struct Round(u32, String);)]
+struct Round(#[allow(unused)] pub u32, String);
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+#[pm::instead(#[allow(dead_code)] enum Unit { Unit, Other(u8) } mod unit { pub(super) use super::Unit::Unit; } use unit::*;)]
+struct Unit;
+fn changed() -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let hash = |x: &Pair<u8, 2>| {
+        let mut h = DefaultHasher::new();
+        x.hash(&mut h);
+        h.finish()
+    };
+    let a = Pair { more: 1.5, r#type: [1u8, 2], b: vec![3] };
+    let b = Pair { more: 2.5, r#type: [1, 2], b: vec![3] };
+    let c = Pair { more: 0.5, r#type: [1, 2], b: vec![4] };
+    let round = Round::default();
+    format!(
+        "{a:?} {} {} {:?} {:?} {} {round:?} {} {:?} {}",
+        a == b,
+        a == c,
+        a.partial_cmp(&c),
+        c.cmp(&b),
+        hash(&a) == hash(&b),
+        round == Round(0, "x".to_string()).clone(),
+        Unit::Unit.clone(),
+        Unit::Other(1) == Unit::Other(2),
+    )
 }
 
 // `#[test]` is an attribute that is gone once it had its turn, and the others are not.

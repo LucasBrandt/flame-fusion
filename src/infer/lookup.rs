@@ -154,6 +154,13 @@ fn rank(kind: SelfKind) -> usize {
     }
 }
 
+// The methods of Iterator that take it as it is.
+const BY_VALUE: [&str; 47] = [
+    "count", "last", "step_by", "chain", "zip", "map", "for_each", "filter", "filter_map", "enumerate", "peekable", "skip_while", "take_while", "map_while", "skip", "take",
+    "scan", "flat_map", "flatten", "fuse", "inspect", "collect", "partition", "fold", "reduce", "max_by_key", "max_by", "min_by_key", "min_by", "rev", "unzip", "copied",
+    "cloned", "cycle", "sum", "product", "cmp", "partial_cmp", "eq", "ne", "lt", "le", "gt", "ge", "is_sorted", "is_sorted_by", "is_sorted_by_key",
+];
+
 // What rustc's search finds at one step.
 pub(super) enum Step {
     Found(usize, Ty, bool, Option<Ty>), // see by_rule
@@ -167,6 +174,7 @@ impl Cx {
             Some(ids) if self.only_of.get() != "" && crate::parser::std_trait_of(name) == self.only_of.get() => {
                 ids.iter().copied().filter(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == self.only_of.get()).collect()
             }
+            Some(ids) if *self.hides.borrow() == key => ids.iter().copied().filter(|i| !self.sigs[*i].user || !self.sigs[*i].trait_name.is_empty()).collect(),
             Some(ids) => ids.clone(),
             None if self.unread.contains(name) => std::panic::resume_unwind(Box::new(Missing(name.to_string()))),
             None => Vec::new(),
@@ -617,7 +625,7 @@ impl Cx {
         }
         let numbers = |i: &usize| {
             let of = &self.sigs[*i];
-            of.self_ty == s.self_ty && of.generics.is_empty() && of.params.first().is_some_and(|p| self.matches(p, arg, &mut HashMap::new()))
+            of.trait_name == "From" && of.self_ty == s.self_ty && of.generics.is_empty() && of.params.first().is_some_and(|p| self.matches(p, arg, &mut HashMap::new()))
         };
         let found: Vec<usize> = self.under(&key_of(&s.self_ty), "from").into_iter().filter(numbers).collect();
         if found.len() > 1 && found.contains(&id) { found } else { Vec::new() }
@@ -1518,6 +1526,35 @@ impl Cx {
 
     // As rustc does it, a trait that is not in scope has no methods. Should that lead nowhere (what
     // macros write has scopes of its own), then any will do.
+    // Is all that is known of `t` that it is a T, or an `impl Clone`?
+    pub(super) fn is_only_bounds(&self, t: &Ty) -> bool {
+        self.tag_of(t).is_some_and(|tag| !tag.contains('=') && !tag.contains("::"))
+    }
+
+    // Are the methods that the type itself has not what `x.name()` is about, for an x of type `t`?
+    pub(super) fn passes_own(&self, t: &Ty, name: &str, edition: usize) -> bool {
+        let of = self.shallow(&strip(&self.shallow(t)));
+        let ids = self.methods.get(&format!("{}::{}", key_of(&of), name));
+        let own: Vec<usize> = ids.into_iter().flatten().copied().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name.is_empty()).collect();
+        if own.is_empty() {
+            return false;
+        }
+        if self.is_only_bounds(t) {
+            return true;
+        }
+        // What takes an x comes before what takes an `&x`: `x.into()` is Into's, though x has an `fn into(&self)`.
+        let by_value = !is_borrow(&self.shallow(t)) && !own.iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
+        by_value && match name {
+            "into" => true,
+            "try_into" => edition >= 2021,
+            "into_iter" => self.implements(&of, "IntoIterator") || self.implements(&of, "Iterator"),
+            "into_future" => self.implements(&of, "Future"),
+            "clamp" => self.implements(&of, "Ord"),
+            "max" | "min" => self.implements(&of, "Ord") || self.implements(&of, "Iterator"),
+            _ => BY_VALUE.contains(&name) && self.implements(&of, "Iterator"),
+        }
+    }
+
     pub(super) fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
         let mut promised = HashSet::new();
         for b in self.tag_of(ty).map(|tag| self.promises(&strip_tag(&tag))).unwrap_or_default() {

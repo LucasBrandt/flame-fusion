@@ -9,7 +9,7 @@ use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, Tok, T};
 use crate::macros::{caller, punct, settle, whole_operand, EXACT};
-use crate::modules::{group_end, item_at, visibility};
+use crate::modules::{group_end, item_at, off_inside, visibility};
 use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
 use crate::tokens::KEYWORDS;
@@ -335,13 +335,22 @@ impl Parser {
             }
             let derived = had.iter().any(|a| a.name == "derive");
             let before = if derived { shape_of(&toks[start..end].to_vec(), &cfgs) } else { None };
+            let out = self.run_proc(id, Some(strip_brackets(&a.args)), rest);
             let mut made = Vec::new();
+            if derived && (before.is_none() || shape_of(&out, &cfgs) != before) {
+                // They have seen it as it was.
+                let item = configured(&toks[start..end].to_vec(), &cfgs);
+                made.extend(out);
+                for d in had.iter().filter(|a| a.name == "derive").flat_map(|a| a.args.iter()).filter(|t| t.kind == T::Ident && !["std", "core", "fmt", "cmp", "clone", "marker", "hash", "default"].contains(&t.text.as_str())) {
+                    match crate::derived::derived(&item, &d.text, self.mods.krate) {
+                        Some(code) => made.extend(code),
+                        None => die(line, &format!("`{}` derived above a macro that changes the item is not supported; put it below", d.text)),
+                    }
+                }
+                return Ran::Made(made, end);
+            }
             for t in had {
                 written(t, line, &mut made);
-            }
-            let out = self.run_proc(id, Some(strip_brackets(&a.args)), rest);
-            if derived && (before.is_none() || shape_of(&out, &cfgs) != before) {
-                die(line, "a derive above a macro that changes the item is not supported; put it below");
             }
             made.extend(out);
             return Ran::Made(made, end);
@@ -634,7 +643,7 @@ impl Parser {
             }
             let it = found.unwrap();
             i = it.end;
-            if attrs.off {
+            if attrs.off || off_inside(toks, at, &self.mods.crates[self.mods.krate].cfgs) {
                 continue;
             }
             let begin = out.len();
