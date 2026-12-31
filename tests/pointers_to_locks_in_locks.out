@@ -1,0 +1,7 @@
+5
+Mutex { data: Mutex(5), poisoned: false, .. }
+5
+6 6
+Mutex(5)
+9
+RefMut(3)

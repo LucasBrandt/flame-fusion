@@ -1,0 +1,28 @@
+Kernel own_types_called_like_guards::Ref
+own_types_called_like_guards::RefMut own_types_called_like_guards::MutexGuard own_types_called_like_guards::RwLockReadGuard<u8>
+own_types_called_like_guards::RwLockWriteGuard<'_, '_, i32> own_types_called_like_guards::PeekMut<3>
+own_types_called_like_guards::Drain own_types_called_like_guards::Iter<own_types_called_like_guards::Chars> own_types_called_like_guards::Guard
+core::option::Option<alloc::vec::Vec<own_types_called_like_guards::Ref>>
+dyn own_types_called_like_guards::inner::Ref own_types_called_like_guards::inner::deep::MutexGuard<'_>
+core::option::Option<own_types_called_like_guards::RefMut>
+core::cell::Ref<'_, i32> own_types_called_like_guards::Ref
+std::sync::poison::mutex::MutexGuard<'_, u8>
+(own_types_called_like_guards::MutexGuard, std::sync::poison::rwlock::RwLockReadGuard<'_, own_types_called_like_guards::Ref>)
+guard of 1 1!
+own User(3)
+User(2) MutexGuard(5) (own_types_called_like_guards::Ref, own_types_called_like_guards::MutexGuard)
+1 RefMut (core::cell::Ref<'_, i32>, own_types_called_like_guards::RefMut)
+false false
+deref_mut
+deref
+deref
+3 Some(3)
+0
+Kernel User(9) 4
+MutexGuard(8) RwLockReadGuard { v: MutexGuard(8) }
+RwLockWriteGuard(1, 2)
+Ref(1) own_types_called_like_guards::main::Ref
+Ref(2) core::cell::Ref<'_, own_types_called_like_guards::main::Ref>
+MutexGuard("x")
+drop own_types_called_like_guards::Iter<i32>
+drop Guard [1, 2, 3]

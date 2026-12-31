@@ -1070,6 +1070,12 @@ module Rust
       halves = yield(from ? guard : guard.v).zip(to).map { |x, place| new(place ? x : Within.new(x), guard) { guard.release if (left -= 1) == 0 } }
       Tuple.new(halves)
     end
+    # Another guard takes this one's place. (Where that is stays the same.)
+    def replace(other)
+      @cell, @from, @release = other.instance_eval { [@cell, @from, @release] }
+      self
+    end
+
     def forget = (@release = nil)
     def abandon = @cell.respond_to?(:abandon) && @cell.abandon
 

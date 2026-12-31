@@ -149,6 +149,25 @@ module Rust
 
     def bytes(_) = unknown("cannot look at the bytes of `#{@name}`")
 
+    OPEN = %w[RefCell Mutex RwLock Guard].freeze # what is in these is right below them
+    HOLDERS = [*OPEN, *%w[Cell UnsafeCell OnceCell OnceLock]].freeze
+    GUARDS = %w[Ref RefMut PeekMut MutexGuard RwLockReadGuard RwLockWriteGuard].freeze
+
+    # Which cells, locks and guards this is, one in the other, as far as they are seen from outside. See `Ptr.itself?`.
+    def layers
+      @layers ||= [].tap do |names|
+        rest = @name
+        loop do
+          rest = rest.sub(/\A(?:&(?:mut )?|(?:Box|Pin|AssertUnwindSafe|SyncView)<)+/, "") # there is nothing to see of these
+          kind = rest[/\A\w+(?=<)/]
+          kind = "Guard" if GUARDS.include?(kind)
+          names << kind if HOLDERS.include?(kind)
+          break unless OPEN.include?(kind)
+          rest = rest[rest.index("<") + 1..]
+        end
+      end
+    end
+
     # A closure that holds nothing leaves nothing in memory, but one of them is like the other.
     def met(x)
       raise Unsupported, "several closures of one type that own something without a size" if @only && x.instance_variable_get(:@cleanup)
@@ -1813,10 +1832,10 @@ module Rust
           mem.home = [whole, at] if at
         end
         new(mem, 0, type)
-      when Guard then of(x.cell, type)
+      when Guard then itself?(x, type) ? new(Mem.root(x, type, Cell.new(x)), 0, type) : of(x.cell, type)
       when AtomicView then of(x.instance_variable_get(:@cell), type)
       when CellView then of(x.instance_variable_get(:@place), type)
-      when Mutex, RwLock then itself?(x, type.name) ? new(Mem.root(x, type, Cell.new(x)), 0, type) : of(x.inside, type)
+      when Mutex, RwLock then itself?(x, type) ? new(Mem.root(x, type, Cell.new(x)), 0, type) : of(x.inside, type)
       # `&UnsafeCell<[i32]>`: a pointer to what is inside needs the length, and the list keeps its place.
       when ->(c) { type.is_a?(SliceType) && c.is_a?(Cellular) && c.v.is_a?(Array) } then of(x.v, type)
       when Slice
@@ -1832,7 +1851,7 @@ module Rust
         raise Unsupported, "a reference to a `#{type.name}` that has not been written yet" if x.nil? && type.is_a?(OpaqueType) && type.in_place? && type.size != 0
         return type.pointer_to(x) if type.tail
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
-        return new(Mem.inside(x) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if (x.is_a?(Cell) || x.is_a?(Ref)) && !(type.is_a?(WrapType) && type.wraps?(x)) && !(type.is_a?(OpaqueType) && itself?(x, type.name))
+        return new(Mem.inside(x) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if (x.is_a?(Cell) || x.is_a?(Ref)) && !(type.is_a?(WrapType) && type.wraps?(x)) && !itself?(x, type)
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
         return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && IMMEDIATE.none? { |c| c === x }
         # Only the value is left of this reference.
@@ -1840,10 +1859,21 @@ module Rust
       end
     end
 
-    # Is this RefCell what the type says, and not just where something of that type is, like the RefCell in another one?
-    def self.itself?(x, name)
-      return false unless x.is_a?(Cellular) && name.start_with?(own = "#{x.class.name.delete_prefix("Rust::")}<")
-      !x.v.is_a?(Cellular) || itself?(x.v, name[own.size...-1])
+    # Is this RefCell, lock or guard what the type says, and not just where something of that type is, like the RefCell in another one?
+    # Both are asked what is in what: a `Mutex<RefMut<i32>>` is `["Mutex", "Guard"]`.
+    def self.itself?(x, type)
+      type.is_a?(OpaqueType) && (names = type.layers).any? && layers(x) == names
+    end
+
+    def self.layers(x)
+      names = []
+      while x.is_a?(Cellular)
+        kind = x.class.name.delete_prefix("Rust::")
+        names << kind if OpaqueType::HOLDERS.include?(kind)
+        break unless OpaqueType::OPEN.include?(kind)
+        x = x.v
+      end
+      names
     end
 
     # What C passes to a main.

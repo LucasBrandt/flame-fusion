@@ -1,0 +1,29 @@
+a 2
+b 6
+c [1, 2]
+d 8 false
+e 11 true
+f true
+g false
+h 22
+i RefCell { value: 22 }
+j true in a mutex
+k true
+l 22 true
+m true
+n in a mutex
+o 3
+p true
+q 4
+r Some(4)
+s b1 a2
+t false true
+u RefCell { value: "a2" } RefCell { value: "b1" }
+u b13 true false
+u a2 false true
+u [5, 22] true
+u true false
+v Some(3) 16
+w 1 z
+x true
+drop in a mutex

@@ -49,7 +49,13 @@ impl Homes {
 
     // How many lifetimes the type of that name has.
     pub fn free_in(&self, name: &str) -> usize {
-        self.lifetimes.get(name).copied().unwrap_or_else(|| find_home(name).map_or(0, |(_, n)| n))
+        let theirs = || if self.own_path(name).is_some() { 0 } else { find_home(name).map_or(0, |(_, n)| n) };
+        self.lifetimes.get(name).copied().unwrap_or_else(theirs)
+    }
+
+    // Where a type is that std does not have. The program or a crate may call one what std calls one of its own.
+    fn own_path(&self, name: &str) -> Option<&String> {
+        self.paths.get(name).filter(|p| !name.starts_with("std::") && !p.starts_with("std::"))
     }
 
     // The path in front of what a method of this impl declares, for an impl in module `here`.
@@ -478,9 +484,8 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
             let own = n.strip_prefix("dyn ").unwrap_or(n);
             let own = homes.public(own);
             let home = std_home(own);
-            let mut path = match homes.paths.get(own) {
-                // A type of the program's may have the name of one of std's.
-                Some(p) if home.is_empty() || !own.starts_with("std::") && !p.starts_with("std::") => p.clone(),
+            let mut path = match homes.own_path(own).or(homes.paths.get(own).filter(|_| home.is_empty())) {
+                Some(p) => p.clone(),
                 _ if home.is_empty() => own.to_string(),
                 _ => format!("{}::{}", home, if own == "FmtError" { "Error" } else { if own == "ArcWeak" { "Weak" } else { &own[own.rfind("::").map(|i| i + 2).unwrap_or(0)..] } }),
             };
