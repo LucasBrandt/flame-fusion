@@ -1,0 +1,3 @@
+macro_rules! k { ($($k:tt)*) => { $( println!("{} | {} | {} | {} | {}", stringify!($k.$k), stringify!($k . $k), stringify!($k. $k), stringify!(. $k), stringify!(.$k)); )* } }
+macro_rules! f { ($i:ident $l:literal $p:path, $t:ty, $k:tt, $k2:tt) => { println!("{} | {} | {} | {} | {}", stringify!(.$i . $i), stringify!(.$l), stringify!(.$p . $p), stringify!(.$t), stringify!(. $t)); println!("{}|{}|{}|{}", stringify!($k $p), stringify!($k $i), stringify!($k $l), stringify!($k2 $p $k2 $k)); } }
+fn main() { k!(x 5 1.5 (a) [a] "s" + . , ; :: 'a #  ! fn _); f!(i 5 a::b, u8, k, j ); f!(i 5 b, u8, 5, fn); println!("{}", stringify!(a . b . (c) . 1 . + d .. e)); }

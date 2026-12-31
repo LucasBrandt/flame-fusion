@@ -749,7 +749,15 @@ pub fn is_hidden(t: &Tok) -> bool {
 
 // Takes out hidden brackets that the parser has no use for: those, and any around a single token.
 pub fn settle(toks: &[Tok]) -> Vec<Tok> {
-    unwrap_lone(toks.iter().filter(|t| t.suffix != EXACT).cloned())
+    let mut out: Vec<Tok> = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        if t.suffix != EXACT {
+            out.push(t.clone());
+        } else if let (")", false, Some(last)) = (t.text.as_str(), i > 0 && toks[i - 1].suffix == EXACT, out.last_mut()) {
+            last.gap = true; // Something may follow a fragment closely, but that is not where it ended.
+        }
+    }
+    unwrap_lone(out.into_iter())
 }
 
 pub fn unwrap_lone(toks: impl Iterator<Item = Tok>) -> Vec<Tok> {

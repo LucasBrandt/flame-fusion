@@ -97,11 +97,14 @@ fn spaced_after(last: &Tok, next: &Tok) -> bool {
 
 pub fn spaced(a: &Tok, b: &Tok) -> bool {
     // Words that a macro put next to each other never run together.
-    if a.kind == T::Ident && b.kind == T::Ident {
+    if a.kind == T::Ident && b.kind == T::Ident && (b.whole == 0 || a.gap) {
         return true;
     }
-    if !a.gap || is(a, ".") || is_comment(a) && a.text.starts_with("//") {
+    if !a.gap || is_comment(a) && a.text.starts_with("//") {
         return false;
+    }
+    if is(a, ".") {
+        return b.kind == T::Punct && !["(", "[", "{", ")", "]", "}", "$"].contains(&b.text.as_str());
     }
     if b.whole > 0 {
         return true;

@@ -134,23 +134,32 @@ fn read(next: &mut usize) -> TokenStream {
                 let close = Span::token(*next - 1);
                 trees.push(TokenTree::Group(Group { delimiter: Delimiter::of(kind), stream, open: span, close, taken: false }));
             }
-            _ => return TokenStream { kept: trees.len(), trees: Rc::new(trees), from, to: at },
+            _ => {
+                let copied = if trees.is_empty() { Vec::new() } else { vec![Copied { at: 0, len: trees.len(), from, to: at }] };
+                return TokenStream { trees: Rc::new(trees), copied };
+            }
         }
     }
 }
 
-// `from..to` are the numbers of the compiler's own tokens that the first `kept` of these are a copy of.
 #[derive(Clone)]
 pub struct TokenStream {
     trees: Rc<Vec<TokenTree>>,
-    kept: usize,
+    copied: Vec<Copied>, // the parts that came as a stream, not tree by tree
+}
+
+// `len` of the trees, from `at` on, are the compiler's own tokens with the numbers `from..to`, which know what came behind them.
+#[derive(Clone)]
+struct Copied {
+    at: usize,
+    len: usize,
     from: usize,
     to: usize,
 }
 
 impl TokenStream {
     pub fn new() -> TokenStream {
-        TokenStream { trees: Rc::new(Vec::new()), kept: 0, from: 0, to: 0 }
+        TokenStream { trees: Rc::new(Vec::new()), copied: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -158,7 +167,7 @@ impl TokenStream {
     }
 
     fn of(trees: Vec<TokenTree>) -> TokenStream {
-        TokenStream { trees: Rc::new(trees), kept: 0, from: 0, to: 0 }
+        TokenStream { trees: Rc::new(trees), copied: Vec::new() }
     }
 
     // More may come after what is there.
@@ -167,10 +176,16 @@ impl TokenStream {
     }
 
     fn write(&self, out: &mut String) {
-        if self.from < self.to {
-            out.push_str(&format!("={} {}\n", self.from, self.to));
-        }
-        for t in self.trees.iter().skip(self.kept) {
+        let mut copied = self.copied.iter().peekable();
+        let mut i = 0;
+        while i < self.trees.len() {
+            if let Some(c) = copied.next_if(|c| c.at == i) {
+                out.push_str(&format!("={} {}\n", c.from, c.to));
+                i += c.len;
+                continue;
+            }
+            let t = &self.trees[i];
+            i += 1;
             match t {
                 TokenTree::Ident(i) => {
                     out.push('i');
@@ -275,6 +290,8 @@ impl Extend<TokenStream> for TokenStream {
             if self.trees.is_empty() {
                 *self = s;
             } else if !s.trees.is_empty() {
+                let at = self.trees.len();
+                self.copied.extend(s.copied.iter().map(|c| Copied { at: at + c.at, ..c.clone() }));
                 self.change().extend(s.trees.iter().cloned());
             }
         }

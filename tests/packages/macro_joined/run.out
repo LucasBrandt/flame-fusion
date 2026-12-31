@@ -1,0 +1,87 @@
+1+2 [1+2] Vec<i32> (Vec<i32>)name (name)5 {5}k.k! a::b (a::b){z} ({z})Some(_)
+(Some(_))pub (pub)'q ('q)'q
+1+2 1+2 Vec<i32> Vec<i32> name name 5 5 k ka::b a::b {z} {z} Some(_) Some(_)
+pub pub 'q 'q
+1+2 1+2 Vec<i32> Vec<i32> (x)name (x)5 5 (x)k(x).a::b (x)a::b a::b {z} {z}
+(x)Some(_) (x)Some(_) pub (x)pub 'q (x)'q
+1+2 1+2 Vec<i32> Vec<i32> (x)name (x)5 5 (x)k(x).a::b (x)a::b a::b {z} {z}
+(x)Some(_) (x)Some(_) pub (x)pub 'q (x)'q
+1+2, 1+2, name; Vec<i32>.a name ! (x)1+2 = Vec<i32> ! (x)+ 1+2 + name +
+Vec<i32> + Vec<i32> + (x)
+1 + 2 [1 + 2] Vec<i32> (Vec<i32>)name (name)5 {5}+ . + ! a::b (a::b){z}
+({z})Some(_) (Some(_))pub(crate) (pub(crate))'q ('q)'q
+1 + 2 1 + 2 Vec<i32> Vec<i32> name name 5 5 + + a::b a::b {z} {z} Some(_)
+Some(_) pub(crate) pub(crate) 'q 'q
+1 + 2 1 + 2 Vec<i32> Vec<i32> (x)name (x)5 5 (x)+ (x).a::b (x)a::b a::b {z}
+{z} (x)Some(_) (x)Some(_) pub(crate) (x)pub(crate) 'q (x)'q
+1 + 2 1 + 2 Vec<i32> Vec<i32> (x)name (x)5 5 (x)+ (x).a::b (x)a::b a::b {z}
+{z} (x)Some(_) (x)Some(_) pub(crate) (x)pub(crate) 'q (x)'q
+1 + 2, 1 + 2, name; Vec<i32>.a name ! (x)1 + 2 = Vec<i32> ! (x)+ 1 + 2 + name
++ Vec<i32> + Vec<i32> + (x)
+a < = b m!(q) n!(q) k! (r)
+a b c   a|b|c
+a b c
+a b c
+a b c a b c a b c
+x a <b <c <   x|a|<Joint|b|<Joint|c|<Joint
+a b b a
+f(a).b b(1)+ = 2
+a{ f(a).b b(1)+ = 2 } b
+f(x).y()   f|(x)|.Alone|y|()
+f(x).y()
+f(x).y()
+f(x).y()f(x).y()f(x).y()
+x f <(x) <.y <() <   x|f|<Joint|(x)|<Joint|.Alone|y|<Joint|()|<Joint
+f(x) (x) f
+f(a).b(x) (1)+ = 2
+f{ f(a).b(x) (1)+ = 2 } (x)
+f(x).y()   f|(x)|.Alone|y|()
+f(x).y()
+f(x).y()
+f(x).y()f(x).y()f(x).y()
+x f <(x) <.y <() <   x|f|<Joint|(x)|<Joint|.Alone|y|<Joint|()|<Joint
+f(x) (x) f
+f(a).b(x) (1)+ = 2
+f { f(a).b(x) (1)+ = 2 } (x)
+a < = b - > c < < =   a|<Alone|=Alone|b|-Alone|>Alone|c|<Alone|<Alone|=Alone
+a <= b-> c<<=
+a <= b-> c<<=
+a <= b-> c<<=a <= b-> c<<=a <= b-> c<<=
+x a < <= b <- <> c << << <= <   x|a|<Alone|<Joint|=Alone|b|<Joint|-Alone|<Joint|>Alone|c|<Joint|<Alone|<Joint|<Alone|<Joint|=Alone|<Joint
+a <= b = b a <
+f(a).b = b(1)+ = 2
+a <{ f(a).b = b(1)+ = 2 } = b
+a < = b - > c : : d 'l & & e   a|<Alone|=Alone|b|-Alone|>Alone|c|:Alone|:Alone|d|'Joint|l|&Alone|&Alone|e
+a <= b- > c:: d'l&& e
+a <= b- > c:: d'l&& e
+a <= b- > c:: d'l&& e a <= b- > c:: d'l&& e a <= b- > c:: d'l&& e
+x a < <= b <- <> c <: <: d <'l <& <& e <   x|a|<Alone|<Joint|=Alone|b|<Joint|-Alone|<Joint|>Alone|c|<Joint|:Alone|<Joint|:Alone|d|<Joint|'Joint|l|<Joint|&Alone|<Joint|&Alone|e|<Joint
+a <= b = b a <
+f(a).b = b(1)+ = 2
+a <{ f(a).b = b(1)+ = 2 } = b
+#[x] m! m! { y }; 1.5 "s", , $z   #Alone|[x]|m|!Alone|m|!Alone|{ y }|;Alone|1.5|"s"|,Alone|,Alone|$Alone|z
+#[x]m!m!{ y };1.5"s",,$z
+#[x]m!m!{ y };1.5"s",,$z
+#[x]m!m!{ y };1.5"s",,$z#[x]m!m!{ y };1.5"s",,$z#[x]m!m!{ y };1.5"s",,$z
+x # <[x] <m! <m! <{ y } <; <1.5 <"s", <, <$ <z <   x|#Alone|<Joint|[x]|<Joint|m|!Alone|<Joint|m|!Alone|<Joint|{ y }|<Joint|;Alone|<Joint|1.5|<Joint|"s"|,Alone|<Joint|,Alone|<Joint|$Alone|<Joint|z|<Joint
+#[x] [x] #
+f(a).b [x] (1)+ = 2
+#{ f(a).b [x] (1)+ = 2 } [x]
+q b r, r   q|b|r|,Alone|r
+q b r,r
+q b r,r
+q b r,r q b r,r q b r,r
+x q <b <r <, <r <   x|q|<Joint|b|<Joint|r|<Joint|,Alone|<Joint|r|<Joint
+q b b q
+f(a).b b(1)+ = 2
+q { f(a).b b(1)+ = 2 } b
+1 + 2 Vec<i32> x(y) z   1 + 2|Vec<i32>|x|(y)|z
+1 + 2 Vec<i32> x(y) z
+1 + 2 Vec<i32> x(y) z
+1 + 2 Vec<i32> x(y) z1 + 2 Vec<i32> x(y) z1 + 2 Vec<i32> x(y) z
+x 1 + 2 <Vec<i32> <x(y) z <   x|1 + 2|<Joint|Vec<i32>|<Joint|x|(y)|z|<Joint
+1 + 2 Vec<i32> Vec<i32> 1 + 2
+f(a).b Vec<i32> (1)+ = 2
+1 + 2 { f(a).b Vec<i32> (1)+ = 2 } Vec<i32>
+7
+4

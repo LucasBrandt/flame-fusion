@@ -328,7 +328,10 @@ impl Bridge {
                     one_line(&tokens_text(&with_comments(toks)))
                 }
                 "lex" => match lexed(&rest.replace("\r", "\n"), &at) {
-                    Ok(toks) => {
+                    Ok(mut toks) => {
+                        if let Some(last) = toks.last_mut() {
+                            last.gap = true; // nothing came right behind it
+                        }
                         let mut out = format!("{}\n", self.table.len());
                         self.send(toks, &mut out);
                         out.trim_end().to_string()
@@ -410,8 +413,17 @@ impl Bridge {
             let (place, text) = line[1..].split_once(' ').unwrap();
             if kind == '=' {
                 let (from, to): (usize, usize) = (place.parse().unwrap(), text.parse().unwrap());
-                out.extend(settle(&self.table[from..to]));
-                joint = false;
+                let mut toks = settle(&self.table[from..to]);
+                if let (true, Some(last), Some(first)) = (joint, out.last_mut(), toks.first()) {
+                    let both = format!("{}{}", last.text, first.text);
+                    if first.kind == T::Punct && JOINED.contains(&both.as_str()) {
+                        last.text = both;
+                        last.gap = first.gap;
+                        toks.remove(0);
+                    }
+                }
+                out.extend(toks);
+                joint = out.last().is_some_and(|t| t.kind == T::Punct && !t.gap && !bracket(t) && !is_hidden(t));
                 continue;
             }
             let (at, names) = place.split_once('/').unwrap_or((place, place));
@@ -419,6 +431,9 @@ impl Bridge {
             let scope = &self.table[names.parse::<usize>().unwrap()];
             let mut t = Tok { kind: T::Punct, line: from.line, col: from.col, krate: scope.krate, edition: scope.edition, mark: scope.mark, gap: true, ..Tok::default() };
             let was_joint = std::mem::replace(&mut joint, false);
+            if let ('>' | 'N', Some(last)) = (kind, out.last_mut().filter(|t| !t.suffix.starts_with('~') || t.text != "(")) {
+                last.gap = true; // whatever comes next is not in there
+            }
             match kind {
                 'i' => {
                     t.kind = T::Ident;
