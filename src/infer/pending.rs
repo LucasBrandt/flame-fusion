@@ -45,9 +45,28 @@ impl Cx {
         }
     }
 
+    // What is known by now of what became a trait object. It has to have that trait.
+    pub(super) fn solve_objects(&mut self) {
+        for (v, t) in std::mem::take(&mut self.objects) {
+            if self.known(&Ty::Var(v)) { self.unify(&t, &Ty::Var(v)) } else { self.objects.push((v, t)) }
+        }
+    }
+
+    // Nothing but a trait object is known of `t`, and now somebody asks something of it: then it is one, `?Sized` as it is.
+    pub(super) fn settle_object(&mut self, t: &Ty) -> bool {
+        let Ty::Var(v) = self.shallow(t) else { return false };
+        let Some(i) = self.objects.iter().position(|(x, _)| self.shallow(&Ty::Var(*x)) == Ty::Var(v)) else { return false };
+        let (_, object) = self.objects.remove(i);
+        self.unify(&Ty::Var(v), &object);
+        true
+    }
+
     pub(super) fn solve_pending(&mut self) {
         if !self.turned.is_empty() {
             self.solve_turned(false);
+        }
+        if !self.objects.is_empty() {
+            self.solve_objects();
         }
         let mut rounds = 0;
         while !self.pending.is_empty() && rounds < 6 {

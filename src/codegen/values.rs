@@ -33,7 +33,7 @@ pub(super) fn cell_of_object(have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
         return cell_of_object(&a[0], &b[0]);
     }
     let (x, y) = (peel(&a[0]), peel(&b[0]));
-    let turns = ["RefCell", "Mutex", "RwLock"].contains(&n.as_str()) && con_name(&y).starts_with("dyn ") && !con_name(&x).starts_with("dyn ") && !matches!(y, Ty::Ref(_) | Ty::RefMut(_));
+    let turns = ["RefCell", "Mutex", "RwLock", "Cell", "UnsafeCell"].contains(&n.as_str()) && con_name(&y).starts_with("dyn ") && !con_name(&x).starts_with("dyn ") && !matches!(y, Ty::Ref(_) | Ty::RefMut(_));
     if turns { Some((x, y)) } else { None }
 }
 
@@ -554,49 +554,58 @@ impl Gen {
         if let Some(t) = pinned.filter(|t| !is_dyn(t)).filter(|t| unnamed(t) != *t || is_mark(t, "closure") || is_mark(t, "fnitem")) {
             return self.object(&s, &t, &con("dyn Any"));
         }
+        if is_con(&want, "Iter") && !self.std_args.contains(&e.id) && !payload(&want).get(1).is_some_and(|x| is_con(x, "boxed")) {
+            self.refuse_unseen(&have, "impl Iterator", e.line); // it goes behind an `impl Iterator`
+        }
+        let s = self.made_into(s, &have, &want, e.line);
+        if self.own_ways && is_con(&want, "Iter") && !s.ends_with(".boxed") { self.housed(s, &have) } else { s }
+    }
+
+    fn made_into(&mut self, s: String, have: &Ty, want: &Ty, line: usize) -> String {
         if have == want {
             return s;
         }
-        if let (Ty::Con(n, a), Ty::Con(m, b)) = (&have, &want) {
+        if let (Ty::Con(n, a), Ty::Con(m, b)) = (have, want) {
+            if n == m && ["Cell", "RefCell", "UnsafeCell"].contains(&n.as_str()) {
+                // A `Cell<&Circle>` as a `Cell<&dyn Shape>`: it is what is in there that becomes the object.
+                let inside = self.made_into("x".to_string(), &a[0], &b[0], line);
+                return if inside == "x" { s } else { format!("{}.recast {{ |x| {} }}", atom(&s), inside) };
+            }
             if n == "std::BoxIn" && n == m && !is_slice(&a[0]) && is_slice(&b[0]) {
-                let c = self.cx.callee(&have, "into_slice", &Vec::new()).unwrap();
+                let c = self.cx.callee(have, "into_slice", &Vec::new()).unwrap();
                 return format!("{}.{}", atom(&s), self.name_ref(&c));
             }
         }
         // What goes into a Box::new is wanted as what the Box is to hold.
-        let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
-        if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {
+        let inside = matches!(want, Ty::Con(n, _) if n.starts_with("dyn "));
+        if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(have), behind(want)) } {
             if con_name(&b) == "dyn Debug" {
-                self.refuse_shapeless(&a, e.line);
+                self.refuse_shapeless(&a, line);
             }
             // A Box or an Arc as a trait object: its own impl, not that of what is in it.
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
                 // (A kept Box around it is a cell with it in it; but one that goes into an `Rc::new` is itself what is in there.)
-                let s = if is_held(&have) && !inside { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) };
+                let s = if is_held(have) && !inside { s } else { self.as_held(s, &a, Some(have).filter(|_| !inside)) };
                 return self.object(&s, &a, &b);
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
             // And a `&Box<T>`, if there is an impl for references.
             if let (Ty::Ref(x) | Ty::RefMut(x), true) = (&a, object) {
                 if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.has_impl(&a, &name[4..]) {
-                    let s = if is_held(&have) { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) };
+                    let s = if is_held(have) { s } else { self.as_held(s, &a, Some(have).filter(|_| !inside)) };
                     return self.object(&s, &a, &b);
                 }
             }
         }
-        if let (true, Some(a), Some(b)) = (self.cx.low && !self.cx.holds_boxes, behind(&have), behind(&want)) {
+        if let (true, Some(a), Some(b)) = (self.cx.low && !self.cx.holds_boxes, behind(have), behind(want)) {
             let a = if is_mark(&a, "Pin") { peel_one(&a) } else { a };
             if is_mark(&a, "Box") && !is_own(&b) && self.is_placed(&b) && peel(&a) == peel(&b) {
                 self.found.want("boxes".to_string()); // the place of the Box is not that of what is in it
             }
         }
-        if is_con(&want, "Iter") && !self.std_args.contains(&e.id) && !payload(&want).get(1).is_some_and(|x| is_con(x, "boxed")) {
-            self.refuse_unseen(&have, "impl Iterator", e.line); // it goes behind an `impl Iterator`
-        }
-        let s = self.coerce(s, &peel(&have), &peel(&want));
-        if self.own_ways && is_con(&want, "Iter") && !s.ends_with(".boxed") { self.housed(s, &have) } else { s }
+        self.coerce(s, &peel(have), &peel(want))
     }
 
     // How the last field of a struct changes when that is what holds something turned into a trait object.
@@ -729,7 +738,14 @@ impl Gen {
             if con_name(&strip(&cur)).starts_with("dyn ") {
                 return s; // it was one all along, inside something
             }
-            return self.object(&s, &strip(&cur), &target);
+            let cell = matches!(&h, Ty::RefMut(x) if self.kind(x) == Kind::Value) && show(&cur) == show(&from);
+            let object = self.object(&s, &strip(&cur), &target);
+            if cell {
+                // Of a `&mut i32`, it is a cell that is given for the object, and that has none of the i32's methods.
+                let k = self.vtable(&strip(&cur), &object_trait(&target));
+                self.vtables[k].force = true;
+            }
+            return object;
         }
         s
     }
@@ -831,11 +847,13 @@ impl Gen {
             return key;
         }
         // `Rc<RefCell<L>>` as `Rc<RefCell<dyn Listener<E>>>`: the cell is still the same one.
-        let cell = if ["Rc", "RefCell", "Mutex", "RwLock"].contains(&name.as_str()) { cell_of_object(&strip(&h), &target) } else { None };
+        // (A `Cell<Box<L>>`, which reads the same, is a case for further down.)
+        let only_lent = ["Cell", "UnsafeCell"].contains(&name.as_str()) && matches!(want, Ty::Ref(_) | Ty::RefMut(_));
+        let cell = if only_lent || ["Rc", "RefCell", "Mutex", "RwLock"].contains(&name.as_str()) { cell_of_object(&strip(&h), &target) } else { None };
         if let Some((a, b)) = cell {
             if self.cx.is_user_trait(&con_name(&b)[4..]) {
                 let inside = if name == "Rc" { payload(&target)[0].clone() } else { target.clone() };
-                let how = if !is_con(&inside, "RefCell") { "lock " } else if name == "Rc" { "rc " } else { "" };
+                let how = if is_con(&inside, "Mutex") || is_con(&inside, "RwLock") { "lock " } else if name == "Rc" { "rc " } else { "" };
                 return self.object(&format!("\u{8}{}{}", how, s), &a, &b);
             }
         }

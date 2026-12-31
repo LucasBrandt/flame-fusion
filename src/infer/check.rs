@@ -407,7 +407,7 @@ impl Cx {
             // Going through it again would take twice as long for each call around it.
             let have = self.types[e.id].clone();
             if self.is_as_wanted(&have, want) {
-                self.unify(want, &have);
+                self.unify_as(want, &have);
                 return;
             }
         }
@@ -425,7 +425,7 @@ impl Cx {
                 let t = self.closure_type(e.id, t);
                 self.types[e.id] = t.clone();
                 self.direct = true;
-                self.unify(want, &t);
+                self.unify_as(want, &t);
                 self.direct = false;
             }
             ExprKind::Call(f, args) if args.len() == 1 && self.is_box_new(f) => {
@@ -461,26 +461,26 @@ impl Cx {
                 let t = self.boxed_ty(f, t);
                 self.expect.insert(args[0].id, unboxed_once(&t));
                 self.types[e.id] = t.clone();
-                self.unify(want, &t);
+                self.unify_as(want, &t);
             }
             // In `Box::new({ let a = A; a })` it is the Box that makes a trait object of it, once. (A closure wants to know what it is for.)
             ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) if self.is_object(want) && !ends_in_closure(e) => {
                 let t = self.infer(e);
                 self.types[e.id] = t.clone();
                 if !self.is_open_assoc(&t) {
-                    self.unify(want, &t);
+                    self.unify_as(want, &t);
                 }
             }
             ExprKind::Block(b) => {
                 let t = self.block(b, Some(want.clone()));
                 self.types[e.id] = t.clone();
-                self.unify(want, &t);
+                self.unify_as(want, &t);
             }
             // Any iterator will do, but it has to be the same type in every branch.
             ExprKind::If(_, _, _) | ExprKind::Match(_, _) if is_con(&self.shallow(want), "Iter") => {
                 let t = self.branches(e, None);
                 self.types[e.id] = t.clone();
-                self.unify(want, &t);
+                self.unify_as(want, &t);
             }
             ExprKind::If(_, _, _) | ExprKind::Match(_, _) => {
                 let t = self.branches(e, Some(want.clone()));
@@ -497,7 +497,7 @@ impl Cx {
                     }
                 }
                 let t = self.infer(e);
-                self.unify(want, &t);
+                self.unify_as(want, &t);
             }
             ExprKind::Array(items, is_vec) => {
                 let v = match self.shallow(&strip(&self.shallow(want))) {
@@ -509,7 +509,7 @@ impl Cx {
                 }
                 let t = array_ty(v, items.len(), *is_vec);
                 self.types[e.id] = t.clone();
-                self.unify(want, &t);
+                self.unify_as(want, &t);
             }
             ExprKind::Ref(is_mut, inner) => {
                 let w = match self.shallow(want) {
@@ -541,7 +541,7 @@ impl Cx {
                     _ => {
                         let t = self.infer(e);
                         let t = self.led_to(want, &t).unwrap_or(t);
-                        self.unify(want, &t);
+                        self.unify_as(want, &t);
                     }
                 }
             }
@@ -555,6 +555,8 @@ impl Cx {
                 // And nothing is a `dyn Shape` that is given for one: it becomes that in the Box.
                 let object = self.is_object(want);
                 let vague = is_con(self.bare(want), "Iter") || is_con(self.bare(want), "Future");
+                // (What a loop or a labelled block gives is what each `break` in it becomes.)
+                let direct = direct || !object && matches!(&e.kind, ExprKind::Loop(_, _) | ExprKind::Labeled(_, _));
                 if if vague { matches!(&e.kind, ExprKind::Method(_, name, _, _) if self.wrapped_by(want, name).is_some()) } else { direct } {
                     self.want = Some(want.clone());
                 }
@@ -571,7 +573,7 @@ impl Cx {
                     }
                 }
                 let t = self.led_to(want, &t).unwrap_or(t);
-                self.unify(want, &t);
+                self.unify_as(want, &t);
             }
         }
     }
@@ -746,7 +748,7 @@ impl Cx {
                 match els {
                     Some(b) => {
                         if !self.diverges(then) {
-                            self.unify(&out, &t);
+                            self.unify_as(&out, &t);
                         }
                         if self.expr_diverges(b) { self.infer(b); } else {
                             self.check(b, &out);

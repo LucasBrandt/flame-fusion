@@ -428,6 +428,24 @@ impl Cx {
         }
     }
 
+    // `let r: &dyn Shape = &x;`, where nobody knows yet what x is: something that has a size, and not a `dyn Shape`. So that waits. (rustc's
+    // coerce_unsized does the same for a type that has to be Sized. Of any other it says that it is the trait object: `settle_object`.)
+    pub(super) fn unify_as(&mut self, want: &Ty, have: &Ty) {
+        // (An `Iter` that is wanted itself is anything that can be iterated over; one behind something is a `dyn Iterator`.)
+        let vague = matches!(self.root(want), Ty::Con(n, _) if n == "Iter" || n == "Future");
+        let before = std::mem::replace(&mut self.as_object, !vague);
+        self.unify(want, have);
+        self.as_object = before;
+    }
+
+    fn is_unsized_object(&self, t: &Ty) -> bool {
+        match self.root(t) {
+            Ty::Con(n, args) if n == "also" || mark_of(n, args) == Mark::Quiet => self.is_unsized_object(&args[0]),
+            Ty::Con(n, _) => n.starts_with("dyn ") || n == "Iter" || n == "Future",
+            _ => false,
+        }
+    }
+
     // rustc has already accepted the program, so a mismatch here is a coercion, never a user
     // error. Learn what we can and move on.
     pub fn unify(&mut self, a: &Ty, b: &Ty) {
@@ -474,6 +492,7 @@ impl Cx {
                 }
             }
             (Ty::Var(x), _) => self.bind_var(*x, &tb),
+            (_, Ty::Var(y)) if self.as_object && self.kinds[*y] == 'a' && self.is_unsized_object(&ta) => self.objects.push((*y, ta)),
             (_, Ty::Var(y)) => self.bind_var(*y, &ta),
             _ if unmark(&a).is_some() || unmark(&b).is_some() => {
                 match (&a, &b) {
@@ -520,7 +539,8 @@ impl Cx {
             (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
             // `&mut x` where a raw pointer is wanted.
-            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !self.same_depth(p, &q[0]) => self.unify(p, &q[0]),
+            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) if n == "*ptr" && !self.same_depth(p, &q[0]) => self.unify(p, &q[0]),
+            (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !self.same_depth(p, &q[0]) => self.unify(&q[0], p),
             // `&mut list` where anything iterable will do: that goes over `&mut` items.
             (Ty::Con(n, xs), Ty::Ref(q) | Ty::RefMut(q)) if n == "Iter" && !is_con(&self.raw(q), "Iter") && self.item_of(&b).is_some() => {
                 let item = self.item_of(&b).unwrap();

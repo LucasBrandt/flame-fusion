@@ -1,0 +1,155 @@
+-- f1
+u32
+u32 4
+-- f2
+u32 4
+-- f3
+drop D 1 dyn coercions_say_little::Tr
+-- f4
+u32 4
+drop D 1 u32
+-- f5
+Box
+Box of Box of a u8
+-- f6
+u8
+Box of a u8
+-- f7
+alloc::boxed::Box<dyn coercions_say_little::Who>
+Box of a u8
+-- f8
+alloc::boxed::Box<dyn coercions_say_little::Who>
+Box of a u8
+-- f9
+alloc::boxed::Box<dyn coercions_say_little::Who>
+-- f10
+Box of a u8
+Box of Box of a String
+-- f11
+alloc::vec::Vec<u8>
+[]
+-- f12
+u32
+u32 4
+-- f13
+u32
+u32 4
+-- f14
+u32
+u32 4
+-- f15
+Box of a u8
+-- f16
+Box of a u8
+-- f18
+0
+0
+-- f20
+Box of a u8
+-- f21
+Box of a u8
+Box of a String
+-- f22
+u8
+String
+Box of Box of a u8
+Box of a u8
+Box of a String
+-- f23
+a u8
+-- f24
+a u8
+-- f25
+Box of a u8
+-- f26
+Box of a u8
+-- f27
+Box of a u8
+a u8
+-- f28
+Box of Box of a u8
+-- f29
+Box of a String
+-- f30
+Box of a String
+-- f31
+u8
+Box of a u8
+a String
+-- f32
+u8
+Box
+Box of Box of a u8
+-- f33
+u8
+Box of a u8
+-- f34
+u8
+Box of a u8
+-- f35
+Box of a u8
+Box of a String
+Box of Box of a u8
+-- f36
+Box of a u8
+Box of a u8
+-- f37
+Box of a u8
+-- f38
+u8
+Box of a u8
+-- f39
+u8
+Box of a u8
+-- f40
+a u8
+a String
+-- f41
+8
+-- f42
+u32
+0
+-- f43
+1
+-- f46
+core::ops::range::Range<u8>
+(0, Some(0))
+-- f48
+alloc::string::String
+abc
+-- f49
+alloc::vec::Vec<u8>
+alloc::vec::Vec<u8>
+-- f50
+alloc::string::String
+
+-- f51
+core::fmt::Error
+an error occurred when formatting an argument
+-- f52
+u16
+2
+-- f53
+u16
+true
+-- f54
+a u8
+u8
+a u8
+-- f55
+Box of a u8
+alloc::rcs::rc::Rc<alloc::boxed::Box<dyn coercions_say_little::Who>>
+a u8
+-- f56
+2
+abc
+-- f58
+Box of a u8
+8
+2
+-- f59
+a String
+2
+-- f60
+2
+a

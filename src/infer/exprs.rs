@@ -171,7 +171,7 @@ impl Cx {
                         match (&from, self.raw(&to[0])) {
                             // `a = &*(p as *const _ as *const _)`: other uses say what `_` is, or it is the same as before.
                             (_, Ty::Var(_)) if !same => self.casts.push((from, to[0].clone())),
-                            (_, Ty::Var(_)) | (Ty::Var(_), _) => self.unify(&from, &to[0]),
+                            (_, Ty::Var(_)) | (Ty::Var(_), _) => self.unify_as(&to[0], &from),
                             _ => {}
                         }
                     }
@@ -218,12 +218,12 @@ impl Cx {
             }
             ExprKind::Block(b) => self.block(b, None),
             ExprKind::Labeled(label, b) => {
-                let v = self.fresh();
+                let v = want.clone().unwrap_or_else(|| self.fresh());
                 self.loops.push((label.clone(), v.clone()));
-                let t = self.block(b, None);
+                let t = self.block(b, want);
                 self.loops.pop();
                 if !self.diverges(b) {
-                    self.unify(&v, &t);
+                    self.unify_as(&v, &t);
                 }
                 v
             }
@@ -254,7 +254,7 @@ impl Cx {
                 unit()
             }
             ExprKind::Loop(label, b) => {
-                let v = self.fresh();
+                let v = want.unwrap_or_else(|| self.fresh());
                 self.loops.push((label.clone(), v.clone()));
                 self.block(b, None);
                 self.loops.pop();
@@ -519,6 +519,7 @@ impl Cx {
             if is_mark(&own, "Box") || is_mark(&own, "AssertUnwindSafe") {
                 return peel_one(&own);
             }
+            self.settle_object(&t);
             if let Some(x) = contents(&t) {
                 return x;
             }
@@ -733,6 +734,7 @@ impl Cx {
     pub(super) fn field(&mut self, e: &Expr, t: &Ty, name: &str) -> Ty {
         if !self.known(t) {
             self.solve_pending();
+            self.settle_object(t);
         }
         if name == "_0" {
             // `AssertUnwindSafe(x).0`: in Ruby that is x all along.

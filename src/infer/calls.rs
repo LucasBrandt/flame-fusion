@@ -391,6 +391,7 @@ impl Cx {
         std::mem::swap(&mut self.casts, &mut other.casts);
         std::mem::swap(&mut self.froms, &mut other.froms);
         std::mem::swap(&mut self.turned, &mut other.turned);
+        std::mem::swap(&mut self.objects, &mut other.objects);
         std::mem::swap(&mut self.want, &mut other.want);
         std::mem::swap(&mut self.expect, &mut other.expect);
         std::mem::swap(&mut self.res, &mut other.res);
@@ -1532,6 +1533,13 @@ impl Cx {
             if !self.is_object(w) || !self.is_open_assoc(&i.ret) {
                 let w = self.before_unsizing(&i.callee, &i.ret, w);
                 self.unify(&i.ret, &w);
+            }
+        }
+        if last == "from" && sig.owner == "Rc" && !sig.user && args.len() == 1 && !is_mark(&self.raw(&i.params[0]), "Box") {
+            let t = self.infer(&args[0]);
+            self.done.insert(args[0].id);
+            if is_mark(&self.raw(&t), "Box") {
+                i.params[0] = con1("Box", i.params[0].clone()); // `Rc::from(b)` takes what is in the Box, unless an `Rc<Box<..>>` is wanted
             }
         }
         if let (true, Some(arg)) = (last == "from", first.first()) {

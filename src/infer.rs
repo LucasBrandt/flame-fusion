@@ -255,6 +255,8 @@ pub struct Cx {
     locals: Vec<Local>,
     looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
     froms: Vec<(usize, Vec<usize>, Ty)>, // see `number_froms`: the path, the impls, the number
+    objects: Vec<(usize, Ty)>, // variables that something is to become a trait object of, and which: see `unify_as`
+    as_object: bool, // is what is being unified one thing becoming another?
     turned: Vec<(usize, Vec<usize>, Ty, Ty)>, // calls of `into` that several impls of the program could be: the call, the impls, on what, what it gives
     casts: Vec<(Ty, Ty)>, // what `p as *const _` leads from and to
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
@@ -382,6 +384,7 @@ impl Cx {
         self.looped = Vec::new();
         self.froms = Vec::new();
         self.turned = Vec::new();
+        self.objects = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -595,7 +598,7 @@ impl Cx {
         }
         if let Some(b) = &f.body {
             let t = self.block(b, Some(ret.clone()));
-            self.unify(&ret, &t);
+            self.unify_as(&ret, &t);
         }
         self.rets.pop();
         self.solve_pending();
@@ -1072,6 +1075,13 @@ impl Cx {
             self.solve_pending();
         }
         self.assume_iters();
+        if !self.objects.is_empty() {
+            self.solve_objects();
+            for (v, t) in std::mem::take(&mut self.objects) {
+                self.unify(&Ty::Var(v), &t);
+            }
+            self.solve_pending();
+        }
     }
 
     fn numbers_in(&self, t: &Ty, out: &mut Vec<Ty>) {

@@ -924,6 +924,7 @@ module Rust
     # A plain Cell also stands in for the target of `&mut 3`; those say so.
     def fmt_debug(f) = is_a?(Temp) ? f.fmt(@v, "?") : f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
     def self.temp(x) = Temp.new(x)
+    def recast = (@v = yield(@v); self)
     def stands_in? = false
     def cells = Array.new(@v.size) { |i| CellView.new(@v.ref_at(i)) }
     def swap_with(o) = (@v, o.v = o.v, @v; nil)

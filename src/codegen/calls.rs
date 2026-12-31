@@ -1366,6 +1366,9 @@ impl Gen {
                                     }
                                     vals[0] = copy;
                                 }
+                                if sig.owner == "Rc" && is_held(&self.own_ty(&args[0])) && !is_held(&self.cx.full(&c.args[0])) {
+                                    vals[0] = format!("{}.v", atom(&vals[0])); // the Box stays behind
+                                }
                             }
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
                             // The kind of a Lazy is only a mark.

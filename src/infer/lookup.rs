@@ -2178,7 +2178,7 @@ impl Cx {
                 if let (false, Some(id)) = (self.known(&cur), self.promised_by_std(&place, name)) {
                     return Some(self.found(id, cur, chain, false));
                 }
-                if !self.known(&cur) && !self.reveal_with_usual(&cur, line) {
+                if !self.known(&cur) && !self.settle_object(&cur) && !self.reveal_with_usual(&cur, line) {
                     let by = if name == "extend" { "Extend" } else { "IntoIterator" };
                     let iterated = if self.under("Iter", name).is_empty() { None } else { self.promised_item(&cur, "Iterator") };
                     if let Some(item) = iterated {

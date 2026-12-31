@@ -1,0 +1,200 @@
+-- a1
+u32 4
+objects_of_open_types::W<u32>
+-- a2
+u32 4
+-- a3
+u32 4
+-- a4
+u32 4
+-- a5
+u32 4
+-- a6
+u32 4
+-- a7
+u32 4
+-- a8
+u32 4
+-- a9
+[] 24
+-- a10
+u32 4
+objects_of_open_types::N<u32>
+-- a11
+make u32
+u32 4
+-- a12
+make u32
+u32 4
+-- a13
+16
+-- a14
+make u32
+u32 4
+-- a15
+make u32
+u32 4
+-- a16
+make u32
+u32 4
+drop S
+-- a17
+make u32
+u32 4
+drop S
+-- a18
+make u32
+u32 4
+-- a19
+make u32
+u32 4
+-- a20
+make u32
+bx u32
+u32 4
+-- a21
+make u32
+u32 4
+-- a22
+make u32
+bx u32
+u32 4
+-- a23
+make u32
+u32 4
+-- a24
+make u32
+u32 4
+-- a25
+make u32
+u32 4
+-- a26
+make u32
+u32 4
+-- a27
+make u32
+u32 4
+-- a28
+make u32
+u32 4
+-- a29
+make u32
+bx u32
+u32 4
+-- a30
+make u32
+u32 4
+-- a32
+make u32
+8
+-- a33
+make u32
+u32 4
+-- a34
+make u32
+u32 4
+-- a35
+make u32
+u32 4
+-- a38
+make u32
+dyn objects_of_open_types::Tr
+u32 4
+-- a40
+dyn objects_of_open_types::Tr
+u32 4
+-- a41
+u32 4
+-- a42
+bx u32
+u32 4
+-- a43
+make u32
+u32 4
+-- a45
+u32 4
+-- a46
+make u32
+2
+-- a49
+make u32
+2
+-- a50
+make u32
+u32 4
+-- c1
+make u32
+u32 4
+-- c2
+u32 4
+-- c3
+u32 4
+-- c4
+-- c5
+dyn objects_of_open_types::Tr
+-- c6
+dyn objects_of_open_types::Tr
+-- c7
+alloc::vec::Vec<u32>
+-- c8
+core::option::Option<u32>
+-- c10
+alloc::vec::Vec<u32>
+-- c11
+alloc::vec::Vec<u32>
+-- c12
+make u32
+u32 4
+-- c13
+make u32
+core::cell::Cell<u32>
+-- c14
+make u32
+alloc::boxed::Box<u32>
+-- c15
+make u32
+alloc::boxed::Box<u32>
+alloc::boxed::Box<u32> 8
+-- c17
+make u32
+true
+-- c19
+true
+-- c20
+1
+-- c21
+1
+-- c22
+24
+-- c23
+8
+-- c24
+make u32
+u32 4
+-- c25
+make alloc::string::String
+""
+-- c26
+make u32
+0
+-- c27
+make u16
+true
+-- c28
+make u16
+true
+-- c29
+0
+0
+-- c30
+make u16
+2
+-- c31
+make u16
+a
+-- c32
+make u8
+0
+-- c33
+make alloc::string::String
+alloc::string::String 24
