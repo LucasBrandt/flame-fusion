@@ -175,6 +175,7 @@ pub struct Gen {
     pub whole_place: bool, // the place itself is wanted of the `Index` that comes next
     pub loud_order: bool, // some comparison does more than compare
     loud_orders: HashSet<String>,
+    pub odd_order: bool, // some order may not say `Equal` of one and the same value, or does more than compare
     odd_eq: HashSet<String>, // types whose own `==` may not hold for one and the same value, or does more than compare
     audible: Loud,
     pub trees: bool,      // the program uses BTreeMap or BTreeSet

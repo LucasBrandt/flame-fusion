@@ -59,6 +59,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `memory`, `os`, `test` | Raw pointers; files, processes and sockets; the tests of `--test`. |
 | `growth`, `drops`, `orders` | Capacities, if somebody asks; library calls that throw droppable things away (`list.tidy.clear`); types that compare in ways of their own: a `lt` or `ne`, or a PartialOrd that differs from its Ord. |
 | `refresh` | `clone_from`, where that is more than a new clone in the place of the old one and somebody can tell. |
+| `selves` | A list compared with itself, item by item, if some order may not say `Equal` then, can be heard or panics (`Gen::odd_order`). |
 | `sort`, `btree` | If somebody could tell how std sorts (driftsort, ipnsort and select, step by step), or which keys a BTreeMap compares: that keeps the shape of std's tree next to the sorted keys. |
 | `iters` | Printing iterators with `{:?}`: `is_printable` lets only those through whose make-up is known down to the source. |
 | `heap` | What a panic has a global allocator give, if there is one that wants to be asked (`src/heap.rs`). |
@@ -694,6 +695,8 @@ Each with a program that shows it. Take one out when it is fixed.
   are there when the table grows: 1 + 3 for the 4th key, 1 + 7 for the 8th, 1 + 14 for the 15th. Here `insert` takes 2 (3 if the key is there),
   `entry(k).or_insert(..)` 4 or 5, `clone` one for each key (std: none), and Ruby's table hashes all of them again at the 9th key instead. A HashSet
   asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
+  And Ruby's table does not ask at all whether a key equals itself: one that says no to that (`eq` is `false`, or it has a NaN, in spite of its `Eq`) is
+  found by the very same object.
 - A RefCell that is found mutably borrowed when std clones it in passing blames the line in std in most cases (`clone_place`, `Gen::dup_block_at`,
   `ClonedCells`), but whoever called for it in `clone_from`, `extend_from_within`, `concat`, `Rc::<[T]>::from`, and when a closure or an owning iterator is cloned.
 - An `iter::once(x)` in a flat_map or flatten is known by how it is written (`one_shot`). If it comes out of a variable or a function of the

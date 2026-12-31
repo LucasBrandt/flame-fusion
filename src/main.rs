@@ -414,6 +414,7 @@ fn work() {
         "closures" => gen.owning_iters && body.contains("Rust.owning("),
         "folds" => ["Rust::OwnIter", ".on_loan", ".housed", ".unhoused"].iter().any(|w| body.contains(w)),
         "zips" => gen.numbers || body.contains(".zip("), // (also in what is written in src/std)
+        "selves" => gen.odd_order,
         "orders" => gen.orders_differ(),
         "refresh" => body.contains("Rust.refresh"),
         "btree" => trees,

@@ -43,6 +43,29 @@ pub(super) fn holds_for_same(e: &Expr, other: &str) -> bool {
     }
 }
 
+// The same for a `cmp` or a `partial_cmp`: does it say `Equal` of two that are one, whatever is in there?
+fn ranks_with_itself(f: &FnDef) -> bool {
+    fn ties(e: &Expr, other: &str) -> bool {
+        match &e.kind {
+            ExprKind::Block(b) => b.stmts.is_empty() && b.tail.as_ref().is_some_and(|e| ties(e, other)),
+            ExprKind::Closure(_, body, _) => ties(body, other),
+            ExprKind::Method(a, m, _, args) => match (m.as_str(), args.len()) {
+                ("cmp" | "total_cmp", 1) => mirrors(a, &args[0], other) || mirrors(&args[0], a, other),
+                ("then" | "then_with", 1) => ties(a, other) && ties(&args[0], other),
+                ("reverse", 0) => ties(a, other),
+                _ => false,
+            },
+            ExprKind::Call(f, args) if args.len() == 1 => matches!(&f.kind, ExprKind::Path(p) if p.segs[p.segs.len() - 1] == "Some") && ties(&args[0], other),
+            _ => false,
+        }
+    }
+    let other = match f.params.first().map(|p| &p.pat.kind) {
+        Some(PatKind::Bind(name, _, _, None)) => name.as_str(),
+        _ => return false,
+    };
+    f.body.as_ref().is_some_and(|b| b.stmts.is_empty() && b.tail.as_ref().is_some_and(|e| ties(e, other)))
+}
+
 // Is `b` what `a` is, with `other` for `self`?
 pub(super) fn mirrors(a: &Expr, b: &Expr, other: &str) -> bool {
     match (&a.kind, &b.kind) {
@@ -419,6 +442,10 @@ impl Gen {
             if ["Ord", "PartialOrd", "PartialEq"].contains(&of.as_str()) && im.fns.iter().any(|f| f.body.as_ref().map(|b| self.audible.hears(b)).unwrap_or(false)) {
                 self.loud_order = true;
                 self.loud_orders.insert(con_name(&im.self_ty));
+            }
+            if of == "Ord" || of == "PartialOrd" {
+                let heard = self.loud_orders.contains(&con_name(&im.self_ty));
+                self.odd_order = self.odd_order || heard || im.fns.iter().any(|f| (f.name == "cmp" || f.name == "partial_cmp") && !ranks_with_itself(f));
             }
             if of == "PartialEq" && im.fns.iter().any(|f| f.name == "eq" && !equals_itself(f)) || self.loud_orders.contains(&con_name(&im.self_ty)) {
                 self.odd_eq.insert(con_name(&im.self_ty));

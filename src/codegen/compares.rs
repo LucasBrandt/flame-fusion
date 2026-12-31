@@ -10,8 +10,11 @@ impl Gen {
     }
 
     // Something in it has an order of its own, but not the thing itself: `<` there finds its method.
+    // So does something without an Ord, whose partial_cmp may have no answer.
     pub(super) fn holds_order(&mut self, t: &Ty) -> bool {
-        self.orders_differ() && !self.splits_order(&con_name(&strip(t))) && self.has_order(t)
+        let partial = |n: &str| self.own_order.contains(n) && !self.cx.derives(n, "Ord") && !self.cx.impls.get("Ord").is_some_and(|l| l.iter().any(|i| con_name(&i.self_ty) == n));
+        let itself = con_name(&strip(t));
+        self.orders_differ() && !self.splits_order(&itself) && !partial(&itself) && self.compares_oddly(t, &|n| self.splits_order(n) || partial(n))
     }
 
     pub(super) fn has_order(&mut self, t: &Ty) -> bool {

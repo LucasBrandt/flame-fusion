@@ -7428,7 +7428,8 @@ module Rust
       return a.size == b.size && a.all? { |k, v| b.key?(k) && eq(v, b[k]) } if a.is_a?(Hash)
       return b.is_a?(Rc) && (a.surely?(b) || eq(a.v, b.v)) if a.is_a?(Rc)
       return b.is_a?(Cellular) && eq(a.v, b.v) if a.is_a?(Cellular) && !a.address?
-      return a == b && !nan_in?(a.start) && !nan_in?(a.end) if a.is_a?(Span)
+      return b.is_a?(BTreeSet) && a.size == b.size && a.m.ks.each_index.all? { |i| eq(a.m.ks[i], b.m.ks[i]) } if a.is_a?(BTreeSet)
+      return a.exclude_end? == b.exclude_end? && eq(a.begin, b.begin) && eq(a.end, b.end) if (a.is_a?(Span) || a.instance_of?(::Range)) && !b.is_a?(SpentRange)
       return b.is_a?(BTreeMap) && a.size == b.size && a.ks.each_index.all? { |i| eq(a.ks[i], b.ks[i]) && eq(a.vs[i], b.vs[i]) } if a.is_a?(BTreeMap)
       return a == b unless a.is_a?(Value) && a.method(:==).owner == Value
       a.discr_key == b.discr_key && a.deconstruct.zip(b.deconstruct).all? { |x, y| eq(x, y) }
