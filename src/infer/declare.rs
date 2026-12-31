@@ -37,6 +37,7 @@ impl Cx {
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
             self.macro_since = p.macro_since.clone();
+            self.of_std = p.of_std.clone();
             self.trait_blocks = p.trait_blocks.clone();
             self.homes = p.homes.clone();
             if self.fine {
@@ -266,6 +267,9 @@ impl Cx {
             for name in left {
                 *self.named.entry(name).or_insert(0) += 2; // see `by_rule`
             }
+        }
+        if user && !is_lib_line(im.line) && !self.own_trait(trait_name) && matches!(self_ty, Ty::Con(_, args) if self.is_user(&info.head) && args.iter().any(|a| !matches!(a, Ty::Param(_)))) {
+            self.choosy.insert(trait_name.to_string());
         }
         if user {
             self.heads.entry(trait_name.to_string()).or_insert_with(HashSet::new).insert(info.head.clone());

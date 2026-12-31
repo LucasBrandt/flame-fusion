@@ -95,6 +95,7 @@ pub struct Gen {
     pub readers: HashMap<usize, bool>,
     pub changed: Vec<usize>, // variables that were assigned to so far
     pub aborts: bool, // compiled with -C panic=abort
+    pub changed_by_calls: HashSet<String>, // see ast::Program
     written: HashSet<usize>, // expressions that something is changed through: if one goes through a Deref or Index of the program's, that is deref_mut or index_mut
     writing: bool,           // the step being generated is one of them
     borrowed_key: Option<(usize, String, String)>, // an argument that looks like the map's keys, the map, how they look like it
@@ -212,6 +213,7 @@ pub struct Gen {
     pub class_names: HashSet<String>, // of the program's types, in Ruby
     pub const_queue: Vec<ConstJob>,
     pub const_text: HashMap<String, (String, Vec<String>)>,
+    pub unsure_consts: HashSet<String>, // those that may stop for some types
     pub const_classes: HashMap<String, String>, // of those that are objects of the program's own
     pub type_names: HashMap<String, String>, // constants in Rust::T
     pub type_defs: Vec<String>,

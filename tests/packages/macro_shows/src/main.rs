@@ -25,3 +25,30 @@ mod apart {
     pub struct Two;
     pub fn said() -> String { DERIVE.join("\n") }
 }
+
+// `#[test]` is an attribute that is gone once it had its turn, and the others are not.
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[pm::sees()]
+    fn first() {}
+
+    #[pm::sees(test)]
+    #[test]
+    fn last() {}
+
+    #[test]
+    #[should_panic]
+    #[pm::sees(should_panic)]
+    fn fails() {
+        panic!();
+    }
+
+    #[pm::sees(test, should_panic)]
+    #[test]
+    #[pm::sees(should_panic)]
+    #[should_panic]
+    fn between() {
+        panic!();
+    }
+}

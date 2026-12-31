@@ -444,6 +444,9 @@ impl Gen {
         self.quiet = outer_quiet;
         self.back_to(known);
         lines.retain(|l| !l.is_empty());
+        if let (Some(Stmt::Let(_, _, _, _)), None, true) = (b.stmts.last(), &b.tail, lines.last().is_some_and(|l| l.contains(" => "))) {
+            lines.push("nil".to_string()); // `(a => b)` has no value in Ruby, not even nil
+        }
         let text = self.close_scope(lines.join("\n"), false);
         text
     }
@@ -559,6 +562,13 @@ impl Gen {
         if let PatKind::Wild = &pat.kind {
             // `let _ = f()` drops at once.
             let t = self.own_ty(e);
+            let mut e = e;
+            while let (ExprKind::Repeat(x, _, false), false) = (&e.kind, self.needs_drop(&t)) {
+                e = x; // it may be larger than the memory, as long as nobody looks
+            }
+            if self.is_place(e) {
+                return self.go_to(e);
+            }
             let v = self.kept_val(e);
             return if self.needs_drop(&t) { self.drop_value(&v, &t) } else { v };
         }

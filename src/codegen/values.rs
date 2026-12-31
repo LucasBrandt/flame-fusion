@@ -669,6 +669,13 @@ impl Gen {
         }
         let from = strip(&h);
         let fname = con_name(&from);
+        if let (Some(tr), "dyn Any" | "dyn Error") = (fname.strip_prefix("dyn ").filter(|tr| self.cx.is_user_trait(tr)), name.as_str()) {
+            // `shape as &dyn Any`: what was made a `dyn Shape` has to know what it is, too.
+            if name == "dyn Any" || self.asks_error {
+                self.found.want(format!("upcast from {}", tr));
+                return format!("{}.{}", atom(&s), if name == "dyn Any" { "as_any" } else { "as_error" });
+            }
+        }
         if fname.starts_with("dyn ") || fname == "Iter" && !self.cx.is_user_trait(&name[4..]) {
             return s;
         }

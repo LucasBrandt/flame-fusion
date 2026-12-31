@@ -15,7 +15,7 @@ require_relative "../tests/slots"
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
 MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
-GENERATED = %w[bin/verneuil dev/docs.failing dev/books.failing dev/ui.failing dev/libtests.failing dev/miri-tests.failing dev/breadth/scores]
+GENERATED = %w[bin/verneuil dev/docs.failing dev/books.failing dev/ui.failing dev/accepts.failing dev/libtests.failing dev/miri-tests.failing dev/breadth/scores]
 
 def stop(msg)
   warn msg
@@ -88,6 +88,7 @@ CHECKS = {
   "dev/crates" => -> { sh(*TIME, "dev/crates", "--landing", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   "dev/breadth" => -> { sh(*TIME, "dev/breadth/check", "--landing", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   "dev/ui" => -> { rustcs_own("dev/ui", "-u", "-l") },
+  "dev/ui --accepts" => -> { rustcs_own("dev/ui", "--accepts", "--quick", "-u", "-l") },
   "dev/libtests" => -> { rustcs_own("dev/libtests", "-u") },
   "dev/miri-tests" => -> { rustcs_own("dev/miri-tests", "-u", "-l") },
   "dev/budget" => -> { sh(*TIME, "dev/budget", chdir: CLEAN) }
@@ -130,7 +131,7 @@ must("commit", "git", "add", *GENERATED, chdir: CLEAN)
 must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty", chdir: CLEAN)
 landed = must("commit", "git", "rev-parse", "HEAD", chdir: CLEAN).strip
 must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", landed)
-puts "landed #{`git log --oneline -1 #{landed}`}#{%w[dev/docs dev/books dev/ui dev/libtests dev/miri-tests].map { |name| "#{name}: #{results[name][1]}" }.join}"
+puts "landed #{`git log --oneline -1 #{landed}`}#{["dev/docs", "dev/books", "dev/ui", "dev/ui --accepts", "dev/libtests", "dev/miri-tests"].map { |name| "#{name}: #{results[name][1]}" }.join}"
 puts "Now run dev/progress: it takes a second, and says how to put these scores on the page that shows them over time."
 # The branch follows, and keeps what was edited meanwhile; what was committed meanwhile is for you to rebase.
 moved = `git rev-parse HEAD`.strip != committed || !sh("git", "reset", "-q", "--keep", landed)[1]

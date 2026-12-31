@@ -1317,6 +1317,9 @@ module Rust
 
     def v = @cell.v
     def again(x) = self.class.new(x, @tag)
+    def as_any = DynAny.allocate.share(self)
+    def as_error = DynError.allocate.share(self)
+    def share(other) = (@cell, @tag = other.cell, other.tag; self)
     def call(...) = v.call(...) # `trait Handler: Fn(i32)`
     def to_s = Rust.display(respond_to?(:fmt) ? self : v)
     def any? = false
@@ -6664,6 +6667,13 @@ module Rust
     end
 
     # For a static that points at itself, which has to be there before what is in it.
+    # A constant of a type with parameters that cannot be made for these does not exist.
+    def if_it_can
+      yield
+    rescue StandardError
+      nil
+    end
+
     def fill_with(object, made)
       made.instance_variables.each { |iv| object.instance_variable_set(iv, made.instance_variable_get(iv)) }
       object

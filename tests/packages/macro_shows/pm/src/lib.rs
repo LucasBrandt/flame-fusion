@@ -19,3 +19,12 @@ fn tried<T>(f: impl FnOnce() -> T) -> Option<String> { std::panic::catch_unwind(
   for x in t.clone() { let s = x.span(); v.push(format!("{} {} {}..{} {:?} {:?}", x, s.line(), s.column(), s.end().column(), s.source_text(), s.file())); } say(v) }
 #[proc_macro_attribute] pub fn attr(a: TokenStream, b: TokenStream) -> TokenStream { let s = format!("const ATTR: &[&str] = &[{:?}, {:?}, {:?}];", a.to_string(), b.to_string(), strip(format!("{:?}", a))); let mut o: TokenStream = s.parse().unwrap(); o.extend(b); o }
 #[proc_macro_derive(Dv, attributes(dv))] pub fn dv(b: TokenStream) -> TokenStream { format!("const DERIVE: &[&str] = &[{:?}, {:?}];", b.to_string(), b.into_iter().map(|t| match t { TokenTree::Group(g) => format!("G{:?}", g.delimiter()), TokenTree::Ident(i) => format!("I{i}"), TokenTree::Punct(p) => format!("P{}{:?}", p.as_char(), p.spacing()), TokenTree::Literal(l) => format!("L{l}") }).collect::<Vec<_>>().join(",")).parse().unwrap() }
+
+// Fails unless the attributes left on the item are the ones it was told of.
+#[proc_macro_attribute]
+pub fn sees(want: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let text = item.to_string();
+    let have = ["test", "should_panic"].into_iter().filter(|a| text.contains(&format!("#[{a}"))).collect::<Vec<_>>().join(", ");
+    assert_eq!(want.to_string(), have);
+    item
+}

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::ast::die;
 use crate::bridge::ProcKind;
-use crate::lexer::{Tok, BLANK, GIVEN, T};
+use crate::lexer::{Tok, BLANK, GIVEN, TYPED, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 use crate::tokens::text_of;
@@ -89,7 +89,7 @@ struct Part {
     tight: bool, // another operator came right after it
     apart: bool, // whatever came after it, there is a gap now
     marked: bool, // see Tok.whole
-    given: bool, // see GIVEN
+    given: u8, // GIVEN, TYPED or nothing
 }
 
 // A fragment of several tokens that has to stay one operand, or one type, where it lands.
@@ -224,7 +224,9 @@ impl Parser {
                 return Some(*id);
             }
         }
-        self.mods.find_macro(self.cur, segs)
+        // What `#[macro_use] extern crate` brings is there in the whole crate, also before that.
+        let lent = || if segs.len() == 1 { self.lent_macros.get(&(self.mods.krate, segs[0].clone())).copied() } else { None };
+        self.mods.find_macro(self.cur, segs).or_else(lent)
     }
 
     // Is there a call of one of the program's macros at `at`? Its number, and where its `!` is.
@@ -400,7 +402,7 @@ impl Parser {
                 out.push(Piece::Repeat(pieces, sep, op, slots_in(&inner, names), Vec::new()));
                 i = next;
             } else if is(&pat[i], "$") && i + 3 < pat.len() && pat[i + 1].kind == T::Ident && is(&pat[i + 2], ":") {
-                let edition = self.mods.crates[pat[i + 3].krate].edition;
+                let edition = self.mods.edition_of(&pat[i + 3]);
                 let kind = match pat[i + 3].text.as_str() {
                     "pat" if edition < 2021 => "pat_param", // `$p:pat | $q` was two patterns
                     "expr" if edition < 2024 => "expr_2021", // no `_`, and no `const { .. }`
@@ -475,7 +477,7 @@ impl Parser {
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
                     }
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: kind == "ident" || kind == "tt" && self.toks[at].past & GIVEN > 0 });
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: if kind == "ident" || kind == "tt" && self.toks[at].past & GIVEN > 0 { GIVEN } else if kind == "ty" { TYPED } else { 0 } });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -578,6 +580,9 @@ impl Parser {
             "lifetime" => return if t.kind == T::Life { Some(at + 1) } else { None },
             "block" => return if is(&t, "{") || (is(&t, "(") && t.suffix == "~") { Some(group_end(&self.toks, at)) } else { None },
             "literal" => {
+                if is_hidden(&t) && opens && is(&self.toks[at + 1], "-") {
+                    return self.fragment("literal", at + 1).map(|end| end + 1).filter(|end| *end == group_end(&self.toks, at)); // what another `$a:literal` was
+                }
                 if literal {
                     return Some(at + 1);
                 }
@@ -634,6 +639,15 @@ impl Parser {
                 self.expr();
             }
             "ty" | "path" => {
+                if (t.text == "dyn" || t.text == "impl") && t.kind == T::Ident && self.toks[at + 1].kind != T::Eof {
+                    // Alone it is a type as far as macros go, but not in front of something that is no bound.
+                    let next = &self.toks[at + 1];
+                    let bound = next.kind == T::Ident || next.kind == T::Life || ["(", "<", "::", "?", "~", "for"].contains(&next.text.as_str()) || [")", "]", "}"].contains(&next.text.as_str());
+                    let old = t.text == "dyn" && self.mods.edition_of(&t) == 2015;
+                    if !bound || next.past & TYPED > 0 || old && next.kind == T::Ident && ["const", "async", "as", "in", "where"].contains(&next.text.as_str()) {
+                        return if old { Some(at + 1) } else { None }; // in 2015 it is a name
+                    }
+                }
                 self.ty();
             }
             "pat" => {
@@ -893,7 +907,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     if part.marked {
                         out[first].whole = part.end - part.from;
                     }
-                    out[first].past |= part.given as u8;
+                    out[first].past |= part.given;
                 } else {
                     blanks.push(first);
                 }

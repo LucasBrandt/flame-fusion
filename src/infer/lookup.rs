@@ -164,6 +164,9 @@ pub(super) enum Step {
 impl Cx {
     pub fn under(&self, key: &str, name: &str) -> Vec<usize> {
         match self.methods.get(&format!("{}::{}", key, name)) {
+            Some(ids) if self.only_of.get() != "" && crate::parser::std_trait_of(name) == self.only_of.get() => {
+                ids.iter().copied().filter(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == self.only_of.get()).collect()
+            }
             Some(ids) => ids.clone(),
             None if self.unread.contains(name) => std::panic::resume_unwind(Box::new(Missing(name.to_string()))),
             None => Vec::new(),
@@ -213,7 +216,7 @@ impl Cx {
 
     // `bytes.split(..)` only means BufRead::split where BufRead is imported.
     pub(super) fn can_call(&self, trait_name: &str) -> bool {
-        if self.std_first.get() && self.own_trait(trait_name) {
+        if (self.std_first.get() || !self.only_of.get().is_empty()) && self.own_trait(trait_name) {
             return false;
         }
         if self.vouched.borrow().contains(trait_name) {
@@ -1728,11 +1731,11 @@ impl Cx {
         if pin && !is_own(&own) && self.for_pins.contains(name) {
             finer(APART); // or that would be a method of what is in the Pin
         }
-        if !pin && !is_mark(&own, "AssertUnwindSafe") || is_own(&own) && self.lookup_own(&own, name).iter().any(|i| !self.defs[*i].self_pinned) {
+        if !pin && !is_mark(&own, "AssertUnwindSafe") || is_own(&own) && self.lookup_own(&own, name).iter().any(|i| self.defs[*i].pins == 0) {
             return None;
         }
         let inside = self.tagged(&peel_one(&own));
-        if self.lookup(&inside, name).iter().any(|i| !self.sigs[*i].user || self.sigs[*i].recv.is_some()) {
+        if self.lookup(&inside, name).iter().any(|i| !self.sigs[*i].user || self.sigs[*i].recv.is_some() || self.sigs[*i].boxed) {
             return None;
         }
         if pin && is_mark(&inside, "Box") { Some((self.tagged(&peel_one(&inside)), true)) } else if pin { Some((self.deref_step(&inside)?, false)) } else { Some((inside, true)) }
@@ -1742,7 +1745,7 @@ impl Cx {
     fn steps_past_pin(&self, chain: &mut Vec<Ty>, name: &str, in_pin: &mut bool) -> bool {
         let place = chain[chain.len() - 1].clone();
         // A `self: Pin<&mut Self>` that is found right in a Pin takes that very Pin, and its Self may be a Pin itself.
-        if *in_pin && self.lookup_own(&place, name).iter().any(|i| self.defs[*i].self_pinned) {
+        if *in_pin && self.lookup_own(&place, name).iter().any(|i| self.defs[*i].pins > 0) {
             return false;
         }
         let Some((next, same)) = self.past_pin(&place, name) else { return false };
@@ -2019,6 +2022,9 @@ impl Cx {
             let mut own = self.raw(&place);
             let mut arc = None;
             let mut around = if chain.len() > 1 && is_con(&self.shallow(&chain[chain.len() - 2]), "Rc") { "Rc" } else { "" };
+            if is_mark(&own, "Pin") && is_mark(&self.raw(&peel_one(&own)), "Box") {
+                around = "Box"; // `self: Pin<Box<Self>>`
+            }
             while is_own(&own) {
                 let ids = self.with_self(self.lookup_own(&own, name), around);
                 if !ids.is_empty() {

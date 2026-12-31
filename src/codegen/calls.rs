@@ -1373,7 +1373,13 @@ impl Gen {
         }
         let s = self.hold(f);
         let s = match self.cx.chains.get(&e.id).cloned() {
-            Some(chain) => self.follow(s, f, &chain),
+            Some(chain) => {
+                let by_mut = !self.changed_by_calls.is_empty() && chain.iter().any(|t| self.changed_by_calls.contains(&con_name(&strip_ref(t))));
+                let outer = std::mem::replace(&mut self.writing, by_mut);
+                let s = self.follow(s, f, &chain);
+                self.writing = outer;
+                s
+            }
             None => s,
         };
         format!("{}.({})", atom(&s), self.vals(args).join(", "))

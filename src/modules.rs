@@ -186,8 +186,10 @@ pub fn item_at(toks: &Vec<Tok>, at: usize) -> Option<ItemAt> {
         "static" if word(at + 1) => made(first, if is(toks, at + 1, "mut") { at + 2 } else { at + 1 }, false),
         "type" if word(at + 1) => made(first, at + 1, false),
         "impl" => made(first, at, true),
+        "auto" if is(toks, at + 1, "trait") => made("trait", at + 2, true),
+        "macro" if word(at + 1) && (is(toks, at + 2, "(") || is(toks, at + 2, "{")) => made(first, at + 1, true),
         "use" => made(first, at + 1, false),
-        "macro_rules" if is(toks, at + 1, "!") => {
+        "macro_rules" if is(toks, at + 1, "!") && word(at + 2) => {
             let end = group_end(toks, at + 3);
             Some(ItemAt { kind: first.to_string(), name: at + 2, end: if is(toks, end, ";") { end + 1 } else { end } })
         }
@@ -205,6 +207,11 @@ pub fn visibility(toks: &Vec<Tok>, i: usize) -> (usize, usize) {
 }
 
 impl Modules {
+    // What `async`, `c"text"` or `$e:expr` mean goes by whose words they are.
+    pub fn edition_of(&self, t: &Tok) -> usize {
+        if t.edition > 0 { 2000 + t.edition as usize } else { self.crates[t.krate].edition }
+    }
+
     pub fn add(&mut self, parent: usize, is_block: bool, path: &str) -> usize {
         self.list.push(Module { parent, is_block, krate: self.krate, path: path.to_string(), inside: self.here.clone(), ..Module::default() });
         self.list.len() - 1

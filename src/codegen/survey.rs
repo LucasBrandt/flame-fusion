@@ -518,7 +518,7 @@ impl Gen {
             is_async: false,
             is_const: false,
             needs_sized: false,
-            self_ty: None, self_pinned: false, rest: None,
+            self_ty: None, pins: 0, rest: None,
             line: 0,
             foreign: false,
             scope: Within::default(),

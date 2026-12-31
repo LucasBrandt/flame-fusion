@@ -31,13 +31,17 @@ end
 # One program. `key` names rustc's answer in the cache, `codes` are the exit codes that count as well
 # behaved. `varies` is what no two compilers agree on, by the test's own word: [["stdout" or "stderr", regex, what to
 # read instead], ..]. `build` compiles: build.call(:rustc or :verneuil, path to write to) => what went wrong, or nil.
-Example = Struct.new(:id, :src, :key, :codes, :env, :args, :varies, :build, keyword_init: true)
+# `check`, if there is one, is the same for rustc without making a program: then an example that rustc takes counts even if the
+# program does not end by itself, or cannot be linked. An `idle` one is known to do nothing, and only checked. Both are counted apart.
+Example = Struct.new(:id, :src, :key, :codes, :env, :args, :varies, :build, :check, :idle, keyword_init: true)
 
 class Comparison
   # Some print it, and everybody has a different one.
   SEARCH = "/usr/bin:/bin:/usr/sbin:/sbin"
   PLAIN_ENV = { "PATH" => SEARCH }.freeze
   ELSEWHERE = %r{(?<![\w:.])/\S+?\.rs\b} # where the program was
+
+  COMPILED = "compiled" # instead of what a program does, if nobody can say
 
   attr_reader :work
 
@@ -89,24 +93,28 @@ class Comparison
   # failure; with `update`, write the list of failures, without those that work on main: such a test is
   # named each time until it works again. A block says which part of the suite an id belongs to: with `whole`, each has a
   # summary of its own. => whether nothing got worse.
-  def report(list, whole:, update:, &part)
+  # With `quick`, what does nothing is only compiled, unless main's list has something else to say about it.
+  def report(list, whole:, update:, quick: false, &part)
     known = failing_on_main || {}
+    @load = quick ? known.reject { |_, why| why.start_with?("reject") } : nil
     results = pool(list, Slots::COUNT) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
     # A busy machine can make an example time out: ask again, with less going on, before calling it broken.
     # This time the limit is on what it computes itself, however long the others make it wait for that.
     @patient = true
     again, results = results.partition { |x, kind, _| %w[wrong refuse].include?(kind) && (known[x.id].nil? || fickle?(x.src)) }
     results += pool(again.map(&:first), 3) { |x| [x, *verdict(x, look_again(x, reference(x)))] }
-    tell(results.map { |x, *rest| [x.id, *rest] }, whole:, update:, &part)
+    apart = results.map(&:first).select { |x| x.idle || reference(x) == COMPILED }.to_h { |x| [x.id, true] }
+    tell(results.map { |x, *rest| [x.id, *rest] }, whole:, update:, apart:, &part)
   end
 
   # The same for results that are there already: [[id, kind, why], ..]. `fresh` are those that main does not run at all: they
-  # may fail, and are added.
-  def tell(results, whole:, update:, fresh: [], &part)
+  # may fail, and are added. `apart` are those that are only compiled.
+  def tell(results, whole:, update:, fresh: [], apart: {}, &part)
     main = failing_on_main
     known = main || {}
     results = results.sort_by { |id, *| order(id) }
-    summary = summed(results)
+    little, much = results.partition { |id, *| apart[id] }
+    summary = summed(much)
     bad = results.reject { |r| r[1] == "ok" }
     worse = []
     if whole
@@ -120,9 +128,10 @@ class Comparison
     if update
       broken = worse.map(&:first) - known.keys
       lines = bad.reject { |id, *| broken.include?(id) }.map { |id, kind, why| "#{id} #{kind}: #{lasting(why)[0, 140]}\n" }
-      File.write(@failing, "# #{summary} of #{@suite}\n#{lines.join}")
+      File.write(@failing, "# #{summary} of #{@suite}\n#{"# compiled only: #{summed(little)}\n" if little.any?}#{lines.join}")
     end
     results.group_by { |id, *| part[id] }.each { |name, some| puts "#{name}: #{summed(some)}" } if whole && part
+    puts "compiled only: #{summed(little)}" if little.any?
     puts summary
     worse.empty?
   end
@@ -227,19 +236,22 @@ class Comparison
     if File.exist?(cached(x))
       want = JSON.parse(File.read(cached(x)))
       # What these print depends on who runs the program, and from where.
-      want[0] = want[2] = nil if want && x.src.match?(/\benv::(vars|vars_os|args|args_os|current_exe)\b/)
+      want[0] = want[2] = nil if want.is_a?(Array) && x.src.match?(/\benv::(vars|vars_os|args|args_os|current_exe)\b/)
       return want
     end
-    want = compiled(x) do |bin|
+    want = x.idle ? nil : compiled(x) do |bin|
       out, err, code = bin && outcome(x, bin, fickle?(x.src) ? 12 : 2)
       [out&.valid_encoding? ? out : nil, code, err] if x.codes.include?(code)
+    end
+    if want.nil? && x.check
+      want = Dir.mktmpdir { |dir| x.check.call(File.join(dir, "example")) } ? nil : x.idle ? ["", 0, ""] : COMPILED
     end
     remember(x, want)
   end
 
   # Something came out differently. Before that counts, look harder for differences between runs.
   def look_again(x, want)
-    return want unless want && fickle?(x.src) && !want[3]
+    return want unless want.is_a?(Array) && fickle?(x.src) && !want[3]
     out, err, = compiled(x) { |bin| outcome(x, bin, 60) }
     # What a thread prints that nobody waits for is a race with the end of main, and a rare one.
     out = nil if x.src.include?("spawn(") && !x.src.match?(/\bjoin\(|scope\(/)
@@ -256,6 +268,11 @@ class Comparison
     rb = File.join(@work, "#{x.id.tr("/:", "__").sub("_src", "")}.rb")
     if (err = x.build.call(:verneuil, rb))
       return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip]
+    end
+    return ["ok", ""] if x.idle && @load && !@load.key?(x.id)
+    if want == COMPILED
+      _, err, status = self.class.run(RbConfig.ruby, "--disable-gems", "-c", rb)
+      return status == 0 ? ["ok", ""] : ["wrong", "not even Ruby: #{err.lines.first(3).join(" ").strip}"]
     end
     patience = @patient ? { limit: @limit * 5, rlimit_cpu: @limit } : { limit: @limit }
     out, err, status = start(x, RbConfig.ruby, "--disable-gems", rb, **patience)

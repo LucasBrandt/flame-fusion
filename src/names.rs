@@ -566,6 +566,8 @@ pub fn label(types: &str) -> String {
         }
         if c.is_ascii_alphanumeric() {
             out.push(c.to_ascii_lowercase());
+        } else if c == '!' {
+            out.push_str("never");
         } else if !out.is_empty() && !out.ends_with('_') && (!aside || c == '{') {
             out.push('_');
         }

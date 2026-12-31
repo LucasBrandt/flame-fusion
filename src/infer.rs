@@ -141,6 +141,7 @@ pub struct Cx {
     pub unread: HashSet<String>, // names std.rsi has methods of that were left out: see prelude.rs
     pub fns: HashMap<String, usize>,
     pub impls: HashMap<String, Vec<ImplInfo>>, // by trait
+    choosy: HashSet<String>, // traits of std's that the program has for some kinds of a type of its own: `impl Copy for Maybe<u8>`
     heads: HashMap<String, HashSet<String>>, // the heads of the program's own among them
     pub traits: HashMap<String, TraitDef>,
     pub trait_methods: HashMap<String, Vec<String>>, // method name -> user traits declaring it
@@ -183,7 +184,9 @@ pub struct Cx {
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     pub macro_since: HashMap<usize, usize>,
+    of_std: HashMap<usize, &'static str>,
     trait_blocks: HashMap<usize, usize>,
+    only_of: Cell<&'static str>, // the trait that the method being looked at has to be of, if the program says so
     block_at: Cell<Option<usize>>, // the one around the method call being looked at
     pub held: RefCell<HashSet<String>>, // variables that a macro still means after another took their name
     pub homes: crate::typename::Homes,
@@ -543,7 +546,7 @@ impl Cx {
         self.strict.set(f.scope.to > 0);
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
-            let t = if f.self_pinned { con1("Pin", t) } else { t };
+            let t = (0..f.pins).fold(t, |t, _| con1("Pin", t));
             self.locals.push(Local { name: "self".to_string(), at: 0, ty: t });
         }
         for (p, t) in f.params.iter().zip(&s.params) {
@@ -836,7 +839,7 @@ impl Cx {
                 return done;
             }
         }
-        if OPEN_TO_ALL.contains(&name.as_str()) {
+        if OPEN_TO_ALL.contains(&name.as_str()) || self.choosy.contains(&name) {
             // Of std's types nobody wrote down what they have; and a derive is one more way.
             let own = self.derives(&con_name(&of), &name) && args.first().is_none_or(|a| self.matches(&of, a, &mut HashMap::new()));
             if !self.is_user(&con_name(&of)) || own {
@@ -1012,8 +1015,9 @@ impl Cx {
             _ => None,
         }).collect();
         for p in &self.pending {
-            // `g(1)`, where what comes out of g depends on what went in.
+            // `g(1)` or `1.g()`, where what comes out of g depends on what went in.
             if let Pending::Reveal(c, _, _) = p {
+                self.numbers_in(&c.self_ty, &mut numbers);
                 c.args.iter().for_each(|a| self.numbers_in(a, &mut numbers));
             }
         }

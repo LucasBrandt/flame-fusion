@@ -835,8 +835,21 @@ impl Gen {
     }
 
     // What to look at, and the cell it is in.
+    // `let Bar(x): &mut Bar = foo;`, where foo is something that derefs to a Bar.
+    fn is_led_on(&self, e: &Expr) -> bool {
+        let Some(want) = self.cx.expect.get(&e.id) else { return false };
+        let (want, have) = (self.cx.own(want), self.own_ty(e));
+        if !matches!((&want, &have), (Ty::Ref(_), Ty::Ref(_) | Ty::RefMut(_)) | (Ty::RefMut(_), Ty::RefMut(_))) {
+            return false;
+        }
+        let (want, have) = (strip(&want), strip(&have));
+        let name = con_name(&want);
+        self.cx.is_user(&name) && !is_dyn(&want) && name != con_name(&have) && self.cx.deref_step(&have).is_some()
+    }
+
     pub(super) fn subject_cell(&mut self, e: &Expr) -> (String, String) {
         let cell = match &e.kind {
+            _ if self.is_led_on(e) => self.coerced(e),
             ExprKind::Ref(true, inner) => self.mutref(inner),
             _ if !matches!(self.own_ty(e), Ty::RefMut(_)) => self.mutref(e), // `ref mut x`
             _ => self.expr(e),
@@ -896,6 +909,11 @@ impl Gen {
     }
 
     pub(super) fn looked_at(&mut self, e: &Expr, pat: &Pat) -> (String, bool) {
+        if self.is_led_on(e) {
+            let to = self.cx.own(&self.cx.expect[&e.id]);
+            let s = self.coerced(e);
+            return (self.step(s, &to), true);
+        }
         if let ExprKind::Ref(is_mut, inner) = &e.kind {
             if *is_mut {
                 self.mark_written(inner);

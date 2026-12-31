@@ -320,7 +320,7 @@ impl Gen {
             let mut todo = vec![(t.name.clone(), args)];
             for _ in 0..100 {
                 let Some((tr, args)) = todo.pop() else { break };
-                let shown = args.iter().map(show).collect::<Vec<_>>().join(", ");
+                let shown = args.iter().filter(|a| !crate::parser::is_binding(a)).map(show).collect::<Vec<_>>().join(", ");
                 if seen.insert(tr.clone(), shown.clone()).is_some_and(|other| other != shown) {
                     self.doubled.insert(tr.clone());
                 }
@@ -868,7 +868,7 @@ impl Gen {
         let mut done = HashSet::new();
         let mut above = Vec::new();
         while let Some((tr, args)) = todo.pop() {
-            if !done.insert(format!("{}<{}>", tr, args.iter().map(show).collect::<Vec<_>>().join(", "))) {
+            if !done.insert(format!("{}<{}>", tr, args.iter().filter(|a| !crate::parser::is_binding(a)).map(show).collect::<Vec<_>>().join(", "))) {
                 continue;
             }
             if FORMATS.contains(&tr.as_str()) {
@@ -906,6 +906,11 @@ impl Gen {
                         if self.is_generic_default(c.sig) {
                             continue;
                         }
+                        // `fn broken(&self) where Self::Assoc: Foo`, and it is not: nobody can call that.
+                        let s = &self.cx.sigs[c.sig];
+                        if s.user && s.in_trait && !s.has_body && self.cx.has_impl(t, &tr) {
+                            continue;
+                        }
                         let base = self.slot_of(&tr, &args, &self.slot_name(&tr, &f.name));
                         slots.push(Slot { base, instance: self.instance(&c), native: "", how: self.how_called(&c) });
                     }
@@ -925,7 +930,8 @@ impl Gen {
             }
         }
         // `Box<dyn Error>` made from a string is not a String to downcast_ref, but a private type.
-        let tag = if trait_name == "Any" { self.known_by(t) } else { show(&identity(t)) };
+        let upcast = self.found.is_known_for_all(&format!("upcast from {}", trait_name));
+        let tag = if trait_name == "Any" || upcast { self.known_by(t) } else { show(&identity(t)) };
         let tag = match tag.as_str() {
             "str" | "String" if trait_name == "Error" => "StringError".to_string(),
             shown => shown.to_string(),
@@ -939,7 +945,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
+        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -1020,6 +1026,7 @@ impl Gen {
         self.foreign = user.foreign.clone();
         self.places = user.places.clone();
         self.starts = user.starts.clone();
+        self.changed_by_calls = user.changed_by_calls.clone();
         self.async_bodies = user.async_bodies.clone();
         self.const_blocks = user.const_blocks.clone();
         self.cx.any_memory = user.any_memory;
@@ -1284,6 +1291,10 @@ impl Gen {
                 }
             };
             let deps = std::mem::take(&mut self.const_deps);
+            // What stands for each type apart may be out of the question for some, and nobody comes there then: rustc has looked.
+            if !job.env.is_empty() && text.split_once(" = ").is_some_and(|(_, value)| !value.starts_with('"') && value.contains([' ', '(', '.'])) {
+                self.unsure_consts.insert(job.id.clone());
+            }
             self.const_text.insert(job.id, (text, deps));
             self.drain();
         }
@@ -1344,6 +1355,7 @@ impl Gen {
             }
             out.push(match object {
                 Some((name, _, made)) => self.resolve(&format!("Rust.fill_with({}, {})", name, made), usize::MAX),
+                None if self.unsure_consts.contains(key) => format!("Rust.if_it_can do\n{}\nend", indent(&self.resolve(text, usize::MAX))),
                 None => self.resolve(text, usize::MAX),
             });
         }

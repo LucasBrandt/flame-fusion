@@ -1,0 +1,18 @@
+deref_mut
+deref
+Present(42, "a!") Some("a!") 1
+deref_mut
+absent
+deref
+Absent None 2
+deref_mut
+deref
+2
+deref_mut
+2
+deref
+2 4
+Pair(2, (4, "x?")) 2
+5 6 rc
+RefCell { value: Pair(6, (6, "cell+")) }
+Present(5, "boxb")

@@ -317,8 +317,11 @@ impl Cx {
                 if *is_vec {
                     return con1("Vec", t);
                 }
-                let len = con(&format!("#{}", self.eval(n)));
-                Ty::Con("Array".to_string(), vec![t, len])
+                let count = self.eval(n);
+                if self.choosy.contains("Copy") && count > 1 && !matches!(&x.kind, ExprKind::Path(_) | ExprKind::Block(_)) {
+                    self.pending.push(Pending::Bound(t.clone(), con("Copy")));
+                }
+                Ty::Con("Array".to_string(), vec![t, con(&format!("#{}", count))])
             }
             ExprKind::Struct(p, fields, base) => match self.braces_ctor(&p.canon, p.owner.clone().or(self.by_alias(p)).as_ref()) {
                 Some(c) => {

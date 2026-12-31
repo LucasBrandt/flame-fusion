@@ -223,7 +223,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Extend" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Extend" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) || self.choosy.contains(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -294,6 +294,7 @@ impl Cx {
     // out of checking its body.
     pub(super) fn reveal(&mut self, c: &Callee, name: &str) -> Option<Ty> {
         let sig = Rc::clone(&self.sigs[c.sig]);
+        let asked = c.sig;
         let mut c = Callee { sig: c.sig, args: c.args.iter().map(|a| self.resolved(a)).collect(), self_ty: self.resolved(&c.self_ty) };
         let is_open = |g: &String| g.starts_with("impl#ret");
         if has_var(&c.self_ty) || sig.generics.iter().zip(&c.args).any(|(g, a)| !is_open(g) && has_var(a)) {
@@ -306,10 +307,18 @@ impl Cx {
         }
         let c = self.close(&c);
         let sig = Rc::clone(&self.sigs[c.sig]);
-        let which = sig.generics.iter().filter(|g| is_open(g)).position(|g| g == name)?;
+        // An impl may say what the trait only calls an `impl Display`. Then it is what stands there in the impl's type.
+        let place = sig.generics.iter().filter(|g| is_open(g)).position(|g| g == name);
+        let named = asked != c.sig && !sig.generics.iter().any(|g| is_open(g));
+        if !named && place.is_none() {
+            return None;
+        }
+        let which = place.unwrap_or(0);
         let key = format!("{} {} {:?}", c.sig, show(&c.self_ty), c.args.iter().map(|a| show(a)).collect::<Vec<_>>());
+        let promised = self.sigs[asked].ret.clone();
+        let pick = |found: &Vec<Ty>| if named { opposite(&promised, &found[0], name) } else { found.get(which).cloned() };
         if let Some(found) = self.revealed.get(&key) {
-            return found.get(which).cloned();
+            return pick(found);
         }
         if sig.in_trait && !self.defs[c.sig].body.is_some() || self.revealing.contains(&c.sig) {
             return None;
@@ -321,10 +330,15 @@ impl Cx {
         if let Some(b) = &Rc::clone(&self.defs[c.sig]).body {
             self.note_closures(b);
         }
-        let found: Vec<Ty> = sig.generics.iter().filter(|g| is_open(g)).map(|g| untag(&self.full_own(&self.env[g]))).collect();
+        let found: Vec<Ty> = if named {
+            let ret = subst(&sig.ret, &self.env);
+            vec![untag(&self.full_own(&ret))]
+        } else {
+            sig.generics.iter().filter(|g| is_open(g)).map(|g| untag(&self.full_own(&self.env[g]))).collect()
+        };
         self.trade(&mut aside);
         self.revealing.pop();
-        let one = found.get(which).cloned();
+        let one = pick(&found);
         self.revealed.insert(key, found);
         one
     }
@@ -426,6 +440,13 @@ impl Cx {
             }
             if let Some(t) = self.assoc_value(e, p, &owner, &last) {
                 return t;
+            }
+            // `Zero::ZERO`, of whichever type is wanted here.
+            if let (None, Some(w)) = (&p.owner, want.as_ref().filter(|w| self.known(w) && self.has_const(written, &last))) {
+                let of = Path { owner: Some(w.clone()), canon: vec![written.clone(), last.clone()], ..p.clone() };
+                if let Some(t) = self.assoc_value(e, &of, w, &last) {
+                    return t;
+                }
             }
         }
         // A constant of the program's own goes by one name: `Duration::LIMIT` is no `const LIMIT`.
@@ -665,6 +686,9 @@ impl Cx {
         let mut map = HashMap::new();
         if !at.in_trait {
             self.matches(&at.self_ty, owner, &mut map);
+            if at.bounds.iter().any(|g| !map.contains_key(&g.name)) {
+                self.settle_map(&at.bounds, &mut map); // `impl<F: Fn() -> T, T> Route for F`
+            }
         } else {
             map.extend(at.bounds.iter().map(|g| g.name.clone()).zip(at.trait_args.iter().cloned()));
         }
@@ -1658,5 +1682,16 @@ impl Cx {
             Ty::Con(n, args) if ["Box", "Rc", "Arc", "Guard", "Lazy", "Cow"].contains(&n.as_str()) => Some(args[0].clone()),
             t => contents(&t),
         }
+    }
+}
+
+// What stands in `t` where `pattern` has the type parameter `name`.
+fn opposite(pattern: &Ty, t: &Ty, name: &str) -> Option<Ty> {
+    match (pattern, t) {
+        (Ty::Param(n), _) if n == name => Some(t.clone()),
+        (Ty::Con(n, a), Ty::Con(m, b)) if n == m && a.len() == b.len() => a.iter().zip(b).find_map(|(x, y)| opposite(x, y, name)),
+        (Ty::Ref(x), Ty::Ref(y)) | (Ty::RefMut(x), Ty::RefMut(y)) => opposite(x, y, name),
+        (Ty::Fn(a, r), Ty::Fn(b, s)) => a.iter().zip(b).find_map(|(x, y)| opposite(x, y, name)).or_else(|| opposite(r, s, name)),
+        _ => None,
     }
 }

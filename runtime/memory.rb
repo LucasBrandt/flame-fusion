@@ -2470,6 +2470,14 @@ module Rust
 
   FOREIGN = Foreign.new
 
+  # A variable that no library here has. A program that rustc could link never looks at where it is.
+  class Missing < BasicObject
+    def initialize(name) = @name = name
+    def method_missing(*, **) = ::Kernel.raise(Unsupported, "there is no `#{@name}` in this process")
+    def respond_to_missing?(*) = false
+    [:==, :!=, :!, :equal?].each { |m| alias_method m, :method_missing }
+  end
+
   # A C function that takes pointers. C cannot see into Ruby's objects, so for the length of the
   # call it gets a copy of the memory each pointer leads to, and what it changes is copied back.
   class Foreigner
@@ -3093,7 +3101,7 @@ module Rust
         load_fiddle
         Ptr.new(Foreign.new, Fiddle::Handle::DEFAULT[name], type)
       rescue Fiddle::DLError
-        raise Unsupported, "there is no `#{name}` in this process"
+        Missing.new(name)
       end
     end
 

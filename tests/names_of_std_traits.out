@@ -1,0 +1,26 @@
+own into 300
+own try_into Err("number too large to fit in target type") 300 300
+Err("number too large to fit in target type") own deref [3, 4]
+own deref_mut
+W(300, [9, 4])
+own collect own max own min
+Some(3) Some(1)
+own sum own product 6
+[3, 2, 1]
+3 4 every deref
+5 every deref
+[1, 2]
+S(100) S(2)
+"own" "S1"
+Some(55) Some(2)
+2 2
+false true
+9 Equal
+1234 3
+[4]
+77 2
+loud 7
+0 7
+0 7
+3 Less
+7

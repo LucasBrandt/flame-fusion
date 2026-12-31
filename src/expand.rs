@@ -176,6 +176,7 @@ impl Parser {
             at: self.call.clone(),
             mark: self.marks,
             user,
+            edition: self.mods.crates[def.krate].edition,
             env: &self.mods.crates[user].env,
         };
         let mut out = self.bridge.call(call, args, input);
@@ -295,8 +296,10 @@ impl Parser {
                 continue;
             };
             let mut rest = Vec::new();
+            // `#[test]` is a macro like any other, and has had its turn if it came first.
+            let had: Vec<&Attr> = attrs.list[..k].iter().filter(|a| a.name == "test").collect();
             for (n, other) in attrs.list.iter().enumerate() {
-                if n != k {
+                if n != k && !(n < k && other.name == "test") {
                     let at = rest.len();
                     written(other, line, &mut rest);
                     rest[at].raw = other.args.first().map_or(String::new(), |t| t.raw.clone()); // still a comment
@@ -307,7 +310,12 @@ impl Parser {
             if !a.args.is_empty() && a.args[0].text == "=" {
                 die(self.call.line, "key-value macro attributes are not supported");
             }
-            return Ran::Made(self.run_proc(id, Some(strip_brackets(&a.args)), rest), end);
+            let mut made = Vec::new();
+            for t in had {
+                written(t, line, &mut made);
+            }
+            made.extend(self.run_proc(id, Some(strip_brackets(&a.args)), rest));
+            return Ran::Made(made, end);
         }
         if later { Ran::Later } else { Ran::Nothing }
     }
@@ -458,7 +466,8 @@ impl Parser {
         self.rich_fns = self.rich_fns || ["  mod ", "{ mod ", "] mod ", "  pub mod ", " #[macro_export]"].iter().any(|s| text.contains(s));
         let base = add_file(path);
         note_text(base, &text);
-        let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
+        let krate = &self.mods.crates[self.mods.krate];
+        let mut toks = lex_for(&text, self.mods.krate, base + 1, krate.hosts, krate.edition < 2021);
         toks.pop();
         if self.mods.crates[self.mods.krate].edition < 2018 {
             older_words(&mut toks);
@@ -520,6 +529,7 @@ impl Parser {
         if let Some(root) = self.mods.module(self.cur, &vec!["::".to_string(), name.to_string()]) {
             for (n, id) in self.mods.macros_at(root, self.cur, &mut Vec::new()) {
                 self.set_macro(&n, id);
+                self.lent_macros.insert((self.mods.krate, n), id);
             }
         }
     }
@@ -624,7 +634,11 @@ impl Parser {
                         lifts = lifts || lifts_macros(&body, 0);
                         self.walk(body, &inside, out)
                     } else {
-                        let dir = match attrs.text("path") {
+                        let mut inner = Attrs::default(); // `mod a { #![path = "b"]`
+                        if is(toks, it.name + 2, "#") && is(toks, it.name + 3, "!") {
+                            inner.read(toks, it.name + 2, &self.mods.crates[self.mods.krate].cfgs);
+                        }
+                        let dir = match attrs.text("path").or_else(|| inner.text("path")) {
                             Some(p) => format!("{}/{}", place.beside, p),
                             None => format!("{}/{}", place.children, plain),
                         };
@@ -835,10 +849,15 @@ impl Parser {
         }
         match name.as_str() {
             "thread_local" => out.push(Part::Kept(at, end)),
-            "compile_error" => die(line, &input[0].text),
+            "compile_error" => match input.first() {
+                Some(t) => die(line, &t.text),
+                None => die(line, "compile_error! takes 1 argument"),
+            },
             "include" => {
                 let body = self.included(input, line);
-                self.walk(body, place, out);
+                // Its modules are next to it.
+                let dir = body.first().map(|t| parent_dir(&file_path(t.line))).unwrap_or_default();
+                self.walk(body, &Place { children: dir.clone(), beside: dir }, out);
             }
             "cfg_select" => {
                 let outer = std::mem::replace(&mut self.toks, toks[i + 1..close].to_vec());

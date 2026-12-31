@@ -41,6 +41,8 @@ class Unit
   attr_reader :path, :src, :edition, :name
   # For a program with crates of others: how rustc gets to know them, and what the plan says before the program itself.
   attr_accessor :externs, :crates, :names
+  # Is only what stable rustc makes of it of interest? What is asked of a nightly one is mostly another way to do the same.
+  class << self; attr_accessor :stable; end
 
   # `edition` is that of files that do not say.
   def initialize(path, revision = nil, macro: false, edition: "2015")
@@ -55,7 +57,7 @@ class Unit
   def [](directive) = @all.filter_map { |n, v| v if n == directive }
 
   def flags
-    @flags ||= self["compile-flags"].join(" ").split.then { |f| f.join("\0").gsub(/--edition[=\0]\d{4}/, "").gsub(/-([CZ])\0/, '-\1').split("\0").reject(&:empty?) } +
+    @flags ||= self["compile-flags"].join(" ").split.then { |f| f.join("\0").gsub(/--edition[=\0]\d{4}/, "").gsub(/-([CZ])\0/, '-\1').split("\0").reject { |x| x.empty? || Unit.stable && x.start_with?("-Z") } } +
       (@revision ? ["--cfg", @revision, "-Aunexpected_cfgs"] : [])
   end
 
@@ -85,8 +87,12 @@ class Unit
 
   def overflow_checks? = codegen("overflow-checks").then { |given| given.nil? ? debug_assertions? : given }
 
-  # => what rustc has to say, or nil if all is well.
-  def rustc(dir, out, main: true)
+  # Is there anything to run? A program without a `main` is only accepted if it says that it is a library.
+  def library? = !test? && (@macro || @src.match?(/^\s*#!\[crate_type\s*=/) || flags.join(" ").include?("--crate-type"))
+  def does_nothing? = library? || (@src.gsub(%r{//.*|/\*.*?\*/}, "").match?(/\bfn main\(\)\s*\{\s*\}/) && !test?)
+
+  # => what rustc has to say, or nil if all is well. `check`: without making a program of it.
+  def rustc(dir, out, main: true, check: false)
     externs = aux.flat_map do |name, u|
       kind = u.macro? ? "proc-macro" : "rlib"
       file = File.join(dir, u.macro? ? "lib#{u.name}.#{RbConfig::CONFIG["host_os"].include?("darwin") ? "dylib" : "so"}" : "lib#{u.name}.rlib")
@@ -96,8 +102,9 @@ class Unit
     end
     type = main ? [] : ["--crate-type", @macro ? "proc-macro" : "rlib", "--crate-name", @name]
     type += ["--extern", "proc_macro"] if @macro
-    _, err, status = Comparison.run("rustc", "--edition", @edition, "-A", "warnings", *flags, *type, *externs, *@externs, "-L", dir, @path, "-o", out)
-    err if status != 0
+    _, err, status = Comparison.run("rustc", "--edition", @edition, "-A", "warnings", *flags, *type, *(["--emit", "metadata"] if check), *externs, *@externs, "-L", dir, @path, "-o", out)
+    return err if status != 0
+    "it makes no program" if main && !check && !File.executable?(out)
   end
 
   def cfgs = flags.flat_map { |f| f.split(/(?<=\A--cfg)=/) }.each_cons(2).filter_map { |a, b| b if a == "--cfg" } + (test? ? ["test"] : [])
@@ -136,6 +143,11 @@ class Unit
   def verneuil(out)
     dir = out.delete_suffix(".rb")
     FileUtils.mkdir_p(dir)
+    if @macro && !test?
+      err = catch(:failed) { plan([], {}, dir) && nil }
+      FileUtils.mv(File.join(dir, "#{File.basename(dir)}.#{@name}.macro.rb"), out) unless err
+      return err
+    end
     lines = CFGS.reject { |c| c == "debug_assertions" }.map { |c| "cfg #{c}" }
     lines.map! { |l| l.sub('panic="unwind"', 'panic="abort"') } if flags.include?("-Cpanic=abort")
     lines << "cfg debug_assertions" if debug_assertions?

@@ -275,6 +275,13 @@ impl Cx {
                 if let Some(c) = self.ctor(&path.canon) {
                     self.pat_args(p, &c.ty);
                     self.unify(&t, &c.ty);
+                } else {
+                    // A constant, which may be all that says what is matched here.
+                    self.want = Some(t.clone());
+                    let e = Expr { id: p.id, line: p.line, kind: ExprKind::Path(path.clone()) };
+                    let u = self.infer(&e);
+                    self.want = None;
+                    self.unify(&t, &u);
                 }
             }
             PatKind::Lit(e) => {
@@ -284,7 +291,9 @@ impl Cx {
             PatKind::Range(lo, hi, _) => {
                 for e in [lo, hi] {
                     if let Some(e) = e {
+                        self.want = Some(t.clone());
                         let u = self.infer(e);
+                        self.want = None;
                         self.unify(&t, &u);
                     }
                 }
@@ -322,6 +331,20 @@ impl Cx {
             }
         }
         None
+    }
+
+    // `fn run(h: impl Handler)`, where `trait Handler: Fn(Request) -> Reply`: what a closure for it is given.
+    fn function_of_bounds(&mut self, t: &Ty) -> Option<Ty> {
+        let on_it: Vec<Ty> = self.pending.iter().filter_map(|p| match p {
+            Pending::Bound(of, Ty::Con(tr, args)) if self.shallow(of) == *t && self.own_trait(tr) => Some(Ty::Con(format!("dyn {}", tr), args.clone())),
+            _ => None,
+        }).collect();
+        let f = on_it.iter().find_map(|b| self.called_as(b))?;
+        // `Fn(i32) -> Self::Out`
+        let map = HashMap::from([("Self".to_string(), t.clone())]);
+        let f = subst(&f, &map);
+        let f = self.holes(&f);
+        Some(self.some_fn(f))
     }
 
     // A closure where a `dyn Parser<T>` is wanted, or an `impl Parser<T>`: with `impl<T, F: Fn(&str) -> Option<T>> Parser<T> for F`
@@ -383,6 +406,7 @@ impl Cx {
                 let w = self.shallow(&strip(&self.shallow(want)));
                 let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
                 let w = self.function_for(&w).or_else(|| self.called_as(&self.shallow(&w))).unwrap_or(w);
+                let w = if matches!(w, Ty::Var(_)) { self.function_of_bounds(&w).unwrap_or(w) } else { w };
                 let w = match (&w, &body.kind) {
                     (Ty::Fn(ps, _), ExprKind::Async(_, Takes::Params)) if self.fine => Ty::Fn(ps.clone(), Box::new(self.fresh())), // see `by_call_once`
                     _ => w,
@@ -718,6 +742,14 @@ impl Cx {
             ExprKind::Match(subject, arms) => {
                 let st = self.infer(subject);
                 self.solve_pending();
+                if arms.len() > 1 && !self.known(&strip(&st)) {
+                    // All patterns come before all guards: a later one may say what it is.
+                    let mark = self.locals.len();
+                    for a in arms {
+                        self.bind_pat(&a.pat, &st, RefKind::Move);
+                    }
+                    self.locals.truncate(mark);
+                }
                 for (n, a) in arms.iter().enumerate() {
                     let mark = self.locals.len();
                     self.bind_pat(&a.pat, &st, RefKind::Move);

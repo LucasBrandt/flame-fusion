@@ -1,0 +1,11 @@
+[package]
+name = "made_editions"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+old = { path = "old" }
+new = { path = "new" }
+
+[workspace]
+members = ["old", "new"]

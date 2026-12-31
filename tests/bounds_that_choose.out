@@ -1,0 +1,7 @@
+bounds_that_choose::Own<i16> went
+bounds_that_choose::Own<char>
+bounds_that_choose::Maybe<u8>
+bounds_that_choose::Eq1<i64> true
+bounds_that_choose::Eq1<u16> <0>
+bounds_that_choose::Raw<u32>
+[bounds_that_choose::Maybe<u8>; 13] Maybe(0)

@@ -17,7 +17,7 @@ SENT = "#{HERE}/sent"
 # What was measured afterwards for commits from before the logs that are still there: {"<sha>": {"hello": 2.3, ...}}
 OLDER = File.exist?("#{HERE}/older.json") ? JSON.parse(File.read("#{HERE}/older.json")) : {}
 COLUMNS = %w[id sha at subject commits] +
-          %w[ui docs books lib miri].flat_map { |s| %w[pass total rejected refused wrong].map { |w| "#{s}_#{w}" } } +
+          %w[ui accepts accepts_only docs books lib miri].flat_map { |s| %w[pass total rejected refused wrong].map { |w| "#{s}_#{w}" } } +
           %w[breadth_pass breadth_total breadth_rejected breadth_wrong crates_pass crates_total crates_wrong crates_cut crates_left] +
           %w[wild_pass wild_total own_tests hello json self hello_limit json_limit self_limit]
 
@@ -48,6 +48,8 @@ def landing(sha)
   { "ui" => "ui.failing", "docs" => "docs.failing", "books" => "books.failing", "lib" => "libtests.failing", "miri" => "miri-tests.failing" }.each do |name, file|
     row.update(suite(name, show(sha, "dev/#{file}").lines.first.to_s))
   end
+  # Two lines: the programs that do something, and those that are only compiled.
+  %w[accepts accepts_only].zip(show(sha, "dev/accepts.failing").lines.grep(/^#/)) { |name, head| row.update(suite(name, head.to_s)) }
   if show(sha, "dev/breadth/scores").lines.first.to_s =~ /^# (\d+): (\d+) right, (\d+) wrong, (\d+) rejected/
     row.update("breadth_total" => $1.to_i, "breadth_pass" => $2.to_i, "breadth_wrong" => $3.to_i, "breadth_rejected" => $4.to_i)
   end

@@ -9,7 +9,9 @@ pub(super) fn camel(name: &str) -> String {
 impl Cx {
     pub(super) fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let outer = self.block_at.replace(self.trait_blocks.get(&e.id).copied());
+        let only = self.only_of.replace("");
         let t = self.method_in(e, recv, name, gens, args);
+        self.only_of.set(only);
         self.block_at.set(outer);
         let made = self.raw(&t);
         if ["as_ref", "as_mut", "into_ref", "as_deref_mut"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
@@ -86,6 +88,7 @@ impl Cx {
             self.want = around.clone();
         }
         let rt = self.infer(recv);
+        self.only_of.set(self.of_std.get(&e.id).copied().unwrap_or(""));
         if let Some(of) = &around {
             self.unify(&rt, of);
         }

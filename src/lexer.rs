@@ -3,6 +3,7 @@ use crate::expand::macro_attrs;
 use crate::modules::{group_end, item_at, visibility};
 
 pub const GIVEN: u8 = 1; // a macro matched it as `$i:ident`
+pub const TYPED: u8 = 4; // it begins what a macro matched as `$t:ty`
 pub const BLANK: u8 = 2; // an empty `$v:vis` came before it
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -28,6 +29,7 @@ pub struct Tok {
     pub whole: usize, // a macro matched this and what follows, so many tokens in all, as one expression, type or so
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
+    pub edition: u8,  // of the procedural macro that made it up; 0 for that of the crate
     pub past: u8,     // what shows in how it is printed: GIVEN, BLANK
     pub col: usize,
     pub raw: String, // strings, chars and `r#name` as they were written
@@ -39,6 +41,7 @@ pub struct Lexer<'a> {
     pos: usize, // in bytes
     line: usize,
     krate: usize,
+    old: bool, // no `c"text"` and no `'r#name` yet, before 2021
     toks: Vec<Tok>,
     c_bytes: bool,
 }
@@ -86,12 +89,12 @@ fn is_ident(c: char) -> bool {
 
 // `line` is the number of the first line, in the file that `ast::add_file` numbered.
 pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
-    lex_for(src, krate, line, false)
+    lex_for(src, krate, line, false, false)
 }
 
 // With doc comments as the attributes they are, for a macro that reads its own text.
-pub fn lex_docs(src: &str, krate: usize, line: usize) -> Vec<Tok> {
-    let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
+pub fn lex_docs(src: &str, krate: usize, line: usize, old: bool) -> Vec<Tok> {
+    let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, old, toks: Vec::new(), c_bytes: false };
     lx.run();
     for t in lx.toks.iter_mut().filter(|t| t.kind == T::Punct) {
         t.suffix.clear();
@@ -99,13 +102,37 @@ pub fn lex_docs(src: &str, krate: usize, line: usize) -> Vec<Tok> {
     lx.toks
 }
 
+// What is left of the text after white space and comments: `#!` with a `[` after that begins an attribute.
+fn past_comments(src: &str) -> &str {
+    let rest = src.trim_start();
+    if rest.starts_with("//") {
+        return rest.find('\n').map_or("", |i| past_comments(&rest[i..]));
+    }
+    if !rest.starts_with("/*") {
+        return rest;
+    }
+    let (mut depth, mut i) = (0, 0);
+    while i < rest.len() {
+        if rest[i..].starts_with("/*") || rest[i..].starts_with("*/") {
+            depth = if rest[i..].starts_with("/*") { depth + 1 } else { depth - 1 };
+            i += 2;
+            if depth == 0 {
+                return past_comments(&rest[i..]);
+            }
+        } else {
+            i += rest[i..].chars().next().map_or(1, |c| c.len_utf8());
+        }
+    }
+    ""
+}
+
 // The same for a crate that uses procedural macros, if `hosts`: they can tell more.
-pub fn lex_for(src: &str, krate: usize, line: usize, hosts: bool) -> Vec<Tok> {
-    let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
+pub fn lex_for(src: &str, krate: usize, line: usize, hosts: bool, old: bool) -> Vec<Tok> {
+    let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, old, toks: Vec::new(), c_bytes: false };
     if src.starts_with('\u{feff}') {
         lx.pos = 3;
     }
-    if src.starts_with("#!") && !src[2..].trim_start().starts_with('[') {
+    if src.starts_with("#!") && !past_comments(&src[2..]).starts_with('[') {
         lx.to_line_end();
     }
     lx.run();
@@ -134,6 +161,7 @@ fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
     let mut i = 0;
     let mut macro_end = 0;
     let mut attrs_end = 0;
+    let mut rules: Vec<(usize, usize)> = Vec::new(); // what a macro takes: rustc sees no doc comments in there
     while i < toks.len() {
         let t = &toks[i];
         if t.kind != T::Punct {
@@ -151,7 +179,7 @@ fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
                 };
             }
         }
-        if doc && i >= macro_end {
+        if doc && (i >= macro_end || rules.iter().any(|r| i > r.0 && i < r.1)) {
             let end = group_end(&toks, if toks[i + 1].text == "!" { i + 2 } else { i + 1 });
             gone.push((i, end));
             i = end;
@@ -161,6 +189,14 @@ fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
             let open = if toks[i + 1].kind == T::Ident { i + 2 } else { i + 1 };
             if toks[open].kind == T::Punct && ["(", "[", "{"].contains(&toks[open].text.as_str()) {
                 macro_end = group_end(&toks, open);
+                if toks[i - 1].text == "macro_rules" && open == i + 2 {
+                    let mut at = open + 1;
+                    while at + 3 < macro_end {
+                        let end = group_end(&toks, at);
+                        rules.push((at, end));
+                        at = group_end(&toks, end + 1) + 1; // past `=>`, what it writes, and `;`
+                    }
+                }
             }
         }
         if doc {
@@ -328,14 +364,14 @@ impl Lexer<'_> {
             self.push(T::Int, (ch as u32).to_string());
             let last = self.toks.len() - 1;
             self.toks[last].suffix = "u8".to_string();
-        } else if (c == b'b' || c == b'c') && self.peek(1) == b'"' {
+        } else if (c == b'b' || c == b'c' && !self.old) && self.peek(1) == b'"' {
             self.pos += 1;
             self.c_bytes = c == b'c';
             self.string();
             self.c_bytes = false;
             let last = self.toks.len() - 1;
             self.toks[last].suffix = (c as char).to_string();
-        } else if (c == b'b' || c == b'c') && self.peek(1) == b'r' && (self.peek(2) == b'"' || (self.peek(2) == b'#' && (self.peek(3) == b'"' || self.peek(3) == b'#'))) {
+        } else if (c == b'b' || c == b'c' && !self.old) && self.peek(1) == b'r' && (self.peek(2) == b'"' || (self.peek(2) == b'#' && (self.peek(3) == b'"' || self.peek(3) == b'#'))) {
             self.pos += 1;
             self.raw_string();
             let last = self.toks.len() - 1;
@@ -611,7 +647,7 @@ impl Lexer<'_> {
         let first = if self.peek(1) < 128 { 1 } else { self.src[self.pos + 1..].chars().next().unwrap().len_utf8() };
         self.pos += 1;
         if self.peek(0) != b'\\' && self.peek(first) != b'\'' {
-            let raw = self.peek(0) == b'r' && self.peek(1) == b'#' && self.at_word(2);
+            let raw = !self.old && self.peek(0) == b'r' && self.peek(1) == b'#' && self.at_word(2);
             self.pos += if raw { 2 } else { 0 };
             let s = if raw { raw_name(self.word()) } else { self.word().to_string() };
             self.push(T::Life, s);

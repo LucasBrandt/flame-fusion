@@ -41,6 +41,7 @@ pub struct Parser {
     pub next_id: usize,
     pub macro_list: Vec<Rc<MacroDef>>,
     pub macros: HashMap<String, usize>, // the ones in textual scope
+    pub lent_macros: HashMap<(usize, String), usize>, // by crate: what `#[macro_use] extern crate` gives it
     pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
     pub local_marks: HashMap<usize, usize>, // of local_inner_macros ones: their crate
@@ -76,6 +77,7 @@ pub struct Parser {
     self_sized: bool, // `where Self: Sized` came by
     wheres: Vec<Ty>, // bounds of a `where` that has no parameter to go with
     saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
+    target_changes: bool, // `type Target = dyn FnMut()` in the impl at hand
     about: Vec<(Ty, Ty)>, // what `Tr<Item: Show>` says besides, about `?it`, which is whatever has the bound
     pub looks_low: bool,
     lives: Lives,
@@ -252,7 +254,7 @@ fn by_method(p: &Path) -> &'static [&'static str] {
         ("Sum", "sum") => &["sum"],
         ("Product", "product") => &["product"],
         _ if !p.gens.is_empty() => &[],
-        ("From", "from") => &["into"],
+        ("From", "from") | ("Into", "into") => &["into"],
         ("Iterator", "max") => &["max"],
         ("Iterator", "min") => &["min"],
         ("Deref", "deref") => &["deref"],
@@ -264,14 +266,45 @@ fn by_method(p: &Path) -> &'static [&'static str] {
     }
 }
 
+// The trait that a method is of which stands for one of the calls above.
+pub fn std_trait_of(name: &str) -> &'static str {
+    match name {
+        "into_iter" => "IntoIterator",
+        "collect" | "sum" | "product" | "max" | "min" => "Iterator",
+        "into" => "Into",
+        "try_into" => "TryInto",
+        "deref" => "Deref",
+        "deref_mut" => "DerefMut",
+        "into_future" => "IntoFuture",
+        _ => "",
+    }
+}
+
 // Is there more to assigning to this than Ruby's `a, b = x` does?
-fn takes_apart(e: &Expr, top: bool) -> bool {
+fn takes_apart(e: &Expr, top: bool, mods: &Modules, at: usize) -> bool {
     match &e.kind {
-        ExprKind::Tuple(items) => !top || items.iter().any(|x| takes_apart(x, false)),
+        ExprKind::Tuple(items) => !top || items.iter().any(|x| takes_apart(x, false, mods, at)),
+        ExprKind::Path(p) if names_unit(p, mods, at) => true,
         ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Range(None, None, false) => true,
         ExprKind::Path(p) => !top && p.segs[0] == "_", // it has to go before the others arrive
         ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Path(_)),
         _ => false,
+    }
+}
+
+// Is this place none, but a unit struct or a variant? `S = f();` is `let S = f();`
+fn names_unit(p: &Path, mods: &Modules, at: usize) -> bool {
+    let last = &p.segs[p.segs.len() - 1];
+    if !last.starts_with(|c: char| c.is_uppercase()) {
+        return false;
+    }
+    if p.owner.is_some() || p.segs[0] == "Self" {
+        return true;
+    }
+    match mods.known(at, &p.segs) {
+        Some(k) if k.len() == 1 => mods.is_type(&k[0]) && !mods.no_value.contains(&k[0]),
+        Some(_) => true,
+        None => p.segs.len() > 1 && p.segs[p.segs.len() - 2].starts_with(|c: char| c.is_uppercase()),
     }
 }
 
@@ -406,11 +439,12 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
         }
         p.prog.fns[k] = Rc::new(f);
     }
-    // `impl Alias<T> { .. }` is about the type behind the alias.
-    for im in p.prog.impls.iter_mut() {
-        while let Ty::Con(name, args) = &im.self_ty {
+    // `impl Alias<T> { .. }` is about the type behind the alias, and so is `self: Alias<Self>`.
+    let behind = |t: &Ty, own: &Vec<Generic>| {
+        let mut t = t.clone();
+        while let Ty::Con(name, args) = &t {
             let a = match aliases.get(name) {
-                Some(a) if !im.generics.iter().any(|g| g.name == *name) => a,
+                Some(a) if !own.iter().any(|g| g.name == *name) => a,
                 _ => break,
             };
             let mut map = HashMap::new();
@@ -421,8 +455,24 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
                     map.insert(g.name.clone(), t);
                 }
             }
-            im.self_ty = subst_con(&a.ty, &map);
+            t = subst_con(&a.ty, &map);
         }
+        t
+    };
+    let taken = |f: &mut Rc<FnDef>| {
+        if let Some(t @ Ty::Con(n, _)) = &f.self_ty {
+            if aliases.contains_key(n) {
+                let (self_kind, self_ty, pins) = taken_as(behind(t, &f.generics));
+                *f = Rc::new(FnDef { self_kind, self_ty, pins, ..(**f).clone() });
+            }
+        }
+    };
+    for im in p.prog.impls.iter_mut() {
+        im.self_ty = behind(&im.self_ty, &im.generics);
+        im.fns.iter_mut().for_each(taken);
+    }
+    for t in p.prog.traits.iter_mut() {
+        t.fns.iter_mut().for_each(taken);
     }
     p.names = Rc::new(std::mem::take(&mut p.mods));
     p
@@ -475,6 +525,25 @@ fn bare(e: &Expr) -> &Expr {
     match &e.kind {
         ExprKind::Ref(_, x) => bare(x),
         _ => e,
+    }
+}
+
+// `self: T`: which kind of `self` that is, its type if that says more, and how many Pins it is in.
+fn taken_as(mut t: Ty) -> (SelfKind, Option<Ty>, usize) {
+    let mut pins = 0;
+    while let Ty::Con(n, args) = &t {
+        if n != "Pin" || args.is_empty() {
+            break;
+        }
+        pins += 1;
+        t = args[0].clone();
+    }
+    match &t {
+        Ty::RefMut(_) => (SelfKind::Mut, None, pins),
+        Ty::Ref(x) if matches!(&**x, Ty::Con(n, _) if n == "Rc" || n == "Arc") => (SelfKind::Shared, Some(t.clone()), pins),
+        Ty::Ref(_) => (SelfKind::Shared, None, pins),
+        Ty::Con(n, _) if n != "Self" => (SelfKind::Value, Some(t.clone()), pins),
+        _ => (SelfKind::Value, None, pins),
     }
 }
 
@@ -693,6 +762,7 @@ impl Parser {
             next_id,
             macro_list: Vec::new(),
             macros: HashMap::new(),
+            lent_macros: HashMap::new(),
             macro_log: Vec::new(),
             marks: 0,
             exporting: Vec::new(),
@@ -728,7 +798,8 @@ impl Parser {
             self_sized: false,
             wheres: Vec::new(),
             saw_fn: String::new(),
-        about: Vec::new(),
+            target_changes: false,
+            about: Vec::new(),
             looks_low: false,
             lives: Lives { fine: is_fine(), ..Lives::default() },
             impl_args: None,
@@ -940,10 +1011,22 @@ impl Parser {
     // The same for what is only seen in some module: gives which, unless it is seen from further away. Std's
     // files are not that careful: there `pub(crate)` is for what the real one does not have, so that no program sees it.
     fn secret(&mut self) -> Option<usize> {
-        let (vis, at) = visibility(&self.toks, self.pos);
+        let start = self.pos;
+        let (vis, at) = visibility(&self.toks, start);
         self.pos = at;
-        if vis > 0 && (vis > 1 || self.mods.krate <= self.mods.main) {
+        if vis > 1 {
             return None;
+        }
+        if vis == 1 {
+            // `pub(crate)`, `pub(super)`, `pub(in crate::a::b)`
+            let mut path: Vec<String> = self.toks[start + 2..at - 1].iter().filter(|t| t.text != "::").map(|t| t.text.clone()).collect();
+            if path[0] == "in" {
+                path.remove(0);
+                if self.edition(start) < 2018 && !["crate", "self", "super"].contains(&path[0].as_str()) {
+                    path.insert(0, "crate".to_string());
+                }
+            }
+            return self.mods.module(self.cur, &path);
         }
         let mut home = self.cur;
         while self.mods.list[home].is_block {
@@ -959,7 +1042,7 @@ impl Parser {
     }
 
     fn edition(&self, at: usize) -> usize {
-        self.mods.crates[self.toks[at].krate].edition
+        self.mods.edition_of(&self.toks[at])
     }
 
     // Is this a macro crate, for others to use?
@@ -1168,8 +1251,7 @@ impl Parser {
         self.within.push((after, self.calls));
     }
 
-    fn note_edition(&mut self, id: usize, krate: usize) {
-        let edition = self.mods.crates[krate].edition;
+    fn note_edition(&mut self, id: usize, edition: usize) {
         if edition != 2021 {
             self.prog.editions.insert(id, edition);
         }
@@ -1421,11 +1503,13 @@ impl Parser {
             let name = self.ident();
             let name = self.define(&name);
             let generics = self.generics();
+            self.where_clause(&mut generics.clone()); // rustc does not look at what an alias asks for either
             self.expect("=");
             let lives = std::mem::take(&mut self.lives.declared);
             self.lives.kept = self.lives.fine;
             let ty = self.ty();
             self.lives.kept = false;
+            self.where_clause(&mut generics.clone());
             self.expect(";");
             self.prog.aliases.push(AliasDef { name, generics, lives, ty });
         } else if self.is("use") || (self.is("extern") && self.is_at(1, "crate")) {
@@ -1629,7 +1713,7 @@ impl Parser {
         if !self.eat("where") {
             return;
         }
-        while !self.is("{") && !self.is(";") {
+        while !self.is("{") && !self.is(";") && !self.is("=") {
             if self.kind() == T::Life {
                 self.pos += 1;
                 self.expect(":");
@@ -1706,6 +1790,10 @@ impl Parser {
                     self.expect(")");
                 }
             }
+            if self.is("+=") {
+                self.toks[self.pos].text = "=".to_string(); // `T: Clone += u8`
+                break;
+            }
             if !self.eat("+") {
                 break;
             }
@@ -1746,9 +1834,21 @@ impl Parser {
         }
     }
 
+    // `((_))`: how many parentheses are around a length that is left open?
+    fn around_blank(&self) -> usize {
+        let n = self.toks[self.pos..].iter().take_while(|t| t.text == "(").count();
+        if self.toks[self.pos + n].text == "_" { n } else { 0 }
+    }
+
     // A const generic argument or an array length.
     fn const_arg(&mut self) -> Ty {
         let line = self.line();
+        let around = self.around_blank();
+        if around > 0 {
+            self.pos += around + 1;
+            (0..around).for_each(|_| self.expect(")"));
+            return con("_");
+        }
         if self.kind() == T::Ident && !self.is("true") && !self.is("false") && !self.is_at(1, "::") {
             let next = &self.toks[self.pos + 1].text;
             if next == "]" || next == "," || next == ">" || next == "}" || next == ";" {
@@ -1824,7 +1924,7 @@ impl Parser {
         self.expect("(");
         let mut self_kind = SelfKind::Static;
         let mut self_is_mut = false;
-        let mut self_pinned = false;
+        let mut pins = 0;
         let mut params = Vec::new();
         let mut rest = None;
         let mut self_ty: Option<Ty> = None;
@@ -1855,24 +1955,8 @@ impl Parser {
                 self_is_mut = is_mut && !by_ref;
                 if self.eat(":") {
                     // self: Box<Self>, Rc<Self>, Pin<&mut Self>...
-                    let t = match self.ty() {
-                        Ty::Con(n, args) if n == "Pin" && !args.is_empty() => {
-                            self_pinned = true;
-                            args[0].clone()
-                        }
-                        t => t,
-                    };
-                    match &t {
-                        Ty::RefMut(_) => self_kind = SelfKind::Mut,
-                        Ty::Ref(x) => {
-                            self_kind = SelfKind::Shared;
-                            if matches!(&**x, Ty::Con(n, _) if n == "Rc" || n == "Arc") {
-                                self_ty = Some(t.clone());
-                            }
-                        }
-                        Ty::Con(n, _) if n != "Self" => self_ty = Some(t.clone()),
-                        _ => {}
-                    }
+                    let t = self.ty();
+                    (self_kind, self_ty, pins) = taken_as(t);
                 }
             } else {
                 self.pos = start;
@@ -1931,7 +2015,7 @@ impl Parser {
         self.within = within;
         let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, keeps_panics, seen_in: None, col, path, at: String::new(), scope, early, home: String::new(), quiet: if self.borrows == borrows { (first_id, self.next_id) } else { (0, 0) } }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, pins, line, foreign: self.in_dependency(), tracked: false, keeps_panics, seen_in: None, col, path, at: String::new(), scope, early, home: String::new(), quiet: if self.borrows == borrows { (first_id, self.next_id) } else { (0, 0) } }
     }
 
     // How long an object of this trait lasts at least, from the bounds that have been read since `start`.
@@ -2022,6 +2106,7 @@ impl Parser {
         let outer_assoc = std::mem::replace(&mut self.impl_assoc, trait_ty.clone().map(|t| (t, types)));
         let names: Vec<String> = generics.iter().map(|g| g.name.clone()).collect();
         let of = self.mods.homes.of_impl(&self.mods.path_of(self.cur), trait_ty.as_ref(), &self_ty, &names);
+        self.target_changes = false;
         let mut body = self.impl_body(&of, trait_ty.is_some());
         self.impl_trait = outer;
         self.impl_assoc = outer_assoc;
@@ -2039,6 +2124,10 @@ impl Parser {
                 self.prog.enums.push(EnumDef { name: NEVER.to_string(), generics: Vec::new(), variants: Vec::new(), derives: Vec::new(), repr: Vec::new(), open: false });
             }
             self_ty = con(NEVER);
+        }
+        let target = body.assoc.iter().find(|a| a.name == "Target").map(|a| crate::infer::con_name(&a.ty));
+        if trait_ty.as_ref().is_some_and(|t| is_con(t, "Deref")) && (self.target_changes || generics.iter().any(|g| Some(&g.name) == target.as_ref() && g.called == "FnMut")) {
+            self.prog.changed_by_calls.insert(crate::infer::con_name(&self_ty));
         }
         body.generics = generics;
         body.trait_ty = trait_ty;
@@ -2093,6 +2182,10 @@ impl Parser {
             if self.eat("}") {
                 break;
             }
+            if self.is("#") && self.is_at(1, "!") {
+                self.pos = group_end(&self.toks, self.pos + 2); // `#![allow(..)]`
+                continue;
+            }
             let attrs = self.attrs();
             if attrs.off {
                 self.skip_stmt();
@@ -2107,7 +2200,9 @@ impl Parser {
                 let (mut bounds, said) = if self.eat(":") { self.bounds_about() } else { Default::default() };
                 bounds.extend(said);
                 self.where_clause(&mut Vec::new());
+                self.saw_fn.clear();
                 let default = if self.eat("=") { Some(self.ty()) } else { None };
+                self.target_changes = self.target_changes || name == "Target" && self.saw_fn == "FnMut";
                 let places: HashMap<String, Ty> = own.iter().enumerate().map(|(i, g)| (g.name.clone(), con(&format!("gat#{}", i)))).collect();
                 let default = default.map(|t| crate::infer::subst_con(&t, &places));
                 self.where_clause(&mut Vec::new());
@@ -2301,8 +2396,9 @@ impl Parser {
                     return self.instead_of(name, con1("=Item", item.clone()), if is_dyn { Ty::Con("Iter".to_string(), vec![item, con("boxed")]) } else { con1("Iter", item) });
                 }
                 Ty::Con(name, args) if name == "Future" => {
-                    return match &args[0] {
-                        Ty::Con(_, out) => self.instead_of(name, args[0].clone(), Ty::Con("Future".to_string(), out.clone())),
+                    let any = con1("=Output", con("_"));
+                    return match args.first().unwrap_or(&any) {
+                        Ty::Con(_, out) => self.instead_of(name, args.first().unwrap_or(&any).clone(), Ty::Con("Future".to_string(), out.clone())),
                         other => other.clone(),
                     };
                 }
@@ -2319,9 +2415,10 @@ impl Parser {
                 other => return other.clone(),
             }
         }
-        match &bounds[0] {
-            Ty::Con(name, _) if AUTO.contains(&name.as_str()) => con(&format!("dyn {}", name)),
-            other => other.clone(),
+        match bounds.first() {
+            Some(Ty::Con(name, _)) if AUTO.contains(&name.as_str()) => con(&format!("dyn {}", name)),
+            Some(other) => other.clone(),
+            None => con("_"), // a macro looks at a `dyn` with nothing after it
         }
     }
 
@@ -2423,6 +2520,9 @@ impl Parser {
         }
         if self.eat("!") {
             return Ty::Param("!".to_string());
+        }
+        if self.eat("?") {
+            return self.ty_or_trait(); // only a macro may look at one
         }
         if self.is("dyn") || self.is("impl") {
             let generic = self.is("impl") && self.impl_args.is_some();
@@ -2598,7 +2698,10 @@ impl Parser {
         let mut ps = Vec::new();
         let mut more = false;
         while !self.eat(")") {
-            self.attrs();
+            if self.attrs().off {
+                self.skip_part(true);
+                continue;
+            }
             if self.kind() == T::Ident && self.is_at(1, ":") {
                 self.pos += 2; // fn(word: &str)
             }
@@ -2818,7 +2921,7 @@ impl Parser {
         let plain = self.plain;
         // Blocks in blocks in blocks: only the outermost is searched for items, if there are none.
         let end = if plain { 0 } else { group_end(&self.toks, self.pos - 1) - 1 };
-        let open = self.toks[self.pos - 1].krate;
+        let open = self.edition(self.pos - 1);
         let mark = self.macro_log.len();
         if !self.dry && !plain && !hosts && !self.toks[self.pos..end].iter().any(|t| t.kind == T::Ident && starts_item(&t.text)) {
             self.plain = true;
@@ -2904,13 +3007,14 @@ impl Parser {
                 loose = false;
                 continue;
             }
-            let e = self.stmt_expr();
+            let ends = self.ends_with_braces();
+            let e = if ends { self.primary() } else { self.stmt_expr() };
             loose = false;
             if self.eat(";") {
                 stmts.push(Stmt::Expr(e));
             } else if self.is("}") {
                 tail = Some(boxed(e));
-            } else if block_like(&e) {
+            } else if ends || block_like(&e) {
                 stmts.push(Stmt::Expr(e));
                 loose = true;
             } else {
@@ -2973,6 +3077,20 @@ impl Parser {
         }
     }
 
+    // Is this a `mac! { .. }` that is a statement by itself? One goes on only with a `.` or a `?`.
+    fn ends_with_braces(&self) -> bool {
+        let is = |at: usize, s: &str| self.toks[at].kind == T::Punct && self.toks[at].text == s;
+        let mut bang = self.pos;
+        while self.toks[bang].kind == T::Ident && is(bang + 1, "::") || is(bang, "::") {
+            bang += 1;
+        }
+        if self.toks[bang].kind != T::Ident || !is(bang + 1, "!") || !is(bang + 2, "{") {
+            return false;
+        }
+        let end = group_end(&self.toks, bang + 2);
+        !is(end, ".") && !is(end, "?")
+    }
+
     fn stmt_expr(&mut self) -> Expr {
         if self.at_blocky() {
             let whole = self.toks[self.pos].suffix != "~";
@@ -3022,7 +3140,7 @@ impl Parser {
             if op == "=" || compound {
                 self.pos += 1;
                 let rhs = self.expr();
-                if op == "=" && takes_apart(&lhs, true) {
+                if op == "=" && takes_apart(&lhs, true, &self.mods, self.cur) {
                     return self.taken_apart(line, lhs, rhs);
                 }
                 let start = self.start_of(&lhs);
@@ -3051,6 +3169,7 @@ impl Parser {
         let line = e.line;
         let kind = match e.kind {
             ExprKind::Path(p) if p.segs[0] == "_" => PatKind::Wild,
+            ExprKind::Path(p) if names_unit(&p, &self.mods, self.cur) => PatKind::Path(p),
             // `(..)`, a tuple of anything
             ExprKind::Range(None, None, false) if self.prog.starts.contains_key(&e.id) => PatKind::Wild,
             ExprKind::Range(None, None, false) => PatKind::Rest,
@@ -3259,7 +3378,13 @@ impl Parser {
     }
 
     fn methods_on(&mut self, line: usize, x: Expr, names: &[&str], mut args: Vec<Expr>) -> Expr {
-        names.iter().fold(x, |x, name| self.mk(line, ExprKind::Method(boxed(x), name.to_string(), Vec::new(), std::mem::take(&mut args))))
+        names.iter().fold(x, |x, name| {
+            let e = self.mk(line, ExprKind::Method(boxed(x), name.to_string(), Vec::new(), std::mem::take(&mut args)));
+            if !std_trait_of(name).is_empty() {
+                self.prog.of_std.insert(e.id, std_trait_of(name));
+            }
+            e
+        })
     }
 
     fn postfix(&mut self, first: Expr) -> Expr {
@@ -3335,7 +3460,7 @@ impl Parser {
                     self.mk(line, ExprKind::Ref(index_mut, boxed(part)))
                 } else if let Some((name, to)) = tries {
                     let fails = name == "try_into";
-                    let made = self.mk(line, ExprKind::Method(boxed(args.remove(0)), name, Vec::new(), Vec::new()));
+                    let made = self.methods_on(line, args.remove(0), &[name.as_str()], Vec::new());
                     match to {
                         None => made,
                         Some(to) => {
@@ -3398,7 +3523,7 @@ impl Parser {
                     let by_value = name == "into_iter";
                     e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
                     if by_value {
-                        self.note_edition(e.id, self.toks[self.pos - 1].krate);
+                        self.note_edition(e.id, self.edition(self.pos - 1));
                     }
                     if self.mods.list[self.cur].is_block {
                         self.prog.trait_blocks.insert(e.id, self.cur);
@@ -3427,7 +3552,7 @@ impl Parser {
 
     fn if_expr(&mut self) -> Expr {
         let line = self.line();
-        let krate = self.toks[self.pos].krate;
+        let edition = self.edition(self.pos);
         self.expect("if");
         let c = self.cond();
         let then = self.block();
@@ -3441,7 +3566,7 @@ impl Parser {
             }
         }
         let e = self.mk(line, ExprKind::If(boxed(c), then, els));
-        self.note_edition(e.id, krate);
+        self.note_edition(e.id, edition);
         e
     }
 
@@ -3455,7 +3580,7 @@ impl Parser {
 
     fn closure(&mut self, line: usize, is_move: bool) -> Expr {
         self.closures += 1;
-        let krate = self.toks[self.pos].krate;
+        let edition = self.edition(self.pos);
         let written = self.closure_starts();
         let mut params = Vec::new();
         if !self.eat("||") {
@@ -3465,9 +3590,12 @@ impl Parser {
                     self.split(self.pos, 1); // `|x||y| x + y`
                     continue;
                 }
+                let off = self.attrs().off;
                 let pat = self.pat_one();
                 let ty = if self.eat(":") { Some(self.ty()) } else { None };
-                params.push(ParamDef { pat, ty });
+                if !off {
+                    params.push(ParamDef { pat, ty });
+                }
                 self.eat(",");
             }
         }
@@ -3482,7 +3610,7 @@ impl Parser {
             let body = self.mk(block_line, ExprKind::Block(b));
             self.prog.closure_rets.insert(body.id, ret);
             let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
-            self.note_edition(e.id, krate);
+            self.note_edition(e.id, edition);
             self.closure_ends(written, e.id);
             return e;
         }
@@ -3491,7 +3619,7 @@ impl Parser {
         let body = self.expr();
         self.mods.here = here;
         let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
-        self.note_edition(e.id, krate);
+        self.note_edition(e.id, edition);
         self.closure_ends(written, e.id);
         e
     }
@@ -3559,7 +3687,7 @@ impl Parser {
             name.push_str("_in");
         }
         self.labels.push((label, name.clone()));
-        let e = self.primary_in(name);
+        let e = self.primary_in(name.replace("r#", "")); // `'struct` is no label of anybody
         self.labels.pop();
         e
     }
@@ -3570,7 +3698,7 @@ impl Parser {
         }
         let own = format!("{}_m{}", self.toks[self.pos].text, self.toks[self.pos].mark);
         let text = self.advance();
-        let find = |label: &String| self.labels.iter().rev().find(|(l, _)| l == label).map(|(_, name)| name.clone());
+        let find = |label: &String| self.labels.iter().rev().find(|(l, _)| l == label).map(|(_, name)| name.replace("r#", ""));
         find(&own).or_else(|| find(&text)).unwrap_or(text)
     }
 
@@ -3626,12 +3754,12 @@ impl Parser {
                 return c;
             }
             self.closures += 1;
-            let krate = self.toks[self.pos - 1].krate;
+            let edition = self.edition(self.pos - 1);
             let written = self.closure_starts();
             let b = self.block();
             let e = self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
             self.closure_ends(written, e.id);
-            self.note_edition(e.id, krate);
+            self.note_edition(e.id, edition);
             return e;
         }
         if self.is("{") && !label.is_empty() {
@@ -3749,7 +3877,10 @@ impl Parser {
         self.no_struct = false;
         let first = self.expr();
         if self.eat(";") {
+            let around = self.around_blank();
+            self.pos += around;
             let n = self.expr();
+            (0..around).for_each(|_| self.expect(")"));
             self.expect(close);
             self.no_struct = saved;
             return self.mk(line, ExprKind::Repeat(boxed(first), boxed(n), is_vec));

@@ -20,7 +20,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use crate::ast::{die, file_of, file_path, line_in_file};
-use crate::lexer::{lex, lex_docs, raw_name, Tok, T, JOINED};
+use crate::lexer::{lex, lex_docs, lex_for, raw_name, Tok, T, JOINED};
 use crate::macros::{hidden, is_hidden, joins, punct, settle, shown_only, unwrap_lone, EXACT};
 use crate::modules::group_end;
 use crate::tokens::tokens_text;
@@ -111,6 +111,7 @@ pub struct Call<'a> {
     pub at: Tok, // the macro's name, where it is used
     pub mark: usize, // for names only the macro itself can see
     pub user: usize, // the crate that uses it
+    pub edition: usize, // of the crate that has it
     pub env: &'a HashMap<String, String>,
 }
 
@@ -198,10 +199,11 @@ fn describe(first: &Tok, last: &Tok) -> String {
 // Text a macro made up, as tokens that stand where the macro was called, or what is wrong with it.
 fn lexed(text: &str, at: &Tok) -> Result<Vec<Tok>, String> {
     let mut depth = Vec::new();
-    let mut toks = lex_docs(text, at.krate, at.line);
+    let mut toks = lex_docs(text, at.krate, at.line, at.edition < 21);
     toks.pop();
     for t in toks.iter_mut() {
         t.line = at.line;
+        t.edition = at.edition;
         t.col = at.col;
         t.mark = at.mark;
         if t.kind == T::Punct {
@@ -223,7 +225,7 @@ fn lexed(text: &str, at: &Tok) -> Result<Vec<Tok>, String> {
 
 // What rustc has against this as a literal; "" if nothing.
 fn no_literal(text: &str, at: &Tok) -> &'static str {
-    let toks = lex(text, at.krate, at.line);
+    let toks = lex_for(text, at.krate, at.line, false, at.edition < 21);
     let minus = is(&toks[0], "-");
     let lit = &toks[minus as usize];
     if !is_literal(lit) {
@@ -286,9 +288,10 @@ impl Bridge {
     fn ask(&mut self, c: &Call, args: Option<Vec<Tok>>, input: Vec<Tok>) -> Vec<Tok> {
         let i = self.start(c);
         self.table.resize(self.table.len().max(2), Tok::default());
-        let mut inside = c.at.clone();
+        let at = Tok { edition: (c.edition - 2000) as u8, ..c.at.clone() };
+        let mut inside = at.clone();
         inside.mark = c.mark;
-        self.table[0] = c.at.clone();
+        self.table[0] = at.clone();
         self.table[1] = inside;
         let mut out = String::new();
         if self.servers[i].env_of != c.user {
@@ -324,7 +327,7 @@ impl Bridge {
                     let toks = self.receive(i);
                     one_line(&tokens_text(&with_comments(toks)))
                 }
-                "lex" => match lexed(&rest.replace("\r", "\n"), &c.at) {
+                "lex" => match lexed(&rest.replace("\r", "\n"), &at) {
                     Ok(toks) => {
                         let mut out = format!("{}\n", self.table.len());
                         self.send(toks, &mut out);
@@ -332,7 +335,7 @@ impl Bridge {
                     }
                     Err(why) => why,
                 },
-                "literal" => no_literal(&rest.replace("\r", "\n"), &c.at).to_string(),
+                "literal" => no_literal(&rest.replace("\r", "\n"), &at).to_string(),
                 "span" => {
                     let (n, whole) = rest.split_once(' ').unwrap();
                     let first: usize = n.parse().unwrap();
@@ -414,7 +417,7 @@ impl Bridge {
             let (at, names) = place.split_once('/').unwrap_or((place, place));
             let from = &self.table[at.parse::<usize>().unwrap()];
             let scope = &self.table[names.parse::<usize>().unwrap()];
-            let mut t = Tok { kind: T::Punct, line: from.line, col: from.col, krate: scope.krate, mark: scope.mark, gap: true, ..Tok::default() };
+            let mut t = Tok { kind: T::Punct, line: from.line, col: from.col, krate: scope.krate, edition: scope.edition, mark: scope.mark, gap: true, ..Tok::default() };
             let was_joint = std::mem::replace(&mut joint, false);
             match kind {
                 'i' => {

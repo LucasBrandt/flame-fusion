@@ -478,6 +478,7 @@ its top how it is called.
 | | *What a landing runs* |
 | `tests/run` | Every program in `tests/`, each a fork of a compiler loaded once (`tests/hosted.rb`). `--full-too`: with the whole runtime as well. |
 | `dev/docs`, `dev/ui`, `dev/libtests` | The examples in std's documentation, rustc's own test suite, and the tests of core, alloc and std. Little finds wrong answers in the library as fast as the last one. |
+| `dev/ui --accepts --quick` | The other half of rustc's test suite: what rustc only has to take. A `main` that does something is compared like any program, 989 of them; 2020 are libraries or have an empty `main`, and are only compiled, functions that nobody calls included. |
 | `dev/books` | The examples in Rust's official books (the book, the reference, Rust by Example, the Rustonomicon, the edition guide, the error codes), read from an installed toolchain that has them. NOT RUN where none has. `VERNEUIL_FLAGS=--low dev/books` (or `--boxes`, `--named`, `--apart`) has to say the same. |
 | `dev/miri-tests` | The programs of Miri's own test suite that are meant to run: raw pointers, unions, layouts, threads, C. Those that stable rustc builds, in a sandbox (`tests/sandbox.rb`), against rustc's binaries. The crates that some need are built with cargo once, at the first run; NOT RUN where that has not been, and where there is no `sandbox-exec`. |
 | `dev/programs/check` | Programs that use well-known crates, against what cargo's do. A landing downloads nothing, and says NOT RUN of what lacks crates. |
@@ -486,6 +487,7 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
+| `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
 | `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
@@ -525,7 +527,7 @@ documentation examples are easy ones, so also try the feature the way an awkward
 closures, `&mut`, and with values that have a `Drop`. Every chapter of the Rust reference has been gone through like that
 (`tests/reference_*`), and with a panic at each point in turn (`tests/panics_everywhere_*`).
 
-`bin/verneuil`, `dev/{docs,books,ui,libtests,miri-tests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
+`bin/verneuil`, `dev/{docs,books,ui,accepts,libtests,miri-tests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
 no warnings from rustc: what is not used any more goes.
 
 ### When something is wrong

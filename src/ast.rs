@@ -218,7 +218,7 @@ pub struct FnDef {
     pub is_const: bool,
     pub needs_sized: bool, // `where Self: Sized`: trait objects do without it
     pub self_ty: Option<Ty>, // self: Rc<Self>
-    pub self_pinned: bool,   // self: Pin<&mut Self>
+    pub pins: usize, // self: Pin<&mut Self>, and how many of them
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
     pub tracked: bool, // #[track_caller]
@@ -347,6 +347,7 @@ pub struct Program {
     pub consts: Vec<ConstDef>,
     pub aliases: Vec<AliasDef>,
     pub homes: crate::typename::Homes, // the full paths of what the program declares
+    pub of_std: HashMap<usize, &'static str>, // for `Into::into(x)` as a method call: of which trait it is, whatever else x has by that name
     pub trait_blocks: HashMap<usize, usize>, // for method calls in a block that declares or imports something: that block
     pub macro_since: HashMap<usize, usize>, // for what macros defined in functions wrote: see MacroDef
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
@@ -367,6 +368,7 @@ pub struct Program {
     pub places: HashMap<usize, (usize, usize)>, // by expression: line and column
     pub const_blocks: HashSet<usize>, // `const { .. }`: what is borrowed at its end is there for good, and as the item of an array nobody works it out if there are none
     pub not_written: HashSet<usize>, // closures that stand for a function, if somebody asks for names
+    pub changed_by_calls: HashSet<String>, // types with `type Target = dyn FnMut()`: a call goes by way of deref_mut
     pub async_bodies: HashMap<(usize, usize), (usize, usize)>, // of an async fn, by its own place
     pub starts: HashMap<usize, (usize, usize)>, // the same for what stands in parentheses: where they open
     pub foreign: HashSet<String>, // the dependencies' types, traits and constants
