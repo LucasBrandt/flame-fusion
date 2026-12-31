@@ -12,7 +12,7 @@ mod calls;
 mod methods;
 mod compares;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -85,6 +85,8 @@ enum Body<'a> {
 #[derive(Default)]
 pub struct Gen {
     pub cx: Cx,
+    own_types: RefCell<HashMap<usize, Ty>>, // what `own_ty` has said since `types_of` bodies had been inferred
+    types_of: Cell<usize>,
     pub release: bool, // compiled with --unchecked
     pub lines: bool, // and with -g: every call says where it is
     pub unchecked: bool, // what that comes to in the crate at hand
@@ -598,7 +600,16 @@ impl Gen {
 
     // The exact type, references included.
     pub fn own_ty(&self, e: &Expr) -> Ty {
-        self.cx.full(&self.cx.types[e.id])
+        if self.types_of.get() != self.cx.inferred {
+            self.own_types.borrow_mut().clear();
+            self.types_of.set(self.cx.inferred);
+        }
+        if let Some(t) = self.own_types.borrow().get(&e.id) {
+            return t.clone();
+        }
+        let t = self.cx.full(&self.cx.types[e.id]);
+        self.own_types.borrow_mut().insert(e.id, t.clone());
+        t
     }
 
     // Is that `()`?

@@ -62,6 +62,7 @@ pub struct Modules {
     pub krate: usize, // the one being read
     pub main: usize,  // the program itself
     pub has_arch: Cell<bool>, // some path leads to `core::arch`
+    found: RefCell<HashMap<(usize, bool), HashMap<String, Option<Found>>>>, // what `at_home` has found, once all is declared
     want_value: Cell<bool>, // the path being resolved is in an expression or a pattern
 }
 
@@ -782,20 +783,46 @@ impl Modules {
         }
         let mut second = None;
         loop {
+            if !self.list[k].is_block {
+                return self.at_home(k, segs, as_mod, seen, second);
+            }
             let found = self.find(k, segs, as_mod, seen);
             if self.is_weak(&found) {
                 second = second.or(found);
             } else if found.is_some() {
                 return found;
             }
-            if !self.list[k].is_block {
-                if second.is_some() {
-                    return if segs.len() == 1 && ["Some", "None", "Ok", "Err"].contains(&segs[0].as_str()) { None } else { second };
-                }
-                return self.external(k, segs, as_mod, seen);
-            }
             k = self.list[k].parent;
         }
+    }
+
+    // The same from a module that is no block. The same few names are looked up there again and again.
+    fn at_home(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
+        if !self.all_declared || as_mod || second.is_some() || !seen.is_empty() {
+            return self.find_at_home(m, segs, as_mod, seen, second);
+        }
+        let name = if segs.len() == 1 { segs[0].clone() } else { segs.join("::") };
+        let of = (m, self.want_value.get());
+        if let Some(known) = self.found.borrow().get(&of).and_then(|names| names.get(&name)) {
+            return known.clone();
+        }
+        let out = self.find_at_home(m, segs, as_mod, seen, second);
+        self.found.borrow_mut().entry(of).or_default().insert(name, out.clone());
+        out
+    }
+
+    fn find_at_home(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
+        let mut second = second;
+        let found = self.find(m, segs, as_mod, seen);
+        if self.is_weak(&found) {
+            second = second.or(found);
+        } else if found.is_some() {
+            return found;
+        }
+        if second.is_some() {
+            return if segs.len() == 1 && ["Some", "None", "Ok", "Err"].contains(&segs[0].as_str()) { None } else { second };
+        }
+        self.external(m, segs, as_mod, seen)
     }
 
     // `segs` starting from what module `m` itself declares or imports.

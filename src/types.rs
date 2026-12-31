@@ -148,6 +148,7 @@ pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
         return Mark::None; // nearly all are, and a mark is around something
     }
     match name {
+        "tuple" | "Vec" | "Option" | "Result" | "HashMap" | "Iter" => Mark::None, // what most of the others are
         "Box" | "AssertUnwindSafe" | "SyncView" | "kept box" => Mark::Own,
         "Arc" | "ArcWeak" => Mark::Shared,
         "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,

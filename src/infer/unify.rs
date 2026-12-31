@@ -61,7 +61,15 @@ impl Cx {
 
     // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
-        plainly(self.bare(t))
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) if !args.is_empty() => match mark_of(n, args) {
+                Mark::None => t.clone(),
+                Mark::Shared => con1(unshared(n), args[0].clone()),
+                _ => self.shallow(&args[0]),
+            },
+            _ => t.clone(),
+        }
     }
 
     // `shallow` for a look, without a copy; an Arc is still called that.
