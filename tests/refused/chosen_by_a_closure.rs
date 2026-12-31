@@ -1,4 +1,4 @@
-// refused: whether what a function returns as an `impl Fn` can be cloned decides which method this is
+// refused: depends on whether an `impl Fn` has `Clone`
 struct Wrap<T>(T);
 trait Yes {
     fn is(&self) -> &'static str {

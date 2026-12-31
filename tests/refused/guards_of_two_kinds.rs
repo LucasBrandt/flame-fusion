@@ -1,4 +1,4 @@
-// refused: which guard it is decides whose method this is, and all guards are one type here
+// refused: which Verneuil cannot tell from each other yet
 use std::cell::{Ref, RefCell, RefMut};
 
 trait Kind {
