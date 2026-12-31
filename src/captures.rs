@@ -382,8 +382,8 @@ impl<'a> Finder<'a> {
         };
         let before = self.now();
         self.asked();
-        if let Some(from) = &from {
-            self.pattern(from, p, None);
+        if let Some((from, below)) = from.and_then(|f| self.headed(x, f)) {
+            self.pattern(&from, p, below);
         }
         let asked = self.asked();
         let after = self.go_on(before);
@@ -756,8 +756,23 @@ impl<'a> Finder<'a> {
         if !matches!(&x.kind, ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)) && !matches!(&x.kind, ExprKind::Unary(op, _) if op == "*") {
             return self.value(x);
         }
-        let Some(p) = self.place(x, Use::Shared) else { return };
-        pats.iter().for_each(|pat| self.pattern(&p, pat, None));
+        let Some((p, below)) = self.place(x, Use::Shared).and_then(|p| self.headed(x, p)) else { return };
+        pats.iter().for_each(|pat| self.pattern(&p, pat, below));
+    }
+
+    // Where `let Bar(n): &mut Bar = foo;` looks, if foo is a reference to something else, such as a Box, that leads to a Bar.
+    fn headed(&mut self, x: &Expr, p: Held) -> Option<(Held, Option<Use>)> {
+        let Some(want @ (Ty::Ref(_) | Ty::RefMut(_))) = self.cx.expect.get(&x.id).map(|t| self.cx.exact(t)) else { return Some((p, None)) };
+        let Ty::Con(name, _) = unborrowed(&want) else { return Some((p, None)) };
+        let by = if matches!(want, Ty::Ref(_)) { Use::Shared } else { Use::Mut };
+        if p.cut || !matches!(p.ty, Ty::Ref(_) | Ty::RefMut(_)) || matches!(unborrowed(&p.ty), Ty::Con(n, _) if n == name) {
+            return Some((p, None));
+        }
+        let mut p = p;
+        while !p.cut && !matches!(&p.ty, Ty::Con(n, _) if n == name) {
+            p = self.led(p, 1, by)?;
+        }
+        Some((p, Some(by)))
     }
 
     // `below`: under a reference, names are references, too.

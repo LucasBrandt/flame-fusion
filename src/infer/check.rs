@@ -354,8 +354,7 @@ impl Cx {
         // `Fn(i32) -> Self::Out`
         let map = HashMap::from([("Self".to_string(), t.clone())]);
         let f = subst(&f, &map);
-        let f = self.holes(&f);
-        Some(self.some_fn(f))
+        Some(self.holes(&f))
     }
 
     // A closure where a `dyn Parser<T>` is wanted, or an `impl Parser<T>`: with `impl<T, F: Fn(&str) -> Option<T>> Parser<T> for F`

@@ -842,6 +842,9 @@ impl Gen {
         if !matches!((&want, &have), (Ty::Ref(_), Ty::Ref(_) | Ty::RefMut(_)) | (Ty::RefMut(_), Ty::RefMut(_))) {
             return false;
         }
+        if self.cx.holds_boxes && leads_to_held(&have) && !leads_to_held(&want) {
+            return true; // out of a Box that is kept as one
+        }
         let (want, have) = (strip(&want), strip(&have));
         let name = con_name(&want);
         self.cx.is_user(&name) && !is_dyn(&want) && name != con_name(&have) && self.cx.deref_step(&have).is_some()

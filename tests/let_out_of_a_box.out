@@ -1,0 +1,16 @@
+(2, "t!")
+2 t!
+P(2, 1)
+P(1, 9) P(1, 9)
+1 3
+A(8, "xy")
+B
+5 5
+2 2
+21 acc 11
+0
+0acc
+drop 0 acc
+end
+drop 11 t
+drop 2 k
