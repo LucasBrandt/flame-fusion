@@ -418,10 +418,16 @@ impl Gen {
     }
 
     // A second one of `s`, which is a `t`.
+    // Is a copy of the list enough for a clone? A Box that is an object of its own does not show in every type.
+    pub(super) fn is_flat(&self, item: &Ty) -> bool {
+        scalar(item) && !self.cx.holds_boxes
+    }
+
     pub(super) fn dup_with(&mut self, s: &str, t: &Ty, how: &str) -> String {
         match self.dup_parts(t).as_deref() {
             Some(parts) => self.dup_text(s, parts, how),
             None if scalar(t) => s.to_string(),
+            None if self.cx.holds_boxes => format!("{}.{}", atom(s), how), // (a Box in there may not be seen in this type)
             None if matches!(peel(t), Ty::Con(n, args) if n == "tuple" && args.iter().all(|a| scalar(&self.cx.full(a)))) => format!("{}.dup", atom(s)),
             None if matches!(peel(t), Ty::Con(n, args) if n == "Array" && scalar(&self.cx.full(&args[0])) && !is_unit(&self.cx.full(&args[0]))) => format!("{}.flat_dup", atom(s)),
             None => format!("{}.{}", atom(s), how),

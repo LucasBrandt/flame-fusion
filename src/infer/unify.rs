@@ -446,7 +446,7 @@ impl Cx {
     fn is_unsized_object(&self, t: &Ty) -> bool {
         match self.root(t) {
             Ty::Con(n, args) if n == "also" || mark_of(n, args) == Mark::Quiet => self.is_unsized_object(&args[0]),
-            Ty::Con(n, _) => n.starts_with("dyn ") || n == "Iter" || n == "Future",
+            Ty::Con(n, _) => n.starts_with("dyn ") || n == "Iter" || n == "Future" || n == "dynfn", // (which only some programs tell from another function)
             _ => false,
         }
     }

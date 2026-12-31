@@ -989,6 +989,9 @@ impl Gen {
                 (Ty::Ref(_), n) => ref_to(n),
                 (_, n) => n,
             };
+            if self.cx.holds_boxes && leads_to_held(&h) && !leads_to_held(want) {
+                return self.coerce(s, &h, want); // `&Rc<Box<i32>>` as `&i32`: the Box is one more step
+            }
             if let Ty::Ref(x) = &h {
                 if let Ty::Con(_, _) = &**x {
                     if self.arrived(x, &target) {

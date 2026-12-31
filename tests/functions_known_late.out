@@ -1,0 +1,30 @@
+box: 16 80
+2
+5
+fn: 8 36
+true
+8
+closure: 8 61
+5
+-
+4 8
+8
+ref: 8 28
+6
+ref closure: 8 40
+8 11
+0
+in cell: 24 39
+xy
+6
+late: 16 58
+9
+param: 8 28
+2 2
+2
+has 7
+drop 7
+has 8
+drop 8
+d: 0 39
+drop 1

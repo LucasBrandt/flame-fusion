@@ -1384,7 +1384,7 @@ impl Gen {
                 let text = con_name(out) == "String";
                 let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else if text { self.rv(&args[0]) } else { self.separator(&args[0]) };
                 let all = format!("Rust.join_lent({}, {}, :{})", r, sep, borrow);
-                return if text || scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
+                return if text || self.is_flat(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "concat" if sig.owner == "Vec" => {
                 if con_name(out) == "String" {
@@ -1392,7 +1392,7 @@ impl Gen {
                 }
                 let all = format!("{}.flatten(1)", atom(&unwrapped(r, &recv_ty)));
                 let item = &payload(out)[0];
-                return if scalar(item) { all } else { let copy = self.dup_with(&all, out, "deep_dup"); self.clone_site(copy, item, "core/src/ops/function.rs:166:5") };
+                return if self.is_flat(item) { all } else { let copy = self.dup_with(&all, out, "deep_dup"); self.clone_site(copy, item, "core/src/ops/function.rs:166:5") };
             }
             "join" | "connect" if con_name(out) == "Vec" => {
                 let sep = self.separator(&args[0]);
@@ -1404,7 +1404,7 @@ impl Gen {
                     return format!("{}.join_cells({}, ->{}){}", atom(&unwrapped(r, &recv_ty)), sep, between.replacen(" { |x| ", "(x) { ", 1), self.dup_block_at(&item, "core/src/ops/function.rs:166:5"));
                 }
                 let all = format!("{}.join_slices({})", atom(&unwrapped(r, &recv_ty)), sep);
-                return if scalar(&item) { all } else { self.dup_with(&all, out, "deep_dup") };
+                return if self.is_flat(&item) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "or_default" => {
                 let v = payload(&recv_ty)[1].clone();

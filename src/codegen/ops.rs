@@ -496,7 +496,7 @@ impl Gen {
             return None;
         }
         let item = payload(&list)[0].clone();
-        let shared = scalar(&item) || self.dup_parts(&item).as_deref() == Some("false");
+        let shared = self.is_flat(&item) || self.dup_parts(&item).as_deref() == Some("false");
         Some(if shared { format!("{}.dup", atom(s)) } else {
             let place = if is_con(to, "Rc") { "core/src/ops/function.rs:250:5" } else if is_slice(to) { "core/src/clone/uninit.rs:45:43" } else { "alloc/src/slice.rs:432:38" };
             let copy = self.dup_with(s, &list, "deep_dup");
