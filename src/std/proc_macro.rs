@@ -132,7 +132,7 @@ fn read(next: &mut usize) -> TokenStream {
             "(" | "[" | "{" | "<" => {
                 let stream = read(next);
                 let close = Span::token(*next - 1);
-                trees.push(TokenTree::Group(Group { delimiter: Delimiter::of(kind), stream, open: span, close }));
+                trees.push(TokenTree::Group(Group { delimiter: Delimiter::of(kind), stream, open: span, close, taken: false }));
             }
             _ => return TokenStream { kept: trees.len(), trees: Rc::new(trees), from, to: at },
         }
@@ -188,7 +188,7 @@ impl TokenStream {
                     out.push_str(&one_line(&l.text));
                 }
                 TokenTree::Group(g) => {
-                    let (open, close) = g.delimiter.brackets();
+                    let (open, close) = if g.taken && g.delimiter == Delimiter::None { ("n", "N") } else { g.delimiter.brackets() };
                     out.push_str(open);
                     g.open.write(out);
                     out.push('\n');
@@ -315,8 +315,11 @@ pub mod token_stream {
         type Item = TokenTree;
 
         fn next(&mut self) -> Option<TokenTree> {
-            let t = self.trees.get(self.at)?.clone();
+            let mut t = self.trees.get(self.at)?.clone();
             self.at += 1;
+            if let TokenTree::Group(g) = &mut t {
+                g.taken = true;
+            }
             Some(t)
         }
 
@@ -548,12 +551,13 @@ pub struct Group {
     stream: TokenStream,
     open: Span,
     close: Span,
+    taken: bool, // out of a stream, or made by the macro: without brackets, rustc's parser takes no notice of it then
 }
 
 impl Group {
     pub fn new(delimiter: Delimiter, stream: TokenStream) -> Group {
         let span = Span::call_site();
-        Group { delimiter, stream, open: span, close: span }
+        Group { delimiter, stream, open: span, close: span, taken: true }
     }
 
     pub fn delimiter(&self) -> Delimiter {

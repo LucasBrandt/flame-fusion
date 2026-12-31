@@ -43,6 +43,7 @@ pub struct Parser {
     pub macros: HashMap<String, usize>, // the ones in textual scope
     pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
+    pub local_marks: HashMap<usize, usize>, // of local_inner_macros ones: their crate
     pub mark_parents: HashMap<usize, usize>, // of macros that macros wrote: whose expansion that was
     pub call: Tok, // the name in the macro call being expanded
     pub bridge: Bridge,
@@ -695,6 +696,7 @@ impl Parser {
             macro_log: Vec::new(),
             marks: 0,
             exporting: Vec::new(),
+            local_marks: HashMap::new(),
             mark_parents: HashMap::new(),
             skipped: 0,
             dry: false,

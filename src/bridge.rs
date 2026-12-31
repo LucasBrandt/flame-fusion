@@ -21,7 +21,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use crate::ast::{die, file_of, file_path, line_in_file};
 use crate::lexer::{lex, lex_docs, raw_name, Tok, T, JOINED};
-use crate::macros::{hidden, is_hidden, joins, punct, settle};
+use crate::macros::{hidden, is_hidden, joins, punct, settle, shown_only, unwrap_lone, EXACT};
 use crate::modules::group_end;
 use crate::tokens::tokens_text;
 
@@ -461,11 +461,14 @@ impl Bridge {
                         }
                     }
                 }
+                // The parser needs no brackets around a type or so, or must not see them.
+                'n' | 'N' => t = shown_only(if kind == 'n' { "(" } else { ")" }, t.line),
+                '<' | '>' if from.suffix == EXACT => t = shown_only(if kind == '<' { "(" } else { ")" }, t.line),
                 '<' => t = hidden("(", t.line),
                 '>' => {
                     out.push(hidden(")", t.line));
                     let from = out.len() - out.len().min(3);
-                    let end = settle(&out.split_off(from));
+                    let end = unwrap_lone(out.split_off(from).into_iter());
                     out.extend(end);
                     continue;
                 }

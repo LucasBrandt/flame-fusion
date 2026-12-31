@@ -1,0 +1,7 @@
+[package]
+name = "local_inner_macros"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+near = { path = "near" }
+[workspace]

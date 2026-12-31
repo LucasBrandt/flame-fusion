@@ -44,7 +44,7 @@ pub enum Piece {
 
 #[derive(Debug)]
 pub enum Step {
-    Put(Tok, Option<bool>), // if it is a macro being called, whether there was a gap after it
+    Put(Tok),
     Crate(Tok),
     Var(usize, Tok, Tok, After),
     Repeat(Vec<Step>, Option<Tok>, Vec<usize>),
@@ -210,8 +210,16 @@ impl Parser {
         }
     }
 
-    pub fn find_macro(&self, segs: &Vec<String>) -> Option<usize> {
+    // `first` is the first word of the path.
+    pub fn find_macro(&self, first: &Tok, segs: &Vec<String>) -> Option<usize> {
         if segs.len() == 1 {
+            // A macro that is a local_inner_macros one wrote this name, whoever makes the call.
+            if let Some(k) = self.local_marks.get(&first.mark) {
+                let own = self.mods.find_macro(self.cur, &vec![format!("$crate#{}", k), segs[0].clone()]);
+                if own.is_some() {
+                    return own;
+                }
+            }
             if let Some(id) = self.macros.get(&segs[0]) {
                 return Some(*id);
             }
@@ -242,7 +250,7 @@ impl Parser {
         if !is(&toks[i], "!") || !["(", "[", "{"].contains(&toks[i + 1].text.as_str()) || toks[i + 1].kind != T::Punct {
             return None;
         }
-        self.find_macro(&segs).map(|id| (id, i))
+        self.find_macro(&toks[at], &segs).map(|id| (id, i))
     }
 
     // The parser sits on the opening bracket of `name!(...)`. Replaces the whole call. False if
@@ -310,7 +318,11 @@ impl Parser {
                     self.prog.macro_since.insert(mark, def.since);
                     self.prog.macro_since.extend(marks.iter().map(|m| (m.1, def.since)));
                 }
-                let from = Origin { mark, marks, line, col: self.call.col, krate: def.krate, local: def.local };
+                if def.local {
+                    self.local_marks.insert(mark, def.krate);
+                    self.local_marks.extend(marks.iter().map(|m| (m.1, def.krate)));
+                }
+                let from = Origin { mark, marks, line, col: self.call.col, krate: def.krate };
                 let mut made = Vec::new();
                 let mut vars = m.vars;
                 let mut blanks = Vec::new();
@@ -683,7 +695,7 @@ pub fn whole_operand(toks: &Vec<Tok>, at: usize) -> Option<usize> {
 // The suffix of brackets that only procedural macros get to see, and of a `$` whose fragment has them.
 pub const EXACT: &str = "~0";
 
-fn shown_only(s: &str, line: usize) -> Tok {
+pub fn shown_only(s: &str, line: usize) -> Tok {
     let mut t = punct(s, line);
     t.suffix = EXACT.to_string();
     t
@@ -700,14 +712,18 @@ pub fn is_hidden(t: &Tok) -> bool {
 
 // Takes out hidden brackets that the parser has no use for: those, and any around a single token.
 pub fn settle(toks: &[Tok]) -> Vec<Tok> {
+    unwrap_lone(toks.iter().filter(|t| t.suffix != EXACT).cloned())
+}
+
+pub fn unwrap_lone(toks: impl Iterator<Item = Tok>) -> Vec<Tok> {
     let mut out: Vec<Tok> = Vec::new();
-    for t in toks.iter().filter(|t| t.suffix != EXACT) {
+    for t in toks {
         let n = out.len();
-        let lone = is_hidden(t) && t.text == ")" && n > 1 && is_hidden(&out[n - 2]) && out[n - 2].text == "(";
+        let lone = is_hidden(&t) && t.text == ")" && n > 1 && is_hidden(&out[n - 2]) && out[n - 2].text == "(";
         if lone && !(out[n - 1].kind == T::Punct && [")", "]", "}"].contains(&out[n - 1].text.as_str())) {
             out.remove(n - 2);
         } else {
-            out.push(t.clone());
+            out.push(t);
         }
     }
     out
@@ -756,7 +772,6 @@ struct Origin {
     line: usize,
     col: usize,
     krate: usize,
-    local: bool,
 }
 
 fn body_of(toks: &Vec<Tok>, names: &Vec<String>) -> Body {
@@ -776,8 +791,7 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
         let t = &body[i];
         let open = i + 1 == body.len() || is(&body[i + 1], "$") && !is(t, "{");
         let gap = t.gap || t.kind != T::Punct || joins(t) || t.text == "]" || open && !is(t, ")") && !is(t, "}");
-        let call = t.kind == T::Ident && i + 2 < body.len() && is(&body[i + 1], "!") && ["(", "[", "{"].contains(&body[i + 2].text.as_str());
-        (Tok { gap, ..t.clone() }, (call && !(i > 0 && is(&body[i - 1], "::"))).then_some(t.gap))
+        Tok { gap, ..t.clone() }
     };
     let mut out = Vec::new();
     let mut i = 0;
@@ -804,13 +818,12 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
                     Some(t) if is(t, "<") || is(t, "<<") || is(t, "<-") => After::Angle,
                     _ => After::Other,
                 };
-                out.push(Step::Var(slot, put(i).0, put(i + 1).0, after));
+                out.push(Step::Var(slot, put(i), put(i + 1), after));
                 i += 2;
                 continue;
             }
         }
-        let (t, call) = put(i);
-        out.push(Step::Put(t, call));
+        out.push(Step::Put(put(i)));
         i += 1;
     }
     out
@@ -824,13 +837,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
     };
     for step in steps {
         match step {
-            Step::Put(t, call) => {
-                if let (true, Some(gap)) = (from.local, call) {
-                    out.push(Tok { text: format!("$crate#{}", from.krate), line: from.line, gap: *gap, ..t.clone() });
-                    out.push(punct("::", from.line));
-                }
-                out.push(own(t));
-            }
+            Step::Put(t) => out.push(own(t)),
             Step::Crate(t) => out.push(Tok { text: format!("$crate#{}", from.krate), line: from.line, gap: true, ..t.clone() }),
             Step::Repeat(inner, sep, slots) => {
                 let mut many: Vec<(usize, Rc<Vec<Vars>>)> = Vec::new();

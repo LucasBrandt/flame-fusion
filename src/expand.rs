@@ -12,6 +12,7 @@ use crate::macros::{caller, punct, settle, whole_operand, EXACT};
 use crate::modules::{group_end, item_at, visibility};
 use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
+use crate::tokens::KEYWORDS;
 
 // Where a module's children live, and what a #[path] on them is relative to.
 #[derive(Clone)]
@@ -159,6 +160,12 @@ impl Parser {
     pub fn run_proc(&mut self, id: usize, args: Option<Vec<Tok>>, input: Vec<Tok>) -> Vec<Tok> {
         let def = Rc::clone(&self.macro_list[id]);
         let proc = def.proc.as_ref().unwrap();
+        if self.local_marks.contains_key(&self.call.mark) {
+            // What it makes up looks like the caller's, but no such macro wrote it.
+            self.marks += 1;
+            self.mark_parents.insert(self.marks, self.call.mark);
+            self.call.mark = self.marks;
+        }
         self.marks += 1;
         let user = self.mods.krate;
         let call = Call {
@@ -171,7 +178,15 @@ impl Parser {
             user,
             env: &self.mods.crates[user].env,
         };
-        self.bridge.call(call, args, input)
+        let mut out = self.bridge.call(call, args, input);
+        if out.iter().any(|t| t.suffix == EXACT) {
+            let (seen, mut i) = (self.for_macros(&out), 0);
+            out.retain(|t| {
+                i += 1;
+                t.suffix != EXACT || seen.iter().any(|(from, to)| *from < i && i <= *to)
+            });
+        }
+        out
     }
 
     // The procedural macro a path of tokens names, if it is one of this kind.
@@ -183,13 +198,24 @@ impl Parser {
         if segs.is_empty() {
             return None;
         }
-        let id = self.find_macro(&segs)?;
+        let id = self.find_macro(&path[0], &segs)?;
         if self.macro_list[id].proc.as_ref().is_some_and(|p| p.kind == kind) { Some(id) } else { None }
     }
 
     // The body of a macro_rules! rule, with every `$` marked that a procedural macro will see.
     pub fn tag_exact(&self, body: &Vec<Tok>) -> Vec<Tok> {
         let mut out = body.clone();
+        for (from, to) in self.for_macros(body) {
+            for t in out[from..to].iter_mut().filter(|t| t.kind == T::Punct && t.text == "$") {
+                t.suffix = EXACT.to_string();
+            }
+        }
+        out
+    }
+
+    // Which of these tokens procedural macros will get.
+    fn for_macros(&self, body: &Vec<Tok>) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
         let mut i = 0;
         while i < body.len() {
             let mut end = i;
@@ -208,8 +234,8 @@ impl Parser {
                 }
                 end = end.max(past);
             }
-            for t in out[i..end].iter_mut().filter(|t| t.kind == T::Punct && t.text == "$") {
-                t.suffix = EXACT.to_string();
+            if end > i {
+                out.push((i, end));
             }
             i = end.max(i + 1);
         }
@@ -737,7 +763,15 @@ impl Parser {
         let (mut kept, mut i) = (from, from);
         while i < to {
             if !is(toks, i, "#") && !is(toks, i, "pub") && !is(toks, i, "mod") {
+                // What a macro is given means nothing before it is expanded: `quote! { mod a { #(#items)* } }`. Only a module
+                // in a file, which has a `#[path]` in a function, is read here.
+                let call = toks[i].kind == T::Ident && is(toks, i + 1, "!") && !KEYWORDS.contains(&toks[i].text.as_str());
+                let open = if call && toks[i + 2].kind == T::Ident { i + 3 } else { i + 2 };
                 i += 1;
+                if call && ["(", "[", "{"].iter().any(|b| is(toks, open, b)) {
+                    let end = group_end(toks, open);
+                    i = if (open..end).any(|k| is(toks, k, "[") && is(toks, k + 1, "path") && is(toks, k + 2, "=")) { open } else { end };
+                }
                 continue;
             }
             let at = visibility(toks, macro_attrs(toks, i).0).1;
@@ -793,7 +827,7 @@ impl Parser {
         }
         let input = toks[i + 2..close - 1].to_vec();
         let name = segs[segs.len() - 1].clone();
-        if let Some(id) = self.find_macro(&segs) {
+        if let Some(id) = self.find_macro(&toks[at], &segs) {
             self.call = caller(&toks[i - 1], &toks[i]);
             let made = self.expansion(id, input, self.call.line);
             self.walk(made, place, out);

@@ -2,7 +2,7 @@
 use crate::lexer::{Tok, BLANK, GIVEN, T};
 use crate::modules::group_end;
 
-const KEYWORDS: [&str; 33] = [
+pub const KEYWORDS: [&str; 33] = [
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "for", "if", "impl",
     "in", "let", "loop", "match", "mod", "move", "mut", "ref", "return", "self", "static", "struct", "super", "trait",
     "true", "type", "unsafe", "use", "while",
