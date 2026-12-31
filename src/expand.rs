@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::ast::{add_file, die, file_path, note_text, read_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
-use crate::lexer::{lex_for, Tok, T};
+use crate::lexer::{lex_for, Tok, BLANK, T};
 use crate::macros::{caller, punct, settle, whole_operand, EXACT};
 use crate::modules::{group_end, item_at, off_inside, visibility};
 use crate::prelude::words;
@@ -888,6 +888,7 @@ impl Parser {
         let name = segs[segs.len() - 1].clone();
         if let Some(id) = self.find_macro(&toks[at], &segs) {
             self.call = caller(&toks[i - 1], &toks[i]);
+            self.blank_end = toks[close - 1].past & BLANK > 0;
             let made = self.expansion(id, input, self.call.line);
             self.walk(made, place, out);
             return end;

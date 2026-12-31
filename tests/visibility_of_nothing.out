@@ -1,0 +1,6 @@
+One { a: 1, b: 2 } all []    a all [pub] pubpub pubpub pub a
+stmt
+tt tt ident tt ident tt tt ident tokens tokens vis . 2 one 2 tokens []xy item 4 2
+tt tt ident tt ident tt tt ident tokens tokens vis pub. 3 one 2 tokens [pub]xy item 4 2
+tt tt ident tt ident tt tt ident tokens tokens vis pub(crate). 2 one 2 tokens [pub(crate)]xy item 4 2
+vis pub.

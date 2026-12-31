@@ -5,6 +5,7 @@ use crate::modules::{group_end, item_at, visibility};
 pub const GIVEN: u8 = 1; // a macro matched it as `$i:ident`
 pub const TYPED: u8 = 4; // it begins what a macro matched as `$t:ty`
 pub const BLANK: u8 = 2; // an empty `$v:vis` came before it
+pub const BLANKS: u8 = 8; // more than one
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {

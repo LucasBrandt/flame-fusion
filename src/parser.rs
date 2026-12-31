@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::infer::{is_con, is_fine, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
-use crate::lexer::{lex, raw_name, Tok, T};
+use crate::lexer::{BLANK, BLANKS, lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::lifetimes::{bound_by, Lives};
@@ -95,6 +95,8 @@ pub struct Parser {
     pub patterns: HashMap<usize, Rc<Pattern>>, // of the macros used so far, by macro and rule
     pub forks: Vec<bool>, // see match_rule
     pub fork: usize,
+    pub blank_end: bool, // the input of the macro at hand ends with a `$v:vis` that was empty
+    pub blank_had: usize, // after the place whose BLANK has been matched
     pub bodies: HashMap<usize, Rc<Body>>,
     pub source: String, // all of std.rsi
     pub std_fns: HashSet<String>, // its functions: "thread::spawn"
@@ -816,6 +818,8 @@ impl Parser {
             patterns: HashMap::new(),
             forks: Vec::new(),
             fork: 0,
+            blank_end: false,
+            blank_had: 0,
             bodies: HashMap::new(),
             source: String::new(),
             std_fns: HashSet::new(),
@@ -4280,6 +4284,8 @@ impl Parser {
             }
             "stringify" | "line" | "file" | "column" | "module_path" | "cfg" => {
                 let words = self.toks[self.pos..end - 1].to_vec();
+                let past = self.toks[end - 1].past;
+                let blank = if past & BLANKS > 0 || past & BLANK > 0 && !words.is_empty() { " " } else { "" };
                 self.pos = end;
                 self.no_struct = saved;
                 let krate = &self.mods.crates[self.mods.krate];
@@ -4290,7 +4296,7 @@ impl Parser {
                         let on = cfg_true(&words, &krate.cfgs);
                         self.mk(line, ExprKind::Bool(on))
                     }
-                    "stringify" => self.mk(line, ExprKind::Str(tokens_text(&words))),
+                    "stringify" => self.mk(line, ExprKind::Str(tokens_text(&words) + blank)),
                     "file" => self.mk(line, ExprKind::Str(file_of(line))),
                     _ => {
                         let path = &self.mods.list[self.cur].path;

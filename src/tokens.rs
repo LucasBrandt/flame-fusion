@@ -1,5 +1,5 @@
 // stringify!: tokens back to text, spaced and wrapped the way rustc's pretty printer does it.
-use crate::lexer::{Tok, BLANK, GIVEN, T};
+use crate::lexer::{Tok, BLANK, BLANKS, GIVEN, T};
 use crate::modules::group_end;
 
 pub const KEYWORDS: [&str; 33] = [
@@ -54,6 +54,9 @@ fn nodes(toks: &Vec<Tok>) -> Vec<Node> {
         let t = &toks[i];
         if t.past & BLANK > 0 && ![",", ";", "."].contains(&t.text.as_str()) {
             out.push(Node::Space);
+            if t.past & BLANKS > 0 {
+                out.push(Node::Space);
+            }
         }
         let end = if t.whole > 0 && i + t.whole <= toks.len() {
             let mut inside = toks[i..i + t.whole].to_vec();

@@ -1524,11 +1524,12 @@ impl Cx {
         if ids.is_empty() { None } else { Some((ids[0], self.shallow(t), None)) }
     }
 
-    // As rustc does it, a trait that is not in scope has no methods. Should that lead nowhere (what
-    // macros write has scopes of its own), then any will do.
     // Is all that is known of `t` that it is a T, or an `impl Clone`?
     pub(super) fn is_only_bounds(&self, t: &Ty) -> bool {
-        self.tag_of(t).is_some_and(|tag| !tag.contains('=') && !tag.contains("::"))
+        self.tag_of(t).is_some_and(|tag| {
+            let name = tag.trim_start_matches("&mut ").trim_start_matches('&');
+            name.starts_with("impl~") || matches!(self.env.get(name), Some(Ty::Tag(n, _)) if n == name)
+        })
     }
 
     // Are the methods that the type itself has not what `x.name()` is about, for an x of type `t`?
@@ -1555,6 +1556,8 @@ impl Cx {
         }
     }
 
+    // As rustc does it, a trait that is not in scope has no methods. Should that lead nowhere (what
+    // macros write has scopes of its own), then any will do.
     pub(super) fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
         let mut promised = HashSet::new();
         for b in self.tag_of(ty).map(|tag| self.promises(&strip_tag(&tag))).unwrap_or_default() {

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::ast::die;
 use crate::bridge::ProcKind;
-use crate::lexer::{Tok, BLANK, GIVEN, TYPED, T};
+use crate::lexer::{Tok, BLANK, BLANKS, GIVEN, TYPED, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 use crate::tokens::text_of;
@@ -269,7 +269,7 @@ impl Parser {
         self.plain = false; // there may be items in what it writes
         let tail = self.toks.split_off(end);
         let mut input = self.toks.split_off(self.pos);
-        input.pop();
+        self.blank_end = input.pop().is_some_and(|t| t.past & BLANK > 0);
         input.remove(0);
         let mut out = self.expansion(id, input, line);
         if wrap {
@@ -294,12 +294,13 @@ impl Parser {
             return self.run_proc(id, None, input);
         }
         let mark = self.marks;
+        let past = if self.blank_end { BLANK } else { 0 };
         let mut toks = input;
         for t in toks.iter_mut().filter(|t| t.kind == T::Str && t.suffix == "///") {
             t.suffix.clear(); // no longer a comment
         }
         let hosts = self.mods.crates[def.krate].hosts;
-        toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, ..Tok::default() });
+        toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, past, ..Tok::default() });
         // Fragments are measured by parsing them, which must leave no trace.
         let outer = std::mem::replace(&mut self.toks, toks);
         let written = std::mem::take(&mut self.written);
@@ -331,7 +332,7 @@ impl Parser {
                 transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made, &mut blanks);
                 for at in blanks {
                     if at < made.len() {
-                        made[at].past |= BLANK;
+                        made[at].past |= if made[at].past & BLANK > 0 { BLANKS } else { BLANK };
                     }
                 }
                 out = Some(made);
@@ -429,7 +430,8 @@ impl Parser {
         self.forks.clear();
         for _ in 0..1000 {
             self.fork = 0;
-            let found = self.match_seq(&pattern.pieces, 0, pattern.names.len()).filter(|m| m.end + 1 == self.toks.len());
+            self.blank_had = 0;
+            let found = self.match_seq(&pattern.pieces, 0, pattern.names.len()).filter(|m| m.end + 1 == self.toks.len() && !self.blank_at(m.end));
             if found.is_some() {
                 return found;
             }
@@ -450,6 +452,11 @@ impl Parser {
         self.forks[self.fork - 1]
     }
 
+    // An empty `$v:vis` that a macro passes on is still something: a `$t:tt` or another `$v:vis`, and no word is found past it.
+    fn blank_at(&self, at: usize) -> bool {
+        self.toks[at].past & BLANK > 0 && self.blank_had != at + 1
+    }
+
     // Matches `pat` against the tokens from `from` on. `n` is how many variables the rule has.
     fn match_seq(&mut self, pat: &Vec<Piece>, from: usize, n: usize) -> Option<Match> {
         let mut vars: Vars = Vec::new();
@@ -458,14 +465,25 @@ impl Parser {
             match piece {
                 Piece::Word(p) => {
                     let t = &self.toks[at];
-                    if t.kind != p.kind || t.kind == T::Eof || t.suffix != p.suffix && p.kind != T::Str || !alike(t, p) || t.whole > 0 {
+                    if t.kind != p.kind || t.kind == T::Eof || t.suffix != p.suffix && p.kind != T::Str || !alike(t, p) || t.whole > 0 || self.blank_at(at) {
                         return None;
                     }
                     at += 1;
                 }
                 Piece::Fragment(slot, kind) => {
-                    let end = self.fragment(kind, at)?;
+                    let blank = self.blank_at(at);
+                    let end = match kind.as_str() {
+                        "tt" if blank && self.toks[at].past & BLANKS > 0 => die(self.call.line, "two visibilities in a row that are nothing, as tokens for a macro, are not supported"),
+                        "tt" | "vis" if blank => {
+                            self.blank_had = at + 1;
+                            at
+                        }
+                        "item" | "stmt" => self.fragment(kind, at)?,
+                        _ if blank => return None,
+                        _ => self.fragment(kind, at)?,
+                    };
                     let whole = match kind.as_str() {
+                        _ if end == at => Whole::No,
                         "tt" | "ident" => Whole::Single,
                         "expr" | "expr_2021" | "literal" if end - at > 1 || is(&self.toks[at], "..") => Whole::Expr,
                         "pat" | "pat_param" if self.has_choice(at, end) => Whole::Pat,
@@ -477,7 +495,7 @@ impl Parser {
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
                     }
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: if kind == "ident" || kind == "tt" && self.toks[at].past & GIVEN > 0 { GIVEN } else if kind == "ty" { TYPED } else { 0 } });
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: if blank && end > at { BLANK } else if kind == "ident" || kind == "tt" && self.toks[at].past & GIVEN > 0 { GIVEN } else if kind == "ty" { TYPED } else { 0 } });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -489,21 +507,26 @@ impl Parser {
                                 break;
                             }
                             if let Some(s) = sep {
-                                if !alike(&self.toks[at], s) {
+                                if !alike(&self.toks[at], s) || self.blank_at(at) {
                                     break;
                                 }
                                 start += 1;
                             }
                         }
-                        if self.toks[start].kind == T::Eof || self.closes_here(start) || next.iter().any(|w| alike(&self.toks[at], w)) && !self.goes_on() {
+                        let blank = self.blank_at(start);
+                        if !blank && (self.toks[start].kind == T::Eof || self.closes_here(start) || next.iter().any(|w| alike(&self.toks[at], w)) && !self.goes_on()) {
                             break;
                         }
+                        let had = self.blank_had;
                         match self.match_seq(inner, start, n) {
-                            Some(m) if m.end > start => {
+                            Some(m) if m.end > start || blank && !self.blank_at(start) => {
                                 at = m.end;
                                 rounds.push(m.vars);
                             }
-                            _ => break,
+                            _ => {
+                                self.blank_had = had;
+                                break;
+                            }
                         }
                     }
                     if op == "+" && rounds.is_empty() {
@@ -907,7 +930,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     if part.marked {
                         out[first].whole = part.end - part.from;
                     }
-                    out[first].past |= part.given;
+                    out[first].past = out[first].past & !(BLANK | BLANKS) | part.given;
                 } else {
                     blanks.push(first);
                 }
