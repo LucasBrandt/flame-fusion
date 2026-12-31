@@ -936,7 +936,7 @@ impl Gen {
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
                 "hash" => {
                     let ht = strip(&self.cx.full(&c.args[c.args.len() - 1]));
-                    return self.hash_into(recv, from, &args[0], &ht);
+                    return self.hash_once(recv, from, &args[0], &ht);
                 }
                 "downcast_ref" | "downcast" => {
                     let t = match payload(ret)[0].clone() {

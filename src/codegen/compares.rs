@@ -338,6 +338,19 @@ impl Gen {
         self.compares_oddly(t, &|n| self.loud_orders.contains(n))
     }
 
+    // `made().hash(&mut h)`: each part of it goes in on its own, but it is made once.
+    pub(super) fn hash_once(&mut self, x: &str, t: &Ty, h: &str, ht: &Ty) -> String {
+        if self.is_inert(x) && self.is_inert(h) {
+            return self.hash_into(x, t, h, ht);
+        }
+        let (own, by) = (self.temp(), self.temp());
+        let all = self.hash_into(&own, t, &by, ht);
+        if self.is_inert(h) && all.matches(&own).count() == 1 {
+            return self.hash_into(x, t, h, ht);
+        }
+        format!("({} = {}; {} = {}; {})", own, x, by, h, all)
+    }
+
     // Feeds a value to a Hasher the way #[derive(Hash)] would, call for call. `ht` is the hasher's type.
     pub(super) fn hash_into(&mut self, s: &str, t: &Ty, h: &str, ht: &Ty) -> String {
         if let Ty::Ref(x) | Ty::RefMut(x) = t {

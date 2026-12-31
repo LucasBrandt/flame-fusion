@@ -1419,7 +1419,7 @@ impl Gen {
             "hash" => {
                 let h = self.val(&args[0]);
                 let ht = self.ty(&args[0]);
-                return self.hash_into(r, &recv_ty, &h, &ht);
+                return self.hash_once(r, &recv_ty, &h, &ht);
             }
             _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) => {
                 let mut sorts = false;
