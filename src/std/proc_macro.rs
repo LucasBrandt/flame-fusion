@@ -117,16 +117,16 @@ fn read(next: &mut usize) -> TokenStream {
         match kind {
             "i" => trees.push(TokenTree::Ident(Ident { text: text.to_string(), span })),
             "l" => trees.push(TokenTree::Literal(Literal { text: unfold(text), span })),
-            "p" | "P" => {
+            "p" | "P" | "h" => {
                 let mut left = text.len();
                 for ch in text.chars() {
                     left -= 1;
                     let spacing = if left > 0 || kind == "P" { Spacing::Joint } else { Spacing::Alone };
-                    trees.push(TokenTree::Punct(Punct { ch, spacing, span }));
+                    trees.push(TokenTree::Punct(Punct { ch, spacing, span, open: left == 0 && kind == "h" }));
                 }
             }
             "q" => {
-                trees.push(TokenTree::Punct(Punct { ch: '\'', spacing: Spacing::Joint, span }));
+                trees.push(TokenTree::Punct(Punct { ch: '\'', spacing: Spacing::Joint, span, open: false }));
                 trees.push(TokenTree::Ident(Ident { text: text.to_string(), span }));
             }
             "(" | "[" | "{" | "<" => {
@@ -257,13 +257,57 @@ impl FromStr for TokenStream {
 
 impl From<TokenTree> for TokenStream {
     fn from(tree: TokenTree) -> TokenStream {
-        TokenStream::of(vec![tree])
+        TokenStream::of(vec![given(tree)])
+    }
+}
+
+// A tree that comes by itself says all there is to know about it.
+fn given(mut tree: TokenTree) -> TokenTree {
+    if let TokenTree::Punct(p) = &mut tree {
+        p.open = false;
+    }
+    tree
+}
+
+const JOINED: [&str; 25] = [
+    "..=", "...", "<<=", ">>=", "::", "->", "<-", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<", ">>", "..",
+];
+
+// The operator that a run of characters starts with, by its length.
+fn operator(run: &[char]) -> usize {
+    (2..4).rev().find(|n| run.len() >= *n && JOINED.contains(&run[..*n].iter().collect::<String>().as_str())).unwrap_or(1)
+}
+
+// Where one stream ends in `<` and what comes next starts with `=`, rustc makes one operator of the two, so that the `<` is `Joint`.
+fn join(mine: &mut Vec<TokenTree>, next: &[TokenTree]) {
+    let n = mine.len();
+    let (Some(TokenTree::Punct(Punct { open: true, .. })), Some(TokenTree::Punct(_))) = (mine.last(), next.first()) else { return };
+    let joint = |t: &TokenTree| match t {
+        TokenTree::Punct(p) if p.spacing == Spacing::Joint => Some(p.ch),
+        _ => None,
+    };
+    let ch = |t: &TokenTree| match t {
+        TokenTree::Punct(p) => Some(p.ch),
+        _ => None,
+    };
+    let from = (0..n - 1).rev().find(|i| joint(&mine[*i]).is_none()).map_or(0, |i| i + 1);
+    let run: Vec<char> = mine[from..].iter().filter_map(ch).collect();
+    let mut at = 0;
+    while at + operator(&run[at..]) < run.len() {
+        at += operator(&run[at..]);
+    }
+    let after = next.iter().position(|t| joint(t).is_none()).map_or(next.len(), |i| i + 1);
+    let more: Vec<char> = next[..after].iter().filter_map(ch).collect();
+    let both: String = run[at..].iter().chain(&more[..operator(&more)]).collect();
+    if let (true, Some(TokenTree::Punct(p))) = (JOINED.contains(&both.as_str()), mine.last_mut()) {
+        p.spacing = Spacing::Joint;
+        p.open = false;
     }
 }
 
 impl FromIterator<TokenTree> for TokenStream {
     fn from_iter<I: IntoIterator<Item = TokenTree>>(trees: I) -> Self {
-        TokenStream::of(trees.into_iter().collect())
+        TokenStream::of(trees.into_iter().map(given).collect())
     }
 }
 
@@ -279,6 +323,8 @@ impl Extend<TokenTree> for TokenStream {
     fn extend<I: IntoIterator<Item = TokenTree>>(&mut self, trees: I) {
         let mine = self.change();
         for t in trees {
+            let t = given(t);
+            join(mine, std::slice::from_ref(&t));
             mine.push(t);
         }
     }
@@ -292,7 +338,9 @@ impl Extend<TokenStream> for TokenStream {
             } else if !s.trees.is_empty() {
                 let at = self.trees.len();
                 self.copied.extend(s.copied.iter().map(|c| Copied { at: at + c.at, ..c.clone() }));
-                self.change().extend(s.trees.iter().cloned());
+                let mine = self.change();
+                join(mine, &s.trees);
+                mine.extend(s.trees.iter().cloned());
             }
         }
     }
@@ -626,6 +674,7 @@ pub struct Punct {
     ch: char,
     spacing: Spacing,
     span: Span,
+    open: bool, // `Alone`, but only because nothing came behind it: see `join`
 }
 
 impl Punct {
@@ -633,7 +682,7 @@ impl Punct {
         if !"=<>!~+-*/%^&|@.,;:#$?'".contains(ch) {
             panic!("unsupported character `{:?}`", ch);
         }
-        Punct { ch, spacing, span: Span::call_site() }
+        Punct { ch, spacing, span: Span::call_site(), open: false }
     }
 
     pub fn as_char(&self) -> char {

@@ -384,7 +384,8 @@ impl Bridge {
                 T::Punct => {
                     let inner = t.text == "#" && toks.get(i + 5).is_some_and(|s| s.kind == T::Str && s.suffix == "///"); // `//! x`
                     let joint = !t.gap && !inner && next.is_some_and(|n| joins(n) || is_hidden(n) && n.text == ")");
-                    out.push(if joint { 'P' } else { 'p' });
+                    // (`h` could have gone on, had there been something to go on with.)
+                    out.push(if joint { 'P' } else if t.gap || inner { 'p' } else { 'h' });
                     out.push_str(&t.text);
                 }
                 _ => {

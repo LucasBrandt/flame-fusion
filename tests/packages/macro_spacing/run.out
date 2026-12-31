@@ -1,0 +1,77 @@
+a|<Alone|=Alone|b  a < = b
+a|<Joint|=Alone|b
+a|<Alone|=Alone|b  a < = b
+a|<Joint|=Alone|b  a <= b
+a|<Joint|=Alone|b  a <= b
+a|<Alone|=Alone|b  a < = b
+a|<Alone|=Alone|b
+a|<Alone|=Alone|b  a < = b
+a|<Alone|=Alone|b  a < = b
+a|<Alone|=Alone|b  a < = b
+a|<Alone|=Alone|b|-Alone|>Alone  a < = b - >
+a|<Joint|=Alone|b|-Joint|>Alone
+a|<Alone|=Alone|b|-Alone|>Alone  a < = b - >
+a|<Joint|=Alone|b|-Alone|>Alone  a <= b - >
+a|<Joint|=Alone|b|-Joint|>Alone  a <= b ->
+<Alone|<Alone|=Alone  < < =
+<Joint|<Joint|=Alone
+<Alone|<Alone|=Alone  < < =
+<Joint|<Alone|=Alone  << =
+<Joint|<Joint|=Alone  <<=
+<Joint|<Alone|=Alone|.Joint|.Alone|.Alone  << = .. .
+<Joint|<Joint|=Alone|.Joint|.Joint|.Alone
+<Joint|<Alone|=Alone|.Joint|.Alone|.Alone  << = .. .
+<Joint|<Joint|=Alone|.Joint|.Alone|.Alone  <<= .. .
+<Joint|<Joint|=Alone|.Joint|.Joint|.Alone  <<= ...
+<Alone|<Joint|=Alone|&Alone|&Joint|=Alone  < <= & &=
+<Joint|<Joint|=Alone|&Alone|&Joint|=Alone
+<Alone|<Joint|=Alone|&Alone|&Joint|=Alone  < <= & &=
+<Joint|<Joint|=Alone|&Alone|&Joint|=Alone  <<= & &=
+<Joint|<Joint|=Alone|&Alone|&Joint|=Alone  <<= & &=
+&Joint|<Alone|=Alone|=Alone|=Alone|>Alone  &< = = = >
+&Joint|<Joint|=Alone|=Joint|=Alone|>Alone
+&Joint|<Alone|=Alone|=Alone|=Alone|>Alone  &< = = = >
+&Joint|<Joint|=Alone|=Alone|=Alone|>Alone  &<= = = >
+&Joint|<Joint|=Alone|=Joint|=Alone|>Alone  &<= == >
++Alone|+Alone|:Alone|:Alone|:Alone  + + : : :
++Alone|+Alone|:Joint|:Alone|:Alone
++Alone|+Alone|:Alone|:Alone|:Alone  + + : : :
++Alone|+Alone|:Alone|:Alone|:Alone  ++ : : :
++Alone|+Alone|:Joint|:Alone|:Alone  + + :: :
+a|;Alone|;Alone|!Alone|=Alone|x|.Alone|.Alone|=Alone  a; ; ! = x. . =
+a|;Alone|;Alone|!Joint|=Alone|x|.Joint|.Joint|=Alone
+a|;Alone|;Alone|!Alone|=Alone|x|.Alone|.Alone|=Alone  a; ; ! = x. . =
+a|;Alone|;Alone|!Alone|=Alone|x|.Alone|.Alone|=Alone  a;; ! = x. . =
+a|;Alone|;Alone|!Joint|=Alone|x|.Joint|.Joint|=Alone  a; ; != x ..=
+=Alone|=Joint|=Alone|.Joint|.Alone|=Alone||Alone||Alone  = == .. = | |
+=Alone|=Joint|=Alone|.Joint|.Joint|=Alone||Joint||Alone
+=Alone|=Joint|=Alone|.Joint|.Alone|=Alone||Alone||Alone  = == .. = | |
+=Joint|=Joint|=Alone|.Joint|.Alone|=Alone||Alone||Alone  === .. = | |
+=Alone|=Joint|=Alone|.Joint|.Joint|=Alone||Joint||Alone  = == ..= ||
+x|=Alone|y|=Alone|=Alone  x = y = =
+x|=Alone|y|=Joint|=Alone
+x|=Alone|y|=Alone|=Alone  x = y = =
+x|=Alone|y|=Alone|=Alone  x= y = =
+x|=Alone|y|=Joint|=Alone  x = y ==
+<Alone|=Alone|a|<Alone|=Alone|b  < = a < = b
+<Alone|=Alone|a|<Alone|=Alone|b
+<Alone|=Alone|a|<Alone|=Alone|b  < = a < = b
+<Alone|=Alone|a|<Alone|=Alone|b  < = a < = b
+<Alone|=Alone|a|<Alone|=Alone|b  < = a < = b
+<Joint|<Alone|=Alone|a|<Joint|<Alone|=Alone|b  << = a << = b
+<Joint|<Alone|=Alone|a|<Joint|<Alone|=Alone|b
+<Joint|<Alone|=Alone|a|<Joint|<Alone|=Alone|b  << = a << = b
+<Joint|<Alone|=Alone|a|<Joint|<Alone|=Alone|b  << = a << = b
+<Joint|<Alone|=Alone|a|<Joint|<Alone|=Alone|b  << = a << = b
+a|<Alone|=Alone|b  a < = b
+a|<Alone|=Alone|b  a < =b
+a|.Alone|.Alone|b  a. .b
+a|<Joint|<Alone|=Alone|b  a << = b
+a|<Alone|<Joint|=Alone|b  a < <= b
+&Joint|&Alone|&Alone  && &
++Alone|+Alone  + +
+a|.Joint|.Alone|=Alone|b  a.. =b
+a|&Joint|<Alone|=Alone|b  a &< = b
+a|=Alone|=Joint|>Alone|b  a = => b
+a|-Alone|>Alone|b  a - > b
+
