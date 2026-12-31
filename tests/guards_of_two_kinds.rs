@@ -1,4 +1,3 @@
-// refused: which Verneuil cannot tell from each other yet
 use std::cell::{Ref, RefCell, RefMut};
 
 trait Kind {

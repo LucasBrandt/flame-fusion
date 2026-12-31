@@ -49,6 +49,11 @@ pub fn is_guard(name: &str) -> bool {
     matches!(name, "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard")
 }
 
+// A `dyn Deref` or `dyn DerefMut`, which only something with a `v` becomes here.
+pub fn leads_on(name: &str) -> bool {
+    name == "dyn Deref" || name == "dyn DerefMut"
+}
+
 // How many of them are around something, references aside.
 pub fn held_layers(t: &Ty) -> usize {
     match t {

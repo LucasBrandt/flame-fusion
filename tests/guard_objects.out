@@ -1,0 +1,20 @@
+&mut RefMut 2
+&mut i32 502
+i32 1502
+&mut RefMut 1503
+&Ref 1503
+Ref 1503
+i32 1503
+&Ref 1503
+RefMut s.
+String s.s
+RefMut s.s.
+true
+1503 true
+true
+1503
+true
+    s.s.|4
+true
+true false 7
+true

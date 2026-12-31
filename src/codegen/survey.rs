@@ -357,6 +357,7 @@ impl Gen {
         let mut huge = false;
         let mut splices = false;
         let mut zipped = false;
+        let mut futures = self.cx.defs.iter().any(|d| d.is_async && !is_lib_line(d.line));
         let mut noisy: HashSet<String> = HashSet::new();
         for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
             let mut seen: HashSet<String> = HashSet::new();
@@ -367,6 +368,7 @@ impl Gen {
                     splices = splices || m == "splice" && args.len() == 2 && !is_still(&args[1]);
                 }
                 ExprKind::Int(n, _) => huge = huge || n.len() > 10,
+                ExprKind::Async(_, _) => futures = true,
                 ExprKind::Unary(op, x) => huge = huge || op == "!" && !matches!(&x.kind, ExprKind::Method(_, _, _, _) | ExprKind::Call(_, _) | ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Macro(_, _)),
                 ExprKind::Cast(x, t) => huge = huge || int_bits(&con_name(t)) > 32 && !matches!(&x.kind, ExprKind::Int(_, _) | ExprKind::Method(_, _, _, _)),
                 ExprKind::Binary(op, _, _) => huge = huge || op == "<<",
@@ -445,17 +447,19 @@ impl Gen {
         self.catches = ["catch_unwind", "join", "lock"].iter().any(|w| words.contains(*w));
         self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
         self.destructors = drops;
-        self.any_drop = drops || self.counts || channel || splices;
+        // Whatever in std hands out a guard, and a Once, which is taken while it runs.
+        let mut guards: HashSet<&str> = ["call_once", "call_once_force"].into();
+        guards.extend(self.cx.sigs.iter().zip(&self.cx.defs).filter(|(s, d)| (!s.user || is_lib_line(d.line)) && has_inside(&s.ret, &|t| con_name(t).ends_with("Guard") || is_guard(&con_name(t)))).map(|(s, _)| s.name.as_str()));
+        let guarded = calls.values().any(|seen| seen.iter().any(|m| guards.contains(m.as_str())));
+        // A guard in a trait object, a closure or a future goes with that: see `keep_guard`.
+        self.any_drop = drops || self.counts || channel || splices || guarded && (futures || self.found.is_known_for_all("kept guards"));
+        self.tracks = self.any_drop || guarded;
         self.leaks = words.contains("forget") || words.contains("ManuallyDrop");
         self.splices = splices || drops || self.leaks;
         self.numbers = words.contains("zip");
         if self.any_drop {
             self.risky = find_risky(&bodies);
         }
-        // Whatever in std hands out a guard, and a Once, which is taken while it runs.
-        let mut guards: HashSet<&str> = ["call_once", "call_once_force"].into();
-        guards.extend(self.cx.sigs.iter().zip(&self.cx.defs).filter(|(s, d)| (!s.user || is_lib_line(d.line)) && has_inside(&s.ret, &|t| con_name(t).ends_with("Guard") || is_guard(&con_name(t)))).map(|(s, _)| s.name.as_str()));
-        self.tracks = self.any_drop || calls.values().any(|seen| seen.iter().any(|m| guards.contains(m.as_str())));
         for b in BORROWS {
             self.loud.insert(b.to_string());
         }

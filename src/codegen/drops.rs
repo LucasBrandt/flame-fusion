@@ -51,6 +51,22 @@ impl Gen {
         is_mark(&t, "fnptr") || self.owns_nothing(&t)
     }
 
+    // One of these goes into something that does not show what is in it. Where nothing but guards is dropped, nobody would look there.
+    pub fn keep_guard(&mut self, t: &Ty) {
+        if !self.any_drop && self.needs_drop(t) {
+            self.found.want("kept guards".to_string());
+        }
+    }
+
+    // The same for an Rc or an iterator of these.
+    fn drops_hidden(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        let drops = self.drops_in(t, seen);
+        if drops && !self.any_drop {
+            self.found.want("kept guards".to_string());
+        }
+        drops
+    }
+
     pub(super) fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
         if is_mark(t, "fnptr") || self.owns_nothing(t) {
             return false;
@@ -60,7 +76,7 @@ impl Gen {
             Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop", "PhantomData"].contains(&n.as_str()) => false,
             Ty::Con(n, args) => match n.as_str() {
                 "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => true,
-                "Rc" => self.counts || (self.any_drop && self.drops_in(&args[0], seen)),
+                "Rc" => self.counts || self.drops_hidden(&args[0], seen),
                 "Weak" => self.counts,
                 "Sender" | "SyncSender" => true,
                 "Receiver" => true,
@@ -69,7 +85,8 @@ impl Gen {
                 "Waker" => self.any_drop,
                 "Future" => self.any_drop,
                 // Unless the checker saw that it only borrows: see Cx::borrows_only.
-                "Iter" => self.any_drop && !(args.len() > 1 && is_con(&args[1], "borrowed")),
+                "Iter" if args.len() > 1 && is_con(&args[1], "borrowed") => false,
+                "Iter" => self.drops_hidden(&args[0], seen) || self.any_drop,
                 _ => {
                     if n.starts_with("dyn ") {
                         return self.any_drop;

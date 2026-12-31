@@ -936,6 +936,7 @@ impl Cx {
             Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
             Ty::Con(n, args) => match n.as_str() {
                 "Rc" | "Ref" | "RefMut" | "PeekMut" | "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" | "Lazy" | "Cow" | "ManuallyDrop" | "*ptr" => Some(args[0].clone()),
+                "dyn Deref" | "dyn DerefMut" => args.iter().find(|a| is_con(a, "=Target")).map(|a| payload(a)[0].clone()),
                 _ => {
                     for i in self.impls.get("Deref")? {
                         let mut map = HashMap::new();

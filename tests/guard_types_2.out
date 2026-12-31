@@ -1,0 +1,31 @@
+2
+102
+1002
+5003
+ref A
+mut B(7)
+mut B(9) E B(9)
+15
+8
+10 core::cell::Ref 5 std::sync::poison::rwlock::RwLockReadGuard
+R10 L8
+M10
+Read Ref
+Write
+pair
+MutexGuard
+PeekMut
+PeekMut
+Ref="abc"
+RefMut="abc"
+MutexGuard=8
+ref by value
+& refmut
+&mut mutex q!
+& string
+MutexGuard 108
+MutexGuard true
+Ref [1, 2]
+Ref
+RefMut 5003
+Ref 3

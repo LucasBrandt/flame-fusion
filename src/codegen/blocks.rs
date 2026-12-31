@@ -284,12 +284,11 @@ impl Gen {
             // `Ref::clone(&x.borrow())` is about the guard itself.
             ExprKind::Path(p) if p.segs.len() > 1 && ["Ref", "RefMut"].contains(&p.segs[p.segs.len() - 2].as_str()) => loud = true,
             ExprKind::Method(recv, m, _, _) => {
-                let user = match self.cx.res.get(&x.id) {
-                    Some(r) => self.cx.sigs[r.callee.sig].user,
-                    None => true,
-                };
+                let found = self.cx.res.get(&x.id);
+                let user = found.is_none_or(|r| self.cx.sigs[r.callee.sig].user);
                 if user {
-                    loud = loud || self.loud.contains(m);
+                    // (Or a method of the guard itself.)
+                    loud = loud || self.loud.contains(m) || found.is_some_and(|r| is_guard(&con_name(unborrowed(&r.callee.self_ty))));
                 } else if m == "borrow_mut" || m == "try_borrow_mut" {
                     unique += 1;
                 } else if m == "borrow" || m == "try_borrow" {

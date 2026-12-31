@@ -45,7 +45,7 @@ impl Gen {
                 match self.own_ty(inner) {
                     Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
                     Ty::Con(n, _) if n == "*ptr" => return format!("{}.live", atom(&self.hold(inner))),
-                    Ty::Con(n, _) if is_guard(&n) || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
+                    Ty::Con(n, _) if is_guard(&n) || leads_on(&n) || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
                         let s = self.hold(inner);
                         return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
                     }
@@ -114,7 +114,7 @@ impl Gen {
                 let cell = self.as_written(e.id, &|g| g.cell_at(base, &chain));
                 let k = self.val(i);
                 let (x, me) = (free_name("x", &k), free_name("me", &k));
-                format!("Rust.on({}) {{ |{}, {}| {}.{}({}, {}) }}", cell, x, me, x, self.name_ref(&c), me, k)
+                format!("{}({}) {{ |{}, {}| {}.{}({}, {}) }}", crate::program::on(&c), cell, x, me, x, self.name_ref(&c), me, k)
             }
             Some(c) => {
                 let s = self.base(base, e.id);
@@ -216,7 +216,7 @@ impl Gen {
                         }
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)), &format!("{}.v", atom(&s))))
                     }
-                    Ty::Con(n, _) if is_guard(&n) || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
+                    Ty::Con(n, _) if is_guard(&n) || leads_on(&n) || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
                         let s = self.hold(inner);
                         if drops && !is_word(&s) {
                             return format!("Rust.reset({}, {})", s, v);
@@ -532,7 +532,7 @@ impl Gen {
             if self.uses_me(&c) {
                 let cell = self.mutref(a);
                 let (x, me) = (free_name("x", &rhs), free_name("me", &rhs));
-                return format!("Rust.on({}) {{ |{}, {}| {}.{}({}, {}) }}", cell, x, me, x, name, me, rhs);
+                return format!("{}({}) {{ |{}, {}| {}.{}({}, {}) }}", crate::program::on(&c), cell, x, me, x, name, me, rhs);
             }
             self.mark_written(a);
             let s = self.rv(a);

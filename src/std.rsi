@@ -1471,7 +1471,7 @@ impl Ref {
     #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&T) -> &U>(g: Ref<T>, f: F) -> Ref<U>;
     #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&T) -> Option<&U>>(g: Ref<T>, f: F) -> Result<Ref<U>, Ref<T>>;
     #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&T) -> (&U, &V)>(g: Ref<T>, f: F) -> (Ref<U>, Ref<V>);
-    #[rb("$1.cell.borrow!")] fn clone<T>(g: &Ref<T>) -> Ref<T>;
+    #[rb("$1.again")] fn clone<T>(g: &Ref<T>) -> Ref<T>;
 }
 
 impl RefMut {

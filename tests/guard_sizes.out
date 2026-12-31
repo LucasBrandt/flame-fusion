@@ -1,0 +1,18 @@
+core::cell::Ref<'_, u8>
+core::cell::RefMut<'_, u8>
+std::sync::poison::mutex::MutexGuard<'_, alloc::string::String>
+core::result::Result<std::sync::poison::mutex::MutexGuard<'_, alloc::string::String>, std::sync::poison::PoisonError<std::sync::poison::mutex::MutexGuard<'_, alloc::string::String>>>
+std::sync::poison::rwlock::RwLockReadGuard<'_, alloc::vec::Vec<i32>>
+std::sync::poison::rwlock::RwLockWriteGuard<'_, alloc::vec::Vec<i32>>
+alloc::collections::binary_heap::PeekMut<'_, i32>
+core::cell::Ref<'_, u8> 16 8 16 24
+core::cell::RefMut<'_, u64> 16 8 16 24
+core::cell::Ref<'_, str> 24 8 24 32
+core::cell::RefMut<'_, [u8]> 24 8 24 32
+std::sync::poison::mutex::MutexGuard<'_, u8> 16 8 16 16
+std::sync::poison::rwlock::RwLockReadGuard<'_, u8> 16 8 16 24
+std::sync::poison::rwlock::RwLockWriteGuard<'_, u8> 16 8 16 16
+alloc::collections::binary_heap::PeekMut<'_, u8> 16 8 16 24
+std::sync::poison::mutex::MutexGuard<'_, [u8]> 24 8 24 24
+std::sync::poison::rwlock::RwLockReadGuard<'_, str> 24 8 24 32
+std::sync::poison::rwlock::RwLockWriteGuard<'_, [u8]> 24 8 24 24

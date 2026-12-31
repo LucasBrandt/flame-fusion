@@ -547,7 +547,7 @@ impl Gen {
             let (x, me) = (free_name("x", &given.join(" ")), free_name("me", &given.join(" ")));
             vals.push(me.clone());
             vals.extend(given);
-            return format!("Rust.on({}) {{ |{}, {}| {} }}", cell, x, me, self.call_sig(callee, &x, &vals, out));
+            return format!("{}({}) {{ |{}, {}| {} }}", crate::program::on(callee), cell, x, me, self.call_sig(callee, &x, &vals, out));
         }
         let mark = self.drop_mark();
         let r = if sig.self_kind == SelfKind::Shared && self.cx.low && !self.cell_types(&self.cx.exact(&callee.self_ty)).is_empty() { self.lent(recv, res) } else { self.receiver(recv, res, sig.self_kind) };

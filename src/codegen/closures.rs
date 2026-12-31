@@ -143,6 +143,9 @@ impl Gen {
             });
             roots.push(root);
         });
+        for t in out.iter().filter(|t| !t.all_copy) {
+            self.keep_guard(&t.ty);
+        }
         if out.len() > 1 {
             let first = |at: &usize| held.iter().position(|h| h.root == *at);
             let mut all: Vec<(usize, Taken)> = roots.into_iter().zip(out).collect();

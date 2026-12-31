@@ -1378,7 +1378,7 @@ impl Gen {
                         let given = vals.join(" ");
                         let (x, me) = (free_name("x", &given), free_name("me", &given));
                         vals.insert(0, me.clone());
-                        return format!("Rust.on({}) {{ |{}, {}| {} }}", recv, x, me, self.call_sig(&c, &x, &vals, &out));
+                        return format!("{}({}) {{ |{}, {}| {} }}", crate::program::on(&c), recv, x, me, self.call_sig(&c, &x, &vals, &out));
                     }
                     if sig.user && self.uses_me(&c) {
                         let tmp = if is_word(&recv) { recv.clone() } else { self.temp() };

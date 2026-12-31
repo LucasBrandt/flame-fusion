@@ -1022,7 +1022,8 @@ module Rust
     include Cellular
     attr_reader :cell
 
-    def initialize(cell, &release) = (@cell, @release = cell, release)
+    # `from`: the one that this was made of, by `map`.
+    def initialize(cell, from = nil, &release) = (@cell, @from, @release = cell, from, release)
     def v = @cell.v
     def v=(x)
       @cell.v = x
@@ -1034,22 +1035,29 @@ module Rust
       nil
     end
 
+    # Another borrow of the same: `Ref::clone`.
+    def again
+      return @cell.borrow! unless @from
+      from = @from.again
+      Guard.new(@cell, from) { from.release }
+    end
+
     # `from` and `to`: is what the block gets a place, and what it gives?
     def self.map(guard, from = false, to = false)
       x = yield(from ? guard : guard.v)
-      new(to ? x : Within.new(x)) { guard.release }
+      new(to ? x : Within.new(x), guard) { guard.release }
     end
 
     def self.filter_map(guard, from = false, to = false)
       x = yield(from ? guard : guard.v)
       return Err[guard] if x.none?
-      Ok[new(to ? x.unwrap : Within.new(x.unwrap)) { guard.release }]
+      Ok[new(to ? x.unwrap : Within.new(x.unwrap), guard) { guard.release }]
     end
 
     # Two halves of one borrow, which lasts until both are gone.
     def self.map_split(guard, from = false, *to)
       left = 2
-      halves = yield(from ? guard : guard.v).zip(to).map { |x, place| new(place ? x : Within.new(x)) { guard.release if (left -= 1) == 0 } }
+      halves = yield(from ? guard : guard.v).zip(to).map { |x, place| new(place ? x : Within.new(x), guard) { guard.release if (left -= 1) == 0 } }
       Tuple.new(halves)
     end
     def forget = (@release = nil)
@@ -1293,6 +1301,7 @@ module Rust
       made.instance_exec { @table, @tag = table, tag }
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
       # :value for an object that is a `&mut i32`, and so a cell already; :place for a `&i32` whose methods ask where it is;
+      # :guard for a guard, which is no way to what it guards here;
       # :rc for one that takes a `self: Rc<Self>`; :held for a `self: Box<Self>` where such a Box is an object, and
       # :held_cell if it has a `&mut i32` in it.
       table.each do |slot, (name, by_cell)|
@@ -1301,6 +1310,7 @@ module Rust
           next public_send(name, *args, &f) if by_cell == :self
           next @cell.v.public_send(name, *args, &f) unless by_cell
           next @cell.public_send(name, *args, &f) if by_cell == :place
+          next Rust.within(@cell) { |x, me| x.public_send(name, me, *args, &f) } if by_cell == :guard
           next Rust.on(by_cell == :held ? @cell : v) { |x, _| x.public_send(name, held, *args, &f) } if by_cell == :held || by_cell == :held_cell
           next Rust.on(@cell) { |x, _| x.public_send(name, RcView.new(args.shift.box, v), *args, &f) } if by_cell == :rc
           Rust.on(by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
@@ -6947,6 +6957,9 @@ module Rust
       x = x.v while x.is_a?(Cellular) && (!x.is_a?(Cell) || x.is_a?(Temp))
       yield(x, cell)
     end
+
+    # The same for a `&mut` to a guard, which has the method itself.
+    def within(cell) = yield(cell.v, cell)
 
     # Runs a value's Drop impl, then its fields', the way rustc's drop glue does.
     # Several, one after the other, even if dropping one of them panics.

@@ -81,6 +81,11 @@ pub struct Slot {
 const PENDING: [char; 3] = ['\u{1}', '\u{3}', '\u{5}']; // what `resolve` fills in
 const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
 
+// What hands a method that takes the cell of its `self` both.
+pub fn on(c: &Callee) -> &'static str {
+    if is_guard(&con_name(&c.self_ty)) { "Rust.within" } else { "Rust.on" }
+}
+
 const RUNTIME_TRAITS: [&str; 14] = [
     "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future",
     "Pointer", "DoubleEndedIterator", "ExactSizeIterator",
@@ -865,6 +870,7 @@ impl Gen {
         if let Some(k) = self.vtable_keys.get(&key) {
             return *k;
         }
+        self.keep_guard(t);
         let mut slots: Vec<Slot> = Vec::new();
         let mut todo = vec![(trait_name.to_string(), payload(of))];
         let mut done = HashSet::new();
@@ -947,7 +953,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any", is_guard: is_guard(&con_name(t)) });
+        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any", is_guard: matches!(peel(t), Ty::Con(n, _) if is_guard(&n)) });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -978,7 +984,11 @@ impl Gen {
         if placed && shared && !self.cell_types(&self.cx.exact(&c.self_ty)).is_empty() {
             return ":place";
         }
-        if self.uses_me(c) { "true" } else { "false" }
+        match self.uses_me(c) {
+            true if is_guard(&con_name(&c.self_ty)) => ":guard",
+            true => "true",
+            false => "false",
+        }
     }
 
     // A number, an enum: what Ruby knows no more of than what it is. An Rc or a pointer is an object.

@@ -333,7 +333,7 @@ impl Gen {
                 Kind::InPlace => s,
                 Kind::Value => format!("{}.v", atom(&s)),
             },
-            Ty::Con(n, _) if n == "Rc" || is_guard(n) || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" || n == HELD => format!("{}.v", atom(&s)),
+            Ty::Con(n, _) if n == "Rc" || is_guard(n) || leads_on(n) || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" || n == HELD => format!("{}.v", atom(&s)),
             _ => {
                 if self.writing {
                     if let Some(c) = self.cx.deref_callee(from, "deref_mut") {
@@ -416,7 +416,7 @@ impl Gen {
         loop {
             let next = match &t {
                 Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
-                Ty::Con(n, args) if is_guard(n) || n == HELD => args[0].clone(),
+                Ty::Con(n, args) if is_guard(n) || leads_on(n) || n == HELD => args[0].clone(),
                 _ => return s,
             };
             s = self.step(s, &t);
@@ -619,6 +619,7 @@ impl Gen {
             _ if self.cx.low && !self.cell_types(t).is_empty() => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ if self.cx.low && matches!(by, Some(Ty::Ref(_))) && self.is_placed(t) => s,
             Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
+            t if is_guard(&con_name(t)) => format!("Rust::Cell.temp({})", s),
             t if is_held(t) => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ => s,
         }
@@ -626,6 +627,13 @@ impl Gen {
 
     // The part of `coerce` about trait objects: `want` is one, or leads to one.
     fn as_object(&mut self, mut s: String, have: &Ty, want: &Ty) -> String {
+        self.keep_guard(have);
+        if leads_on(&con_name(&strip(want))) {
+            let from = con_name(&strip(have));
+            if !leads_on(&from) && !is_guard(&from) && !["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&from.as_str()) {
+                die(self.line, &format!("a `{}` as a `{}` is not supported", show(&strip(have)), con_name(&strip(want))));
+            }
+        }
         let mut h = have.clone();
         let target = strip(want);
         if let (Ty::Ref(x), Ty::Ref(o)) = (have, want) {

@@ -1,0 +1,29 @@
+Ref no yes yes yes no no yes no no no
+can read -
+RefMut yes yes yes yes no no yes no no no
+can write
+Mutex yes yes yes yes no yes yes yes yes no
+can write
+Read no yes yes yes no yes yes yes yes no
+can read
+Write yes yes yes yes no yes yes yes yes no
+can write 
+Peek yes yes no yes yes yes yes no yes no
+can write
+cell yes yes no yes no no yes yes yes no
+rc no yes yes yes no no yes yes yes no
+rcw yes yes yes yes no no yes yes yes no
+<1><2>
+1 3
+3 2
+2
+2
+6xy true
+true
+xy 2 true
+false
+not xy
+4
+Mutex { data: 50, poisoned: false, .. } RefCell { value: 2 }
+9 [3, 3, 3]
+false
