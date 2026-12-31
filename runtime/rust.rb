@@ -6338,6 +6338,19 @@ module Rust
       abort_with("", "thread '#{thread_name}' (#{thread.native_thread_id}) panicked at #{STD_SOURCE}core/src/panicking.rs:233:5:", "panic in a destructor during cleanup", "thread caused non-unwinding panic. aborting.")
     end
 
+    # A panic wants to leave an `extern "C"` function.
+    def no_unwind(e)
+      overflowed if e.is_a?(SystemStackError)
+      panic_starts(e)
+      why, at = "panic in a function that cannot unwind", Place.new("#{STD_SOURCE}core/src/panicking.rs", 225, 5)
+      if @hook
+        @call_hook.(DynAny.new(why, "&str"), Tuple[at.path, at.line, at.col])
+      else
+        default_panic_hook(why, at, nil, true)
+      end
+      abort_with("thread caused non-unwinding panic. aborting.")
+    end
+
     def abort_with(*lines)
       $stderr.puts(*lines) unless lines.empty?
       $stderr.flush
@@ -7130,11 +7143,22 @@ module Rust
     # C's `float` and `bool` are other things to Fiddle than they are here.
     def ffi_function(name, args, ret, own)
       f = ffi_raw(name, args, ret, own)
+      f = last_call(f) if name == "exit"
       f = LastError.watch(f) if defined?(LastError)
       return f unless ret == :f32 || ret == :bool || args.include?(:bool)
       lambda do |*given|
         out = f.call(*given.map { |x| true.equal?(x) ? 1 : false.equal?(x) ? 0 : x })
         ret == :f32 ? F32.new(out) : ret == :bool ? out & 255 != 0 : out
+      end
+    end
+
+    # What goes wrong in a function that C calls at its end has left C in the middle of that, and it would wait for itself.
+    def last_call(f)
+      lambda do |code|
+        f.call(code)
+      rescue Exception => e
+        $stderr.puts e.full_message(highlight: false)
+        exit!(1)
       end
     end
 

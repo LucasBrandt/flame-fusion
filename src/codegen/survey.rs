@@ -521,7 +521,7 @@ impl Gen {
             line: 0,
             foreign: false,
             scope: Within::default(),
-            tracked: false,
+            tracked: false, keeps_panics: false,
             seen_in: None,
             col: 0,
             path: String::new(),

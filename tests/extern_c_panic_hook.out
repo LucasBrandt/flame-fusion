@@ -1,0 +1,2 @@
+hook None Some((2, 25))
+hook Some("panic in a function that cannot unwind") Some((225, 5))

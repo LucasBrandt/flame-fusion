@@ -1,0 +1,24 @@
+
+thread 'main' panicked at tests/extern_c_keeps_panics.rs:4:67:
+attempt to divide by zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/extern_c_keeps_panics.rs:4:67:
+attempt to divide by zero
+
+thread 'main' panicked at tests/extern_c_keeps_panics.rs:4:67:
+index out of bounds: the len is 3 but the index is 5
+
+thread 'main' panicked at tests/extern_c_keeps_panics.rs:4:67:
+index out of bounds: the len is 3 but the index is 5
+
+thread 'main' panicked at tests/extern_c_keeps_panics.rs:4:67:
+attempt to divide by zero
+
+thread 'main' panicked at tests/extern_c_keeps_panics.rs:4:67:
+index out of bounds: the len is 3 but the index is 3
+
+thread 'main' panicked at std:core/src/panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+thread caused non-unwinding panic. aborting.

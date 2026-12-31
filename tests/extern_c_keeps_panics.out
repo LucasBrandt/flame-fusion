@@ -1,0 +1,17 @@
+drop inner
+drop keeps
+drop inner
+drop inner
+drop keeps
+-7 -9
+drop inner
+drop inner
+Some(-1) Some(1)
+drop inner
+drop passes
+true
+drop inner
+true
+drop inner
+drop inner
+drop keeps

@@ -367,6 +367,8 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
         let own = |name: String| if p.prog.structs.iter().any(|s| s.name == name) || p.prog.enums.iter().any(|e| e.name == name) { "by_value".to_string() } else { name };
         let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", own(ffi_name(x.ty.as_ref().unwrap(), &aliases)))).collect();
         let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
+        // C calls back: runtime/memory.rb knows how.
+        p.looks_low = p.looks_low || kinds.iter().any(|k| k.starts_with(":\"fn "));
         if let Some(path) = p.prog.exports.get(&link) {
             // The program links to itself.
             let line = f.line;
@@ -1809,6 +1811,9 @@ impl Parser {
             start -= 1;
         }
         let col = self.toks[start].col;
+        let mut before = self.toks[..self.pos].iter().rev();
+        let abi = before.next().map_or("", |t| if t.text == "extern" { "C" } else if t.kind == T::Str && before.next().is_some_and(|t| t.text == "extern") { t.text.trim_matches('"') } else { "" });
+        let keeps_panics = !["", "Rust"].contains(&abi) && !abi.ends_with("-unwind");
         self.expect("fn");
         let name = self.ident();
         let mut generics = self.generics();
@@ -1924,7 +1929,7 @@ impl Parser {
         self.within = within;
         let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope, early, home: String::new(), quiet: if self.borrows == borrows { (first_id, self.next_id) } else { (0, 0) } }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, keeps_panics, seen_in: None, col, path, at: String::new(), scope, early, home: String::new(), quiet: if self.borrows == borrows { (first_id, self.next_id) } else { (0, 0) } }
     }
 
     // How long an object of this trait lasts at least, from the bounds that have been read since `start`.
@@ -4790,7 +4795,7 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
             "MaybeUninit" | "ManuallyDrop" => ffi_name(&args[0], aliases),
             "*ptr" => "ptr".to_string(),
             "std::VaList" => "va_list".to_string(),
-            "fnptr" => ffi_name(&args[0], aliases),
+            "fnptr" | "of~" => ffi_name(&args[0], aliases), // (the second is around what a function gives, where types say more)
             // Only a function or a pointer can be null in C.
             "Option" => {
                 let inner = ffi_name(&args[0], aliases);
@@ -4803,9 +4808,14 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
         },
         Ty::Fn(params, ret) => {
             let names: Vec<String> = params.iter().map(|p| ffi_name(p, aliases)).collect();
+            let ret = match &**ret {
+                Ty::Con(n, of) if n == "of~" => &Box::new(of[0].clone()),
+                _ => ret,
+            };
             let ret = if **ret == Ty::Param("!".to_string()) { &Box::new(unit()) } else { ret };
             format!("\"fn {} {}\"", names.join(" "), if **ret == unit() { "void".to_string() } else { ffi_name(ret, aliases) })
         }
+        Ty::Tag(_, t) => ffi_name(t, aliases),
         _ => "ptr".to_string(),
     }
 }

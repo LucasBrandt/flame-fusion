@@ -222,6 +222,7 @@ pub struct FnDef {
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
     pub tracked: bool, // #[track_caller]
+    pub keeps_panics: bool, // `extern "C"`: no panic gets out of it, the program is aborted
     pub seen_in: Option<usize>, // as for fields, if this is a method that belongs to no trait
     pub col: usize,
     pub path: String, // the full one, as `type_name` has it

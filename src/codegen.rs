@@ -525,7 +525,10 @@ impl Gen {
             }
             None => die(f.line, &format!("cannot find the impl of `{}::{}` for `{}`", sig.trait_name, sig.name, show(&c.self_ty))),
         };
-        if !body.is_empty() {
+        if f.keeps_panics && !body.is_empty() {
+            // (Nothing in here is dropped before that.)
+            lines.push(format!("begin\n{}\nrescue *Rust::PANICS\n  Rust.no_unwind($!)\nend", indent(&body)));
+        } else if !body.is_empty() {
             lines.push(body);
         }
         let mut text = self.close_scope(lines.join("\n"), !f.is_async);
