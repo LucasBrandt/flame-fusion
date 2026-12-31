@@ -249,6 +249,13 @@ impl Modules {
         self.list.len() - 1
     }
 
+    // `found` knows nothing of blocks.
+    pub fn changes(&mut self, m: usize) {
+        if !self.list[m].is_block {
+            self.found.get_mut().clear();
+        }
+    }
+
     // The module `name` inside `m`, made if it is new.
     pub fn child(&mut self, m: usize, name: &str) -> usize {
         let name = plain(name);
@@ -257,6 +264,7 @@ impl Modules {
         }
         let path = &self.list[m].path;
         let path = if path.is_empty() { name.to_string() } else { format!("{}::{}", path, name) };
+        self.changes(m);
         let c = self.add(m, false, &path);
         self.list[m].children.insert(name.to_string(), c);
         c
@@ -303,6 +311,7 @@ impl Modules {
             canon = format!("{}_{}", base, n);
             n += 1;
         }
+        self.changes(m);
         self.taken.insert(canon.clone());
         let clash = value && self.list[m].items.contains_key(name);
         let map = if clash { &mut self.list[m].vals } else { &mut self.list[m].items };
@@ -374,6 +383,7 @@ impl Modules {
     }
 
     pub fn declare(&mut self, toks: &Vec<Tok>, it: &ItemAt, at: usize, vis: usize, m: usize) {
+        self.changes(m);
         let name = plain(&toks[it.name].text).to_string();
         match it.kind.as_str() {
             "mod" => {
@@ -480,6 +490,7 @@ impl Modules {
 
     // Returns the index after the tree.
     pub fn scan_use(&mut self, toks: &Vec<Tok>, from: usize, m: usize, prefix: &Vec<String>, vis: usize) -> usize {
+        self.changes(m);
         let mut path = prefix.clone();
         let mut i = from;
         if prefix.is_empty() {

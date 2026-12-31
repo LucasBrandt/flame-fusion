@@ -843,6 +843,7 @@ impl Parser {
                     out.push(Part::Made(vec![punct("}", line)]));
                     if !on {
                         out.truncate(begin);
+                        self.mods.changes(saved);
                         self.mods.list[saved].children.remove(&name);
                     }
                     if !lifts {
