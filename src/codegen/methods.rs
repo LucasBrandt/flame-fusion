@@ -677,7 +677,7 @@ impl Gen {
                     r = self.step(r, &t);
                     t = *x.clone();
                 }
-                return format!("{}.deep_dup", atom(&r));
+                return self.dup_with(&r, &out, "deep_dup");
             }
             if let Ty::Ref(_) = &recv_ty {
                 return self.hold(recv);
