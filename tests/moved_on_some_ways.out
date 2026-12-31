@@ -1,0 +1,327 @@
+three false
+end
+  drop new
+  drop b
+seven false
+end
+  drop new
+  drop e
+eight false
+end
+  drop new
+  drop e
+nine false
+end
+  drop new
+  drop e
+three true
+  drop a
+end
+  drop b
+seven true
+  drop d
+  drop e
+end
+  drop new
+  drop e2
+eight true
+  drop d
+end
+  drop e
+nine true
+  drop d
+end
+  drop e
+deref_assign false
+  drop other
+  drop last
+  drop e
+  end
+  drop x
+  drop y
+nested false false
+  end
+  drop nd
+  drop ne
+  drop f
+nested false true
+  end
+  drop nd
+  drop ne
+  drop f
+receiver false
+  end
+  drop new
+  drop e
+base false
+  end
+  drop new
+  drop e
+assigned false
+  drop new
+  drop e
+  then
+  end
+  drop new2
+  drop e2
+field_assigned false
+  drop new
+  end
+  drop d2
+  drop e
+panics false
+  drop new
+  drop e
+  true
+lets false
+  end
+  drop n1
+  drop n2
+lets none false
+  end
+  drop n1
+  drop n2
+chain false
+  end
+  drop new
+param false
+  end
+  drop new
+  drop e
+late false
+  end
+  drop new
+  drop e
+closures false
+  end
+  drop new
+  drop b
+  drop new2
+inside false
+  ran
+  drop new
+  drop e
+  end
+boom false
+  drop new
+  drop boom
+  drop d2
+  drop e2
+  true
+arrays false
+  end
+  drop b
+  drop new
+enums false
+  end
+  drop n1
+  drop n2
+enums false
+  end
+  drop n1
+  drop n2
+enums false
+  end
+  drop n1
+  drop n2
+deref_assign true
+  drop d
+  drop last
+  drop e
+  end
+  drop x
+  drop y
+nested true false
+  drop d
+  drop e
+  end
+  drop f
+nested true true
+  drop d
+  end
+  drop ne
+  drop f
+receiver true
+  eat d
+  drop d
+  end
+  drop e
+base true
+  y d
+  drop d
+  drop ye
+  end
+  drop e
+assigned true
+  drop d
+  drop e
+  then
+  end
+  drop new2
+  drop e2
+field_assigned true
+  drop d
+  end
+  drop d2
+  drop e
+panics true
+  drop d
+  drop e
+  true
+lets true
+  a l1
+  drop l1
+  end
+  drop n2
+lets none true
+  no
+chain true
+  x o
+  drop o
+  end
+param true
+  drop d
+  end
+  drop e
+late true
+  y d
+  drop d
+  end
+  drop e
+closures true
+  in a
+  drop a
+  drop c
+  end
+  drop b
+inside true
+  drop d
+  ran
+  drop e
+  end
+boom true
+  drop d
+  drop boom
+  drop d2
+  drop e2
+  true
+arrays true
+  y a
+  drop a
+  end
+  drop b
+enums true
+  got 1
+  drop 1
+  end
+  drop n2
+enums true
+  got 3
+  drop 3
+  end
+  drop n1
+  drop n2
+enums true
+  c
+  end
+  drop n1
+  drop n2
+sure
+  drop d
+  end
+  drop d2
+  drop e
+looped
+  drop d
+  round 0
+  drop e
+  drop new
+  drop e
+  drop d
+  drop e
+  end
+around
+  drop d
+  drop e
+  drop dl
+  drop el
+  drop dl
+  drop el
+  drop dl
+  drop el
+  drop dl
+  end
+  drop el
+returns 0
+  drop none
+  drop e
+guards 0
+  rest
+  end
+  drop new
+  rest
+  end
+  drop new
+whole_or_part 0
+  end
+  drop nd
+  drop ne
+arms 0
+  drop a
+  end
+  drop n1
+returns 1
+  drop d
+  drop e
+guards 1
+  one g
+  drop g
+  end
+  rest
+  end
+  drop new
+whole_or_part 1
+  drop d
+  drop e
+  end
+arms 1
+  drop b
+  end
+  drop n0
+returns 2
+  drop d
+  two
+  drop e
+guards 2
+  two g
+  end
+  drop new
+  rest
+  end
+  drop new
+whole_or_part 2
+  drop d
+  end
+  drop ne
+arms 2
+  drop b
+  drop a
+  end
+returns 3
+  drop d
+  drop e
+guards 3
+  rest
+  end
+  drop new
+  rest
+  end
+  drop new
+whole_or_part 3
+  end
+  drop nd
+  drop ne
+arms 3
+  end
+  drop n0
+  drop n1

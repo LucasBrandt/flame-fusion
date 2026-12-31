@@ -26,13 +26,14 @@ pub(super) struct Taken {
     pub vacates: bool, // something else comes there, and somebody has the address
     pub ways: String, // see `ways_to_clone`
     pub held: Vec<Ty>, // of what types these parts are
+    pub notes: Vec<String>, // see `moves_at`
 }
 
 impl Taken {
     pub(super) fn whole(name: &str, ty: Ty) -> Taken {
         let plain = matches!(ty, Ty::Ref(_)) || is_int(&con_name(&ty)) || is_float(&con_name(&ty));
         let again = if plain { name.to_string() } else { format!("{}.deep_dup", name) };
-        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false, vacates: false, ways: String::new(), held: Vec::new() }
+        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false, vacates: false, ways: String::new(), held: Vec::new(), notes: Vec::new() }
     }
 }
 
@@ -159,6 +160,7 @@ impl Gen {
                 shares: !others.is_empty(),
                 spent: own.iter().any(|h| h.spent),
                 ways: if self.found.is_known("closures") { self.ways_to_clone(&own) } else { String::new() },
+                notes: self.moves_at(e.id, Some(root)),
                 held: own.iter().filter(|h| !h.copy).map(|h| h.ty.clone()).collect(),
                 ..Taken::whole(&name, t)
             });
@@ -237,7 +239,7 @@ impl Gen {
             self.stateful = self.stateful || changes || drops;
             let mut plain = if heard { Some(self.copied(&n, &t.ty)) } else { None };
             let mut anew = if t.parts.is_none() && all_known && t.ty != unit() { let copy = self.dup_with(&n, &t.ty, "deep_dup"); self.clone_site(copy, &t.ty, "core/src/clone.rs:236:5") } else { t.again };
-            args.push(match &t.parts {
+            let arg = match &t.parts {
                 Some((moved, copied)) if drops || is_mut && matches!(t.ty, Ty::Con(_, _)) => {
                     let mut copies = if copied.is_empty() { String::new() } else { format!("{}copy: [{}]", if moved.is_empty() { "" } else { ", " }, copied) };
                     let part = format!("{}.part({}{})", n, moved, copies);
@@ -267,7 +269,8 @@ impl Gen {
                 // From here on the two change on their own.
                 _ if is_mut && self.is_copy_object(&t.ty) => self.copied(&n, &t.ty),
                 _ => n.clone(),
-            });
+            };
+            args.push(if t.notes.is_empty() { arg } else { format!("({}; {})", t.notes.join("; "), arg) });
             if drops {
                 owned.push(n.clone());
             }

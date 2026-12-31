@@ -209,6 +209,33 @@ fn case_text(subject: &str, arms: Vec<(String, String)>, strict: bool) -> String
     out
 }
 
+// The old value without those parts. Whatever comes is all there, so the flags go down, and before a destructor may panic.
+pub(super) fn without(old: &str, lost: &[Lost], tmp: &str) -> String {
+    if tmp.is_empty() {
+        return lost.iter().fold(old.to_string(), |old, l| format!("Rust.overlook({}, {})", old, l.way));
+    }
+    format!("({} = {}; {}{})", tmp, old, lost.iter().map(|l| l.taken_from(tmp, true)).collect::<String>(), tmp)
+}
+
+// A part of an old value that nobody drops, where a new one comes.
+pub(super) struct Lost {
+    way: String, // empty for all of it
+    always: bool,
+    pub(super) moved: String, // the flag that says so otherwise
+}
+
+impl Lost {
+    pub(super) fn taken_from(&self, place: &str, is_copy: bool) -> String {
+        let what = if self.way.is_empty() { "nil".to_string() } else { format!("Rust.overlook({}, {})", place, self.way) };
+        let act = if is_copy { format!("{} = {}", place, what) } else { what };
+        match (self.moved.as_str(), self.always) {
+            ("", _) => format!("{}; ", act),
+            (flag, true) => format!("{}; {} = nil; ", act, flag),
+            (flag, false) => format!("({}) if {}; {} = nil; ", act, flag, flag),
+        }
+    }
+}
+
 impl Gen {
     // Is this what a `Holder<dyn Tr>` ends in, while that may be somebody's `Holder<T>`? See `Rust.tail`.
     fn is_tail(&self, p: &Pat) -> bool {
@@ -694,6 +721,9 @@ impl Gen {
             self.cx.given.clear();
             all.retain(|c| self.destructors && self.needs_drop(&self.cx.full(&c.ty)));
             leaks.retain(|c| self.needs_drop(&self.cx.full(&c.ty)));
+            for c in leaks.iter_mut().filter(|c| !c.moves.is_empty()) {
+                c.moved = self.temp();
+            }
             self.whole.extend(renewed.whole);
             self.seen_at.extend(renewed.known);
             if self.cx.low {
@@ -779,36 +809,51 @@ impl Gen {
         let leaks = std::mem::take(&mut self.unseen);
         for c in &leaks {
             // (What a method drops of itself is called `this`.)
-            let Some((name, _)) = self.cut_home(c.root).filter(|(name, at)| *at + 1 == self.scopes.len() && name != "self") else { continue };
+            let Some((name, at)) = self.cut_home(c.root).filter(|(name, at)| *at + 1 == self.scopes.len() && name != "self") else { continue };
+            if !c.moved.is_empty() {
+                self.scopes[at].places.push(c.moved.clone());
+            }
             let leak = format!("{} = Rust.overlook({}, {})", name, name, self.way_to(&c.steps));
             let same = c.flag.is_empty() && c.ends == c.panics;
             if !same && before.is_empty() {
                 before = self.temp();
                 *body = format!("{} = $!\n{}", before, body);
             }
-            out.push(match (c.ends, c.panics, c.flag.as_str()) {
-                (false, false, "") => continue,
-                (true, true, "") => leak,
-                (true, false, "") => format!("{} if $!.equal?({})", leak, before),
-                (false, true, "") => format!("{} unless $!.equal?({})", leak, before),
-                (ends, panics, flag) => format!("{} if $!.equal?({}) ? {}{} : {}", leak, before, if ends { "!" } else { "" }, flag, panics),
-            });
+            let when = match (c.ends, c.panics, c.flag.as_str()) {
+                (false, false, "") => String::new(),
+                (true, true, "") => {
+                    out.push(leak);
+                    continue;
+                }
+                (true, false, "") => format!("$!.equal?({})", before),
+                (false, true, "") => format!("!$!.equal?({})", before),
+                (ends, panics, flag) => format!("($!.equal?({}) ? {}{} : {})", before, if ends { "!" } else { "" }, flag, panics),
+            };
+            let when: Vec<&str> = [when.as_str(), c.moved.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+            if !when.is_empty() {
+                out.push(format!("{} if {}", leak, when.join(" || ")));
+            }
         }
         self.unseen = leaks;
         out
     }
 
     // The same for what an assignment drops: the ways to them from there.
-    pub(super) fn leaks_before(&mut self, target: &Expr) -> Vec<String> {
+    pub(super) fn leaks_before(&mut self, target: &Expr) -> Vec<Lost> {
         let mut out = Vec::new();
         let leaks = std::mem::take(&mut self.unseen);
         for c in &leaks {
-            for (_, depth) in c.assigned.iter().filter(|a| a.0 == target.id) {
-                out.push(self.way_to(&c.steps[*depth..]));
+            for a in c.assigned.iter().filter(|a| a.id == target.id) {
+                out.push(Lost { way: self.way_to(&c.steps[a.depth..]), always: a.left, moved: c.moved.clone() });
             }
         }
         self.unseen = leaks;
         out
+    }
+
+    // A part is moved out in the expression, pattern or closure with this id: what to note about that while running, if it is one of `root`.
+    pub(super) fn moves_at(&self, id: usize, root: Option<usize>) -> Vec<String> {
+        self.unseen.iter().filter(|c| c.moves.contains(&id) && root.is_none_or(|r| r == c.root)).map(|c| format!("{} = true", c.moved)).collect()
     }
 
     // This way out, `return` or the like, is one of those that take arrays along in pieces, while the end of the block does not, or the other way
@@ -1084,7 +1129,9 @@ impl Gen {
                 let trying = std::mem::replace(&mut self.trying, true);
                 if alts.len() > 1 && self.any_drop {
                     // Whichever alternative it is, variables are dropped in the order the first one names them in.
+                    let taken = self.takes.len();
                     walk_binds(&alts[0], &mut |b, name| { self.declare_pat(b, name, false); });
+                    self.takes.truncate(taken);
                     self.same_names = true;
                 }
                 self.keep_whole = keep;

@@ -29,6 +29,7 @@ pub struct Flow {
     pub lent: HashSet<usize>, // the variables that a `&` or a `&raw` is written for
     pub pointed: HashSet<usize>, // those of them with a `&raw`, which may be used for longer than what is in there
     left: Vec<(usize, usize)>, // where those are moved away as a whole, and which
+    pub moves: Vec<(usize, Part)>, // where a part is, as far as something is `known`
     pub reached: HashSet<usize>, // the variables with a `&mut`, written or not
     pub parts: Vec<(usize, Vec<Step>, Ty)>, // what is moved out of variables anywhere, as far as rustc keeps an account of it
     pub known: Option<Known>, // see src/leaks.rs
@@ -243,6 +244,9 @@ impl Finder<'_> {
             Rc::make_mut(now).insert((p.root, names(&steps)));
         }
         let path = names(&steps);
+        if f.known.is_some() {
+            f.moves.push((p.at, (p.root, path.clone())));
+        }
         self.takes_part(p, false);
         self.not_there(p.root, &path);
     }

@@ -1043,7 +1043,7 @@ impl<'a> Finder<'a> {
                 if by == Use::Shared && *kind == RefKind::Move && below.is_none() && self.is_open(pat) {
                     self.opens(p);
                 }
-                self.record(p.clone(), by);
+                self.record(Held { at: if p.steps.is_empty() { p.at } else { pat.id }, ..p.clone() }, by);
                 if let Some(x) = sub {
                     self.pattern(p, x, below);
                 }

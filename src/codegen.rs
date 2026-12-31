@@ -1378,7 +1378,7 @@ impl Gen {
         }
         if let Some(b) = base {
             let how = if moved { "with_moved" } else { "with" };
-            let from = if moved { self.hold(b) } else { self.expr(b) };
+            let from = if moved { let from = self.hold(b); self.noted(b, from) } else { self.expr(b) };
             if busy {
                 return format!("Rust.{}_last({{ {} }}, {})", how, parts.join(", "), from);
             }

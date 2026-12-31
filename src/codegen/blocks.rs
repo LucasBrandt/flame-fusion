@@ -99,6 +99,10 @@ impl Gen {
         self.drops_it = false;
         if owns {
             self.on_exit(&ruby, &t);
+            if !self.unseen.is_empty() {
+                let notes = self.moves_at(p.id, None);
+                self.takes.extend(notes);
+            }
         }
         ruby
     }

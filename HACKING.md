@@ -246,8 +246,8 @@ Names made of types are cut after 120 letters and get a number (`Gen::label`).
   somewhere in the function for empty (MaybeInitializedPlaces). In safe programs only the order of an array's pieces shows that. With an `unsafe` block in
   the program (std's own do not count), somebody may have put something there through a pointer, and it is leaked: `src/leaks.rs` finds out what (`Leak`), in a second walk
   over functions that lend such a variable, and `Gen::leaks_here` writes `x = Rust.overlook(x, ..)` ahead of the drops. A generic function is judged
-  as rustc does, once for all types (`is_open`). Not followed: a part that only some ways move out and a pointer fills again. There rustc has a flag
-  at run time and leaks it, and we drop it. A panic may come from all that is dropped on the way, too (`Finder::within`, `litters`): one forgotten there loses what is
+  as rustc does, once for all types (`is_open`). A part that only some ways move out has a flag at run time, as with rustc
+  (`Leak::moved`): `moves_at` puts it up where the part leaves, `without` takes it down where something new comes. A panic may come from all that is dropped on the way, too (`Finder::within`, `litters`): one forgotten there loses what is
   still there, one too many only drops what rustc leaks. `dev/fuzz leaks` after changes there; safe programs must never lose anything by it.
 - A `collect` into a Vec out of a Vec's `into_iter()` puts the new one where the old one is if the items fit (std's in_place_collect.rs). That shows
   if it panics half way: what is left goes after what was collected then, and before it otherwise. `Iter#in_place?` knows, `.fixed`, `.sized(..)` tell it

@@ -1398,6 +1398,24 @@ impl Gen {
     }
 
     pub(super) fn move_out(&mut self, e: &Expr) -> String {
+        let s = self.moved_out(e);
+        self.noted(e, s)
+    }
+
+    // The value `s`, which something of the place `e` has been moved out for.
+    pub(super) fn noted(&self, e: &Expr, s: String) -> String {
+        if self.unseen.is_empty() {
+            return s;
+        }
+        let mut root = e;
+        while let ExprKind::Field(x, _) | ExprKind::Unary(_, x) = &root.kind {
+            root = x;
+        }
+        let notes = self.moves_at(root.id, None);
+        if notes.is_empty() { s } else { format!("({}; {})", notes.join("; "), s) }
+    }
+
+    fn moved_out(&mut self, e: &Expr) -> String {
         if is_mark(&self.exact_ty(e), "fnptr") {
             return self.expr(e); // a copy
         }
@@ -1423,7 +1441,7 @@ impl Gen {
                     let c = self.cx.callee(&t, "take_out", &Vec::new()).unwrap(); // the memory goes later
                     format!("{}.{}", atom(&self.hold(inner)), self.name_ref(&c))
                 }
-                _ => self.move_out(inner),
+                _ => self.moved_out(inner),
             },
             ExprKind::Field(base, name) => {
                 let s = self.base(base, e.id);

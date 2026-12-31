@@ -153,6 +153,7 @@ impl Gen {
         // What is in there now may be cut in pieces, what comes is whole.
         let cuts = self.cuts_before(target);
         let gone = if self.unseen.is_empty() { Vec::new() } else { self.leaks_before(target) };
+        let spare = if gone.iter().any(|l| !l.moved.is_empty()) { self.temp() } else { String::new() };
         let t = self.place_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
@@ -181,7 +182,7 @@ impl Gen {
         } else if drops {
             let v = &if follows && typed.is_empty() { format!("Rust::Mem.follow({}, {}{})", v, old, layout) } else { v.to_string() };
             let old = &if cuts.is_empty() { old.to_string() } else { format!("({}{})", cuts, old) };
-            let old = &gone.iter().fold(old.to_string(), |old, way| format!("Rust.overlook({}, {})", old, way));
+            let old = &if gone.is_empty() { old.to_string() } else { without(old, &gone, &spare) };
             let new = free_name("new", place);
             // Working out the old one may panic, and the new one is still ours then.
             if let Some(tmp) = &waiting {
@@ -360,12 +361,12 @@ impl Gen {
     }
 
     // The value v, and once that is there, what has to be done to the old one in `place` before it is dropped.
-    fn once_known(&mut self, place: &str, v: &str, cuts: &str, gone: &[String]) -> String {
+    fn once_known(&mut self, place: &str, v: &str, cuts: &str, gone: &[Lost]) -> String {
         if cuts.is_empty() && gone.is_empty() {
             return v.to_string();
         }
         let tmp = self.temp();
-        let leaks: String = gone.iter().map(|way| format!("Rust.overlook({}, {}); ", place, way)).collect();
+        let leaks: String = gone.iter().map(|l| l.taken_from(place, false)).collect();
         format!("({} = {}; {}{}{})", tmp, v, cuts, leaks, tmp)
     }
 

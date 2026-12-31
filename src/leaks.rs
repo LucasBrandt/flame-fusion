@@ -27,8 +27,17 @@ pub struct Leak {
     pub ends: bool, // when its block comes to its end
     pub panics: bool, // when that ends with a panic
     pub others: Vec<usize>, // the ways out of there for which it is not as with `ends`
-    pub assigned: Vec<(usize, usize)>, // where something new comes, and how many of the steps lead there
+    pub assigned: Vec<Renewal>,
     pub flag: String, // as for a `Cut`
+    pub moves: Vec<usize>, // where it is moved out, if only running can tell whether it came by there: rustc has a flag for it, too
+    pub moved: String, // the variable that is that flag
+}
+
+// Where something new comes to such a part, or to what it is in.
+pub struct Renewal {
+    pub id: usize,
+    pub depth: usize, // how many of the steps lead there
+    pub left: bool, // is the part taken for empty there?
 }
 
 impl Known {
@@ -79,12 +88,15 @@ impl Flow {
                 let dead = |p: &[String]| !known.paths.iter().any(|(r, s, _)| r == root && names(s).starts_with(p) && now.contains(&(*root, sign("+", &names(s)))));
                 now.contains(&(*root, sign("&", &[]))) && now.contains(&(*root, sign("+", &[]))) && dead(&path) && !(1..path.len()).any(|k| !path[k - 1].starts_with('@') && dead(&path[..k]))
             };
+            // Moved out on one way here, and there on another.
+            let is_open = |now: &HashSet<Part>| now.contains(&(*root, sign("&", &[]))) && now.contains(&(*root, sign("+", &[]))) && now.contains(&(*root, path.clone())) && !is_left(now);
             let ways: Vec<&Exit> = self.exits.iter().filter(|x| x.over.contains(root)).collect();
-            let open = |to: (usize, bool)| {
+            let gone = |to: (usize, bool)| {
                 let mut all = HashSet::new();
                 ways.iter().filter(|x| x.to == to).for_each(|x| all.extend(x.gone.iter().filter(|(r, _)| r == root).cloned()));
-                is_left(&all)
+                all
             };
+            let open = |to: (usize, bool)| is_left(&gone(to));
             let ends = match self.ends.get(root) {
                 Some(now) => is_left(now),
                 None => ways.first().is_some_and(|x| open(x.to)),
@@ -92,18 +104,25 @@ impl Flow {
             let others: Vec<usize> = ways.iter().filter(|x| open(x.to) != ends).map(|x| x.id).collect();
             let panics = known.thrown.get(root).map_or(ends, |now| is_left(now));
             // (The same place may have been passed several times, in a loop.)
-            let mut assigned: Vec<(usize, usize)> = Vec::new();
+            let mut assigned: Vec<Renewal> = Vec::new();
+            let mut moves: Vec<usize> = self.moves.iter().filter(|(_, (r, p))| r == root && *p == path).map(|m| m.0).collect();
+            let mut varies = self.ends.get(root).is_some_and(|now| is_open(now)) || known.thrown.get(root).is_some_and(|now| is_open(now)) || !moves.is_empty() && ways.iter().any(|x| is_open(&gone(x.to)));
             for (id, (r, to), _) in &self.assigned {
-                if r == root && path.starts_with(to) && path.len() > to.len() && !assigned.contains(&(*id, to.len())) {
+                if r == root && path.starts_with(to) && !assigned.iter().any(|a| a.id == *id && a.depth == to.len()) {
                     let mut all = HashSet::new();
                     self.assigned.iter().filter(|a| a.0 == *id && a.1.0 == *r).for_each(|a| all.extend(a.2.iter().cloned()));
-                    if is_left(&all) {
-                        assigned.push((*id, to.len()));
-                    }
+                    varies = varies || is_open(&all);
+                    assigned.push(Renewal { id: *id, depth: to.len(), left: is_left(&all) });
                 }
             }
-            if ends || panics || !others.is_empty() || !assigned.is_empty() {
-                out.push(Leak { root: *root, steps: steps.clone(), ty: ty.clone(), ends, panics, others, assigned, flag: String::new() });
+            if !varies {
+                moves.clear();
+            }
+            if moves.is_empty() {
+                assigned.retain(|a| a.left && a.depth < path.len());
+            }
+            if ends || panics || !others.is_empty() || !assigned.is_empty() || !moves.is_empty() {
+                out.push(Leak { root: *root, steps: steps.clone(), ty: ty.clone(), ends, panics, others, assigned, flag: String::new(), moves, moved: String::new() });
             }
         }
         out
