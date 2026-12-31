@@ -33,7 +33,7 @@ impl Duration {
     pub const ZERO: Duration = Duration { ns: 0 };
     pub const MAX: Duration = Duration { ns: LIMIT - 1 };
 
-    fn within(ns: u128, message: &str) -> Duration {
+    const fn within(ns: u128, message: &str) -> Duration {
         if ns >= LIMIT {
             panic!("{}", message);
         }

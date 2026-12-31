@@ -424,7 +424,8 @@ impl Cx {
         let lent = is_borrow(&y);
         loop {
             // A type with itself is what `==` is for.
-            let other_type = is_borrow(&x) || self.is_user(&con_name(&x)) && (con_name(&x) != con_name(&y) || is_borrow(&y));
+            let ours = self.is_user(&con_name(&x)) || self.is_user(&con_name(&self.shallow(&strip(&y)))); // or `impl PartialEq<&Dog> for i32`
+            let other_type = is_borrow(&x) || ours && (con_name(&x) != con_name(&y) || is_borrow(&y));
             if other_type && self.known(&x) && self.known(&y) {
                 let ids = self.operator(&x, name);
                 let exact = ids.into_iter().find(|i| is_borrow(&self.sigs[*i].self_ty) == is_borrow(&x) && self.matches(&self.sigs[*i].params[0], &ref_to(y.clone()), &mut HashMap::new()));
@@ -790,7 +791,8 @@ impl Cx {
             };
             for owner in owners {
                 let ids = self.under(owner, op_method(op));
-                if let Some(id) = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &sb, &mut HashMap::new())) {
+                let as_is = ids.iter().copied().find(|i| self.matches(&self.sigs[*i].params[0], &rb, &mut HashMap::new())); // `Add<M>` and `Add<&M>`
+                if let Some(id) = as_is.or_else(|| ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &sb, &mut HashMap::new()))) {
                     self.unify(&sa, &con(owner));
                     let i = self.inst(id, Some(con(owner)), &Vec::new());
                     self.unify(&i.params[0], &rb);

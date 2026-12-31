@@ -124,6 +124,16 @@ impl Cx {
         }
     }
 
+    // Not with a `where String: Missing`.
+    pub fn can_be_called(&self, id: usize) -> bool {
+        let wheres = &self.defs[id].wheres;
+        if wheres.is_empty() {
+            return true;
+        }
+        let bounds = wheres.iter().map(|b| self.exact(b)).collect();
+        self.bounds_hold(&vec![Generic { name: String::new(), bounds, const_ty: None, default: None, maybe_unsized: true, called: String::new() }], &HashMap::new())
+    }
+
     pub fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
         let open = |g: &Generic| !self.unsized_tags.is_empty() && map.contains_key(&format!("?{}", g.name));
         if bounds.iter().any(|g| !g.maybe_unsized && (open(g) || map.get(&g.name).is_some_and(|t| self.has_no_size(t)))) {

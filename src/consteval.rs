@@ -295,6 +295,15 @@ impl Cx {
             }
             ExprKind::Field(x, name) => match self.settled(x, room)? {
                 Val::List(items) => items.get(name.trim_start_matches('_').parse::<usize>().unwrap_or(usize::MAX)).cloned().ok_or(Stop::Clever(e.line)),
+                Val::Data(of, _, fields) if self.structs.get(&of).is_some_and(|d| d.is_union) => {
+                    // What was written as a `usize` can be read as one.
+                    let d = &self.structs[&of];
+                    let ty = |f: &str| d.fields.iter().find(|x| x.name == f).map(|x| show(&x.ty));
+                    match fields.into_iter().next() {
+                        Some((n, v)) if n == *name || ty(&n).is_some() && ty(&n) == ty(name) => Ok(v),
+                        _ => clever(),
+                    }
+                }
                 Val::Data(_, _, fields) => fields.into_iter().find(|(n, _)| n == name).map(|(_, v)| v).ok_or(Stop::Clever(e.line)),
                 _ => clever(),
             },
@@ -636,6 +645,18 @@ impl Cx {
             None => con(""),
         };
         let owner = con_name(&whole);
+        if let ("std::Duration", [Val::Int(n, _)]) = (owner.as_str(), vals.as_slice()) {
+            let each = match name {
+                "from_secs" => 1_000_000_000,
+                "from_millis" => 1_000_000,
+                "from_micros" => 1000,
+                "from_nanos" => 1,
+                _ => 0, // that is written in Rust
+            };
+            if each > 0 {
+                return Ok(Val::Data(owner, String::new(), vec![("ns".to_string(), Val::Int(n * each, "u128".to_string()))]));
+            }
+        }
         if let (true, Some(Ty::Con(own, _))) = (p.canon == ["Self"], room.env.get("Self")) {
             let fields = vals.into_iter().enumerate().map(|(i, v)| (format!("_{}", i), self.as_field(own, &format!("_{}", i), v))).collect();
             return Ok(Val::Data(own.clone(), String::new(), fields));
@@ -730,6 +751,23 @@ impl Cx {
         }
         let x = self.settled(recv, room)?;
         let usize = |n: usize| Ok(Val::Int(n as i128, "usize".to_string()));
+        if let (Val::Data(ty, _, f), true) = (&x, args.is_empty()) {
+            if let ("std::Duration", [(_, Val::Int(ns, _))]) = (ty.as_str(), &f[..]) {
+                let found = match name {
+                    "as_secs" => Some((ns / 1_000_000_000, "u64")),
+                    "as_millis" => Some((ns / 1_000_000, "u128")),
+                    "as_micros" => Some((ns / 1000, "u128")),
+                    "as_nanos" => Some((*ns, "u128")),
+                    "subsec_millis" => Some((ns / 1_000_000 % 1000, "u32")),
+                    "subsec_micros" => Some((ns / 1000 % 1_000_000, "u32")),
+                    "subsec_nanos" => Some((ns % 1_000_000_000, "u32")),
+                    _ => None,
+                };
+                if let Some((n, t)) = found {
+                    return Ok(Val::Int(n, t.to_string()));
+                }
+            }
+        }
         if let Val::Data(ty, _, _) = &x {
             if let Some(f) = self.under(ty, name).iter().map(|id| Rc::clone(&self.defs[*id])).find(|f| f.is_const) {
                 let env: HashMap<String, Ty> = [("Self".to_string(), con(ty))].into_iter().collect();

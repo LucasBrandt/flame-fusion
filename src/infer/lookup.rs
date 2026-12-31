@@ -1528,7 +1528,7 @@ impl Cx {
     pub(super) fn is_only_bounds(&self, t: &Ty) -> bool {
         self.tag_of(t).is_some_and(|tag| {
             let name = tag.trim_start_matches("&mut ").trim_start_matches('&');
-            name.starts_with("impl~") || matches!(self.env.get(name), Some(Ty::Tag(n, _)) if n == name)
+            name.starts_with("impl~") && !name.contains("::") || matches!(self.env.get(name), Some(Ty::Tag(n, _)) if n == name)
         })
     }
 

@@ -1,0 +1,17 @@
+*&V *&V &*&V 4 3 3
+&V* &V*& &V* 4 4 3
+-&V <<&V -2 2
+<<V *V 2 2
+V* -V 3 -2
+Dog ()
+&Dog ()
+() Dog
+() &Dog
+&Dog Dog
+true true true true true
+M &M M true true true
+&mut M true
+M &M false true
+&str M str M str &M true true true
++&M +M 6 7
++=&M +=M &M 6 true

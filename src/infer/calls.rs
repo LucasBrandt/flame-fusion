@@ -1318,7 +1318,13 @@ impl Cx {
             }
             match self.deref_step(&cur).or_else(|| self.called_as(&cur)) {
                 Some(next) => chain.push(next),
-                None => die(f.line, "this is not callable"),
+                None => match self.promised_function(&cur) {
+                    Some(f) => {
+                        let n = chain.len() - 1;
+                        chain[n] = f; // an `impl Handler`, where `trait Handler: Fn(u8) -> u8`
+                    }
+                    None => die(f.line, "this is not callable"),
+                },
             }
         }
     }

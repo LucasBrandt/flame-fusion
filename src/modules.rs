@@ -844,10 +844,12 @@ impl Modules {
                 let found = self.lookup(m, &full, as_mod, seen);
                 // `use a::Pair; use b::Pair`, a struct and a function.
                 let function = matches!(&found, Some(Found::Item(c)) if c.len() == 1 && self.values.contains(&c[0]));
-                if self.is_weak(&found) || function && !self.want_value.get() && module.other_uses.contains_key(name) {
+                if self.is_weak(&found) || function && !self.want_value.get() {
                     second = second.or(found);
                 } else if found.is_some() {
                     return found;
+                } else if p.path.len() == 1 && !as_mod && p.path[0] != *name {
+                    return Some(Found::Item(full)); // `use Vec as List;`, from the prelude
                 }
             } else {
                 let found = self.external(m, segs, as_mod, seen);

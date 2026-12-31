@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "e2015"
+version = "0.1.0"
+
+[[package]]
 name = "e2018"
 version = "0.1.0"
 
@@ -18,6 +22,7 @@ version = "0.1.0"
 name = "editions"
 version = "0.1.0"
 dependencies = [
+ "e2015",
  "e2018",
  "e2021",
  "e2024",

@@ -7,4 +7,5 @@ fn main() {
     println!("2024");
     e2024::run();
     println!("{} {}", e2021::from_a_constant!(), e2021::from_a_module_there!());
+    e2015::all();
 }

@@ -88,6 +88,8 @@ pub struct Parser {
     impl_trait: String, // the trait of the impl being read
     binds: Vec<(String, usize)>, // the variables of this function so far, with their patterns' ids
     labels: Vec<(String, String)>, // of the loops and blocks around what is being read, as written, and a name that no other around it has
+    impl_self: String, // the type of the impl around, if it has no parameters
+    outer_self: String, // the same in an item inside of a method, where `Self(1)` is the only way to say it
     impl_assoc: Option<(Ty, Vec<String>)>, // the same with its arguments, and the types it names
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
@@ -811,6 +813,8 @@ impl Parser {
             impl_trait: String::new(),
             labels: Vec::new(),
             binds: Vec::new(),
+            impl_self: String::new(),
+            outer_self: String::new(),
             impl_assoc: None,
             vague: String::new(),
             of_impl: String::new(),
@@ -1074,6 +1078,9 @@ impl Parser {
     }
 
     fn canon_value(&self, segs: &Vec<String>) -> Vec<String> {
+        if segs[0] == "Self" && segs.len() == 1 && !self.outer_self.is_empty() {
+            return vec![self.outer_self.clone()];
+        }
         if segs[0] == "Self" || self.dry {
             return segs.clone();
         }
@@ -1333,6 +1340,12 @@ impl Parser {
     }
 
     fn item_here(&mut self) {
+        let outer = std::mem::replace(&mut self.outer_self, self.impl_self.clone());
+        self.item_as_such();
+        self.outer_self = outer;
+    }
+
+    fn item_as_such(&mut self) {
         let attrs = self.attrs();
         if attrs.off || (attrs.has("test") && !self.wanted_test()) || off_inside(&self.toks, self.pos, &self.mods.crates[self.mods.krate].cfgs) {
             self.skip_stmt();
@@ -2108,12 +2121,15 @@ impl Parser {
         let outer = std::mem::replace(&mut self.impl_trait, name);
         let types = self.types_ahead();
         let outer_assoc = std::mem::replace(&mut self.impl_assoc, trait_ty.clone().map(|t| (t, types)));
+        let own = if let (Ty::Con(n, args), true) = (&self_ty, generics.is_empty()) { if args.is_empty() { n.clone() } else { String::new() } } else { String::new() };
+        let outer_self = (std::mem::replace(&mut self.impl_self, own), std::mem::take(&mut self.outer_self));
         let names: Vec<String> = generics.iter().map(|g| g.name.clone()).collect();
         let of = self.mods.homes.of_impl(&self.mods.path_of(self.cur), trait_ty.as_ref(), &self_ty, &names);
         self.target_changes = false;
         let mut body = self.impl_body(&of, trait_ty.is_some());
         self.impl_trait = outer;
         self.impl_assoc = outer_assoc;
+        (self.impl_self, self.outer_self) = outer_self;
         for (link, name) in std::mem::take(&mut self.exporting) {
             let (of, owner_gens) = match &trait_ty {
                 Some(Ty::Con(n, args)) => (n.clone(), args.clone()),
@@ -2528,6 +2544,9 @@ impl Parser {
         if self.eat("?") {
             return self.ty_or_trait(); // only a macro may look at one
         }
+        if self.is("r#dyn") && self.toks[self.pos].raw == "dyn" && (self.kind_at(1) == T::Ident && !["as", "in", "where"].contains(&self.toks[self.pos + 1].text.as_str()) || self.kind_at(1) == T::Life) {
+            self.toks[self.pos].text = "dyn".to_string(); // in 2015 it was a name where the program says it, see `older_words`, and a macro has put it before a trait
+        }
         if self.is("dyn") || self.is("impl") {
             let generic = self.is("impl") && self.impl_args.is_some();
             let marked = self.is("dyn") && self.low;
@@ -2585,7 +2604,8 @@ impl Parser {
             self.expect("::");
             let mut t = Ty::Proj(Box::new(owner), self.ident(), of);
             loop {
-                if self.at_lt(0) {
+                if self.at_lt(0) || self.is("::") && self.at_lt(1) {
+                    self.eat("::");
                     let args = self.generic_args();
                     t = with_args(t, args);
                 } else if self.is("::") && self.kind_at(1) == T::Ident {

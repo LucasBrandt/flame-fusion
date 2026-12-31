@@ -1054,7 +1054,8 @@ impl Gen {
         let tests: HashSet<String> = user.tests.iter().map(|t| t.name.clone()).collect();
         for (id, s) in self.cx.sigs.iter().enumerate() {
             let wanted = if self.test { s.owner.is_empty() && tests.contains(&s.name) } else { !self.cx.defs[id].foreign };
-            if s.user && wanted && s.generics.is_empty() && !s.in_trait && s.has_body {
+            // (With `where String: Missing` it cannot be called.)
+            if s.user && wanted && s.generics.is_empty() && !s.in_trait && s.has_body && self.cx.can_be_called(id) {
                 roots.push(Callee { sig: id, args: Vec::new(), self_ty: self.cx.exact(&s.self_ty) });
             }
         }

@@ -333,6 +333,17 @@ impl Cx {
         None
     }
 
+    // The same for what an opaque type was promised to be.
+    pub(super) fn promised_function(&mut self, t: &Ty) -> Option<Ty> {
+        let on_it: Vec<Ty> = self.promises(&self.tag_of(t)?).into_iter().filter_map(|b| match b {
+            Ty::Con(tr, args) if self.own_trait(&tr) => Some(Ty::Con(format!("dyn {}", tr), args)),
+            _ => None,
+        }).collect();
+        let f = on_it.iter().find_map(|b| self.called_as(b))?;
+        let f = subst(&f, &HashMap::from([("Self".to_string(), t.clone())]));
+        Some(self.holes(&f))
+    }
+
     // `fn run(h: impl Handler)`, where `trait Handler: Fn(Request) -> Reply`: what a closure for it is given.
     fn function_of_bounds(&mut self, t: &Ty) -> Option<Ty> {
         let on_it: Vec<Ty> = self.pending.iter().filter_map(|p| match p {
