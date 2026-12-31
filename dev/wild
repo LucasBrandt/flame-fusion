@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # Real programs by other people, from GitHub, at the commits in dev/wild.list: compiled by cargo and by Verneuil, and
-# their stdout, stderr and exit code compared.
+# their stdout, stderr and exit code compared, and the files they leave in their package.
 #
 #   dev/wild             all of them
 #   dev/wild -v NAMES    just these, with more of what went wrong
@@ -65,8 +65,12 @@ def package(name, it)
   raise "a build script" if File.exist?(File.join(to, "build.rs"))
   lock = File.join(LOCKS, "#{name}.lock")
   FileUtils.cp(lock, File.join(to, "Cargo.lock")) if File.exist?(lock)
+  FileUtils.mkdir_p(File.join(to, "target")) # (cargo makes one, and some programs write there)
   to
 end
+
+# The files of a package, and what each has in it.
+def files(dir) = Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).select { |f| File.file?(File.join(dir, f)) }.to_h { |f| [f, File.binread(File.join(dir, f))] }
 
 def target(it) = { nil => it["bin"] ? ["--bin", it["bin"]] : [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t] }
 
@@ -87,27 +91,41 @@ def ours(dir, it)
   [(rb if File.exist?(rb)), out]
 end
 
-def outcome(it, dir, *cmd, seconds:, **limits)
+# What a program says, how long that takes, and the files that it wrote; `fresh` is its package as it was, so that no run sees what another left.
+def outcome(it, dir, fresh, *cmd, seconds:, **limits)
+  FileUtils.rm_r(dir)
+  FileUtils.cp_r(fresh, dir)
+  before = files(dir)
   input = it["stdin_file"] ? File.read(File.join(SOURCES, it["repo"].tr("/", "-"), it["stdin_file"])) : it["stdin"].to_s
   args = [*it["args"], *("--test-threads=1" if it["tests"])]
   start = Limit.clock
   out, err, status = Limit.run(*cmd, *args, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **limits, **BARE)
   out = settle(out).sub(/; finished in [\d.]+s$/, "") if it["tests"] # (which has the stderr of a test that failed)
-  [[out, settle(err), status.exitstatus || 128 + status.termsig], Limit.clock - start]
+  took = Limit.clock - start
+  after = files(dir)
+  [[out, settle(err), status.exitstatus || 128 + status.termsig], took, after.reject { |f, had| before[f] == had }.merge((before.keys - after.keys).to_h { |f| [f, nil] })]
 end
 
 def check(name, it)
   dir = package(name, it)
   bin = native(dir, it)
-  runs = Array.new(2) { outcome(it, dir, bin, seconds: NATIVE_SECONDS) }
+  fresh = "#{dir}.fresh"
+  FileUtils.rm_r(fresh) if File.exist?(fresh)
+  FileUtils.cp_r(dir, fresh)
+  runs = Array.new(2) { outcome(it, dir, fresh, bin, seconds: NATIVE_SECONDS) }
   want = runs[0][0]
   raise "not the same twice" unless want == runs[1][0]
   raise "too slow natively" if want[2] == 124
   rb, said = ours(dir, it)
   return ["rejected", (said.lines.grep(/^error|^cannot compile|panicked/).first || said.lines.last).to_s.strip, said] unless rb
-  got, took = outcome(it, dir, RbConfig.ruby, "--disable-gems", rb, seconds: HANG, rlimit_cpu: [SECONDS, SECONDS + 5])
+  got, took, wrote = outcome(it, dir, fresh, RbConfig.ruby, "--disable-gems", rb, seconds: HANG, rlimit_cpu: [SECONDS, SECONDS + 5])
   time = format("%.1f s, natively %.2f s", took, runs[0][1])
-  return ["pass", time, ""] if got == want
+  if got == want
+    # A file with a clock or luck in it is another one each time natively, too: that it is there has to do.
+    a, b = runs.map(&:last)
+    file = (a.keys | wrote.keys).find { |f| a.key?(f) != wrote.key?(f) || (a[f] == b[f] ? a[f] != wrote[f] : a[f].nil? != wrote[f].nil?) }
+    return file ? ["wrong", "the file #{file} (#{time})", got[1]] : ["pass", time, ""]
+  end
   i = (0..2).find { |k| got[k] != want[k] }
   a, b = [got[i], want[i]].map { |s| s.to_s.lines(chomp: true) }
   n = (0..).find { |k| a[k] != b[k] }
@@ -128,7 +146,7 @@ if $PROGRAM_NAME == __FILE__
     puts said.lines.first(25).map { |l| "    #{l[0, 240]}" } if verbose
     format("%-32s %-6s %s", name, list[name]["kind"] || "std", how)
   end
-  total = mine.group_by { |n, *| "#{"batch 2, " if list[n]["batch"]}#{list[n]["kind"] || "std"}" }.map { |kind, all| "#{kind}: #{all.count { |a| a[1] == "pass" }} of #{all.size} pass, #{all.count { |a| a[1] == "rejected" }} rejected, #{all.count { |a| a[1] == "wrong" }} wrong#{", #{all.count { |a| a[1] == "not run" }} NOT RUN" if all.any? { |a| a[1] == "not run" }}" }
+  total = mine.group_by { |n, *| "#{"batch #{list[n]["batch"]}, " if list[n]["batch"]}#{list[n]["kind"] || "std"}" }.map { |kind, all| "#{kind}: #{all.count { |a| a[1] == "pass" }} of #{all.size} pass, #{all.count { |a| a[1] == "rejected" }} rejected, #{all.count { |a| a[1] == "wrong" }} wrong#{", #{all.count { |a| a[1] == "not run" }} NOT RUN" if all.any? { |a| a[1] == "not run" }}" }
   puts total
   File.write(File.join(__dir__, "wild.scores"), [*total.map { |t| "# #{t}" }, *lines].join("\n") + "\n") if ARGV.empty?
 end

@@ -6,7 +6,7 @@
 #   bin                     which binary, if there are several or it is not called what the name here is
 #   tests                   run its tests instead of `main`: lib, main or the name of a file in tests/
 #   args, stdin, stdin_file what the program gets; it runs in its package
-#   batch: 2                chosen by the second rule, below
+#   batch: 2, batch: 3      chosen by the second or the third rule, below
 #   kind: crates            uses crates.io; the rest is std only. dev/wild.locks has versions that were on this machine already,
 #                           read by many, instead of the old ones some of the repositories name
 #
@@ -127,6 +127,30 @@
 #   crates: static site generator; log analyzer; template engine; sql parser; compiler; subtitle; calendar; unit converter; k-means; json query
 #   spare std: trie; morse; tokenizer language; priority queue; connect four; checksum; cipher; state machine; inventory; matrix determinant; wc
 #   spare crates: bibtex; assembler; interpreter; invoice; color palette; changelog; knapsack; music theory; word frequency; todo; dice notation; geometry
+#
+# What came of it on 2026-12-30, all by reading and before cargo or Verneuil ran on any: ten std, ten crates. Passed over, line by line, up to the
+# one taken (nothing is said of those without a licence that GitHub knows, nor of workspaces and build scripts):
+#   cpu emulator: mediatek-pcm-emu (needs a firmware), rust-r8, sv-cpu (too short), emu6502 (endless, sleeps), ik8bvm (too long), others crates: none
+#   assembler: jvm-assembler, crustal (too long). text adventure: CursedInting (no input shown, no tests): none
+#   bigint: u2N (undefined behaviour: a slice of twice the length). hexdump: pretty-hex (crates), rhexdump (too long), others too short: none
+#   scheduling simulator: servesim, emberchip (too long), nasaminu13's (too short): none. bank: a patch for a console: none
+#   So five spare ones. trie: komora-io/art (too long). morse: morse-codec (too long). tokenizer language: none std only. priority queue: echelon (too long),
+#     pqueue, fpq (too short), min_heap (luck), queue-queue (`unsafe` that is unsound), rs-task-queue (clock): none. connect four: taken at once.
+#     checksum: crc_all (too short). cipher: libaes
+#   static site generator: blades (crates few know), cinnog, Adduce (too long), itsy-gitsy (C). log analyzer: elb-rebar (too short),
+#     log-security-analyzer (its log is not there, its tests write outside of its directory)
+#   template engine: TinyTemplate (too long), zapper (macro of its own), axum-template (server), rusty_engine (JavaScript), uci-chess-engine-template (a crate few know)
+#   sql parser: sql-parser-demo, clickhouse-sql-parser, parse-mediawiki-sql, mdf-rs (too long). tembodb says itself that it has no SQL; the search gives it
+#   compiler: scriptisto, cargo-ndk (start programs), cranelift-jit-demo (machine code), crafting-interpreters-rs, r9cc, crust (too long), castaway (`unsafe`
+#     is what it is for): none. subtitle: ai-no-jimaku-gumi (network), vobsubocr (C), subparse (too long)
+#   calendar: linkal (server), chinese-lunisolar-calendar (too long), cursive_calendar_view (terminal)
+#   unit converter: rconv (a crate few know), BakrLabs' (network), two too short, two too long: none
+#   k-means: image_to_pixel_art_wasm (a crate few know), kmean-rs (too long), rust-kmeans (a crate from git), image-kmeans (wasm), k_means_rs (luck),
+#     periodicaidan/kmeans (luck: of all the pairs of points its integer test can start from, a few end in a division by zero), dominant-colours
+#   json query: fast-query-parsers (Python), jsonbb (too long), njq (a crate from git), diesel_json (PostgreSQL), dop (C), crt.sh (network)
+#   So two spare ones. bibtex: doi2bib, bibelot (network), bibtex-formatter (too long). assembler: capsule-identity (a crate few know), asm6502,
+#     fox32asm, ggbasm (too long)
+# kmeansn gets the first command of its README, with the file of that name in examples/.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
@@ -407,6 +431,155 @@ force-graph:
   batch: 2
   repo: t-mw/force-graph-rs
   commit: ef702447e2525f0d0a7f5a160d2e2f4e6ab053f6
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+x64asm:
+  batch: 3
+  repo: antoninhrlt/x64asm
+  commit: 8cb48a3fdefcb2ff4edae45c50a86f5c7cde22e7
+  licence: MIT
+  dir: .
+  tests: lib
+tini:
+  batch: 3
+  repo: pinecrew/tini
+  commit: 8613c35653119017b6e7e54b0b89bfedbb2e1dbd
+  licence: BSD-3-Clause
+  dir: .
+  tests: lib
+bigint-simple:
+  batch: 3
+  repo: randspace/num-bigint-simple
+  commit: 2caceb1fdda4e38d8060b539454400919ff8fa34
+  licence: MIT
+  dir: .
+  tests: add
+turing-machine:
+  batch: 3
+  repo: coastalwhite/turingmachine-rs
+  commit: e611762ce86b41f52e8b94b329b15e59b6b00adb
+  licence: MIT
+  dir: .
+  tests: lib
+spell-wizard:
+  batch: 3
+  repo: theteachr/wizard
+  commit: 67eadb8b592675537586960713cbd165f8e9facd
+  licence: MIT
+  dir: .
+  tests: lib
+gtrie:
+  batch: 3
+  repo: aserebryakov/trie-rs
+  commit: 25a3d0776b6ff99442eee6260ee69f58ccb60704
+  licence: MIT
+  dir: .
+  tests: api_tests
+small-morse:
+  batch: 3
+  repo: mb64/small_morse
+  commit: 7b3aa2cb09e12b9d00881ca8a2c7bacac22eb635
+  licence: MIT
+  dir: .
+  tests: lib
+connect-mnk:
+  batch: 3
+  repo: eliavaux/connect-mnk
+  commit: 79ed102d767f97dc9c0168ad4ba1e1bf2bb200bb
+  licence: MIT
+  dir: .
+luhn3:
+  batch: 3
+  repo: pacak/luhn
+  commit: 4ef876bb660314273af455174baaaed26ba42a25
+  licence: MIT
+  dir: .
+  tests: lib
+libaes:
+  batch: 3
+  repo: keepsimple1/libaes
+  commit: e45afaa1e9f248375e797a52eaf40eeb0ba8515a
+  licence: Apache-2.0
+  dir: .
+  tests: aes
+gempost:
+  batch: 3
+  repo: justlark/gempost
+  commit: 9698b80979e7dc920f73520739a2b9bd0dab4bcb
+  licence: MIT
+  dir: .
+  args: ["init", "./capsule"]
+  kind: crates
+logan:
+  batch: 3
+  repo: dam4rus/logan
+  commit: 18b67b8b7eca41fd224b5377ee70afcb2a2b2842
+  licence: MIT
+  dir: .
+  tests: main
+  kind: crates
+text-placeholder:
+  batch: 3
+  repo: bernardoamc/text-placeholder
+  commit: 5af1abaef29fd8f2fb04136a0ae06c7e0d432aaa
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+tembodb:
+  batch: 3
+  repo: AustinOyugi/tembodb
+  commit: e194590c9ef9ed38ba43b4e6d9e58044eb4b56a5
+  licence: Apache-2.0
+  dir: .
+  tests: main
+  kind: crates
+srtlib:
+  batch: 3
+  repo: GavalasDev/srtlib
+  commit: cc0d3560057f3cd5ec257bdf4ce0cdd50875bf81
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+sunrise:
+  batch: 3
+  repo: nathan-osman/rust-sunrise
+  commit: 2e7d1fd5d77ca753bd18ca914594ac391ccbe953
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+kmeansn:
+  batch: 3
+  repo: 0dayfall/kmeansn
+  commit: e968a1d58e7bb493d3fdcc76b2e888033ca83b87
+  licence: MIT
+  dir: .
+  args: ["fit", "-k", "2", "--seed", "42", "--input", "examples/data.csv"]
+  kind: crates
+access-json:
+  batch: 3
+  repo: jjfiv/access-json
+  commit: 2023c5141d01b3a7522242eb6ef6450c93d38a25
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+csv2bibtex:
+  batch: 3
+  repo: mutlusun/csv2bibtex
+  commit: a4f4bdb19a54c71111c0ea85ef9672f28d6c7161
+  licence: BSD-3-Clause
+  dir: .
+  tests: lib
+  kind: crates
+test-assembler:
+  batch: 3
+  repo: luser/rust-test-assembler
+  commit: a8e1a2883a46f137301343ad32ccc9da7467b089
   licence: MIT
   dir: .
   tests: lib
