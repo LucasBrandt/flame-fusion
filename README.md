@@ -20,7 +20,43 @@ cross-crate name resolution, type inference, trait resolution, and monomorphisat
 Ruby is emitted directly from the typed syntax tree, with moves and drops handled by Flame Fusion itself.
 There is no MIR or equivalent intermediate representation. I don't know what any of this means, but hell yeah.
 
+## Example
 
+This Rust:
+
+```rust
+struct Furnace {
+    powder: u32,
+}
+
+impl Furnace {
+    fn melt(&mut self, grams: u32) -> Result<u32, String> {
+        if grams > self.powder {
+            return Err(format!("{} g short", grams - self.powder));
+        }
+        self.powder -= grams;
+        Ok(grams * 5)
+    }
+}
+```
+
+becomes this Ruby:
+
+```ruby
+class Furnace < Rust::Struct
+  fields :powder
+
+  def melt(grams)
+    if grams > @powder
+      return Err["#{(grams - @powder).u32} g short"]
+    end
+    @powder = (@powder - grams).u32
+    Ok[(grams * 5).u32]
+  end
+end
+```
+
+More, with complete programs, in [EXAMPLES.md](EXAMPLES.md).
 
 ## Conformance
 
