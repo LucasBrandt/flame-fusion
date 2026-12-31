@@ -1,0 +1,9 @@
+Ord::min N(2) 79 78
+Ord::min N(2) false true
+Ord::min Ord::min [N(3), N(2), N(1)] Some(N(3)) Some(N(3))
+{N(3), N(2), N(1)}
+222 3
+own finish 1
+{1: 2}
+[-1, 5, 6] [2, 4, 1, 3] 0
+[(2, 'b')] 0 own contains

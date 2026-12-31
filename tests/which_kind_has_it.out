@@ -1,0 +1,14 @@
+own max 0 own cmp
+Ord::max Ord::max Ord::max Some(N(3)) N(2)
+lt pc cmp pc cmp lt true true false true
+lt pc cmp Some(N(3)) true
+5 6 own N1
+pc cmp eq Some(N(4)) false
+[u] [t] [s] [r] 2 3 4 [2, 3]
+[mu] [u] [mu] [11, 22, 3, 4]
+array slice vec slice &slice
+array by &slice by rc array
+array slice &slice slice
+fn cow String
+vec vec
+rc slice

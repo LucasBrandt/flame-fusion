@@ -651,7 +651,10 @@ impl Cx {
                     _ => {
                         // An operator needs no trait in scope.
                         let strict = self.strict.replace(false);
-                        let ids = self.lookup(&t, "index");
+                        let mut ids = self.lookup(&t, "index");
+                        if ids.iter().any(|i| self.sigs[*i].user && self.sigs[*i].trait_name != "Index") {
+                            ids = self.lookup_all(&t, "index").into_iter().filter(|i| self.sigs[*i].trait_name == "Index").collect(); // whatever else of its own is called index
+                        }
                         self.strict.set(strict);
                         let ids: Vec<usize> = ids.into_iter().filter(|i| self.sigs[*i].trait_name == "Index" || !self.sigs[*i].user).collect();
                         if ids.is_empty() { None } else {

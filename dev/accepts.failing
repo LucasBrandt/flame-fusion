@@ -1,5 +1,5 @@
-# 933 of 989 pass, 38 rejected, 1 refused while running, 17 wrong of rust-1.101.0
-# compiled only: 1967 of 2020 pass, 47 rejected, 6 wrong
+# 982 of 989 pass, 7 rejected, 0 wrong of rust-1.101.0
+# compiled only: 2002 of 2020 pass, 17 rejected, 1 refused while running, 0 wrong
 anon-params/anon-params-edition-hygiene.rs reject: error: expected `:`, found `)`
 asm/asm-with-nested-closure.rs reject: error: there is no assembler in Ruby
 asm/binary_asm_labels_allowed.rs reject: error: there is no assembler in Ruby
@@ -9,103 +9,19 @@ asm/global-asm-with-lifetimes.rs reject: error: there is no assembler in Ruby
 asm/naked-functions/ffi.rs reject: error: there is no assembler in Ruby
 asm/noreturn.rs reject: error: there is no assembler in Ruby
 associated-consts/issue-93775.rs#current reject: timeout
-associated-type-bounds/type-alias.rs reject: error: expected `=`, found `where`
-associated-types/issue-64848.rs reject: error: cannot find `T::DATA`, or Verneuil has not learned it yet
-associated-types/issue-69398.rs reject: error: cannot find the impl of `Broken::broken` for `()`
-assumptions_on_binders/type_relation_binders_inside_solver-1.rs reject: error: expected `{`, found `::`
-async-await/higher-ranked-normalize-assumptions-2.rs#stock reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-async-await/issue-64130-4-async-move.rs reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-attributes/dont-dup-expr-attrs.rs reject: error: expected `;`, found `}`
-attributes/path-inline-module.rs reject: error: cannot read /Users/lucas/code/verneuil/target/rust-ui/tests/ui/attributes/inline_with_inner_path/foo.rs
-closures/deduce-signature/supertrait-signature-inference-issue-23012.rs#current reject: error: cannot infer the receiver type of `.unwrap()`; add an annotation
-closures/supertrait-hint-references-assoc-ty.rs#current reject: error: cannot infer the receiver type of `.into()`; add an annotation
-const-generics/generic_arg_infer/paren_infer.rs reject: error: `_` is not a constant
-consts/const-eval/duration_conversion.rs reject: error: this constant is too clever to use in a type
-consts/control-flow/dead_branches_dont_eval.rs wrong: exit 1: /target/accepts/consts_control-flow_dead_branches_dont_eval.rs.rb:in '<main>': explicit panic (Rust::Panic)
-consts/extra-const-ub/detect-extra-ub.rs#no_flag wrong: exit 1: /target/accepts/consts_extra-const-ub_detect-extra-ub.rs#no_flag.rb: /target/accepts/consts_extra-const-ub_detect-extra-ub.rs#no_fla
-consts/huge-values.rs wrong: exit 152: 
-consts/let-irrefutable-pattern-ice-120337.rs wrong: exit 1: /target/accepts/consts_let-irrefutable-pattern-ice-120337.rs.rb: /target/accepts/consts_let-irrefutable-pattern-ice-120337.rs.rb: sy
-consts/required-consts/collect-in-dead-forget.rs#noopt wrong: exit 1: /target/accepts/consts_required-consts_collect-in-dead-forget.rs#noopt.rb:in '<main>': explicit panic (Rust::Panic)
-consts/required-consts/collect-in-dead-forget.rs#opt wrong: exit 1: /target/accepts/consts_required-consts_collect-in-dead-forget.rs#opt.rb:in '<main>': explicit panic (Rust::Panic)
-deref/deref-to-dyn-fn-mut-callable.rs wrong: stderr differs: "thread 'main' panicked at main.rs:41:9:" for "thread 'main' panicked at main.rs:47:9:"
-derives/default/attr-macros-fieldless-types.rs reject: error: unsupported item starting with `struct`
-destructuring-assignment/struct-or-enum-variant-path.rs wrong: exit 1: /target/accepts/destructuring-assignment_struct-or-enum-variant-path.rs.rb: /target/accepts/destructuring-assignment_struct-or-enum-
-dyn-keyword/dyn-2015-idents-in-macros-unlinted.rs reject: error: expected `{`, found `Trait`
-enum-discriminant/size-of-discriminant-no-cycle.rs reject: 
-feature-gates/soft-feature-gate-auto_traits.rs reject: error: unsupported item starting with `auto`
-feature-gates/soft-feature-gate-decl_macro.rs reject: error: unsupported item starting with `macro`
-feature-gates/soft-syntax-gates-without-errors.rs reject: error: unsupported item starting with `macro`
-generic-associated-types/higher-ranked-coroutine-param-outlives.rs#assumptions reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-higher-ranked/trait-bounds/issue-90177.rs wrong: stderr differs: "main.rs.rb: warning: key :do_something_for_ is duplicated and overwritten on line 3486" for nil
+consts/extra-const-ub/detect-extra-ub.rs#no_flag refuse: exit 1: /target/accepts/consts_extra-const-ub_detect-extra-ub.rs#no_flag.rb:in 'Rust::EnumType#build': these bytes are not a valid `PtrSized
 impl-trait/in-ctfe/array-len-size-of.rs reject: error: `returns_opaque` is not a constant
-impl-trait/in-trait/success.rs wrong: stdout differs: "The answer is !" for "The answer is 42!"
 impl-trait/method/resume-without-personality-issue-159980.rs reject: error: cannot infer the receiver type of `.method()`; add an annotation
 imports/remove-unused-private-import-errors.rs#keep reject: error: cannot find `Ident`, or Verneuil has not learned it yet
-let-else/let-else-deref-coercion-annotated.rs wrong: exit 101: thread 'main' panicked at let-else/let-else-deref-coercion-annotated.rs:49:5: | assertion `left == right` failed | left: Some(1) |
 lexer/zero-width-in-ident.rs reject: error: unknown start of token: ‌
-lifetimes/raw/simple.rs wrong: exit 1: /target/accepts/lifetimes_raw_simple.rs.rb: /target/accepts/lifetimes_raw_simple.rs.rb: syntax errors found (SyntaxError) | 3463 | d
-lifetimes/raw/three-tokens.rs reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/expand.rs: | index out of bounds: the len is 0 but the index is 0
-lint/dead-code-pub-in-binary/binary-test.rs wrong: stdout differs: "" for nil
-lint/dead-code-pub-in-binary/library-test.rs wrong: stdout differs: "" for nil
-lint/expansion-time.rs reject: error: expected `,`, found `2`
 lint/non-local-defs/exhaustive-trait.rs reject: error: `PartialEq` for a reference, and not for what is behind it, is not supported
-lint/trivial-casts-dyn-any-issue-148219.rs wrong: exit 1: /target/accepts/lint_trivial-casts-dyn-any-issue-148219.rs.rb:in 'Object#method_receiver': undefined method 'downcast_ref' for an in
 lint/use-redundant/use-redundant-issue-78894.rs reject: error: cannot find macro `bar1!` in this scope, or Verneuil has not learned it yet
-lint/use-redundant/use-redundant-multiple-namespaces.rs reject: error: unknown struct `Foo`
 macros/expand-full-asm.rs reject: error: there is no assembler in Ruby
-macros/expand-full-in-format-str.rs reject: error: environment variable `env_name` is not set at compile time
-macros/issue-69838-mods-relative-to-included-path.rs reject: error: file not found for module `bar`: neither /Users/lucas/code/verneuil/target/rust-ui/tests/ui/macros/bar.rs nor /Users/lucas/code/verne
-macros/issue-75982-foreign-macro-weird-mod.rs reject: error: macro `first_macro!` is not supported
-macros/issue-87877.rs reject: error: expected `,`, found `C`
-macros/issue-95267.rs reject: error: no rule of `f!` matches this call
 macros/macro-expanded-include/test.rs reject: error: there is no assembler in Ruby
-macros/macro-use-scope.rs reject: error: macro `macro_one!` is not supported
 macros/out-of-scope-calls-false-positives.rs reject: error: there is no assembler in Ruby
-macros/user-defined-macro-rules.rs reject: error: expected identifier, found `{`
-mir/issue-91745.rs reject: error: cannot find the impl of `Broken::broken` for `()`
 never_type/basic/method-on-never.rs#current reject: error: cannot infer the receiver type of `.method()`; add an annotation
-never_type/basic/never_transmute_never.rs wrong: exit 1: /target/accepts/never_type_basic_never_transmute_never.rs.rb: /target/accepts/never_type_basic_never_transmute_never.rs.rb: syntax e
-nll/issue-63154-normalize.rs reject: error: this is not callable
-parser/bad-recover-ty-after-impl.rs reject: timeout
-parser/inner-attr-in-trait-def.rs reject: error: expected `fn`, found `}`
-parser/issues/issue-70050-ntliteral-accepts-negated-lit.rs reject: error: no rule of `bar!` matches this call
-parser/macro/macro-bare-trait-object-maybe-trait-bound.rs reject: error: expected identifier, found `?`
-parser/macro/macro-braces-dot-question.rs reject: error: cannot index into `()`
-parser/shebang/sneaky-attrib.rs reject: error: unsupported item starting with `[`
-parser/trait-plusequal-splitting.rs reject: error: expected identifier, found `+=`
 parser/ty-path-followed-by-single-colon.rs reject: error: expected identifier, found `:`
-pattern/issue-88074-pat-range-type-inference.rs reject: error: cannot find `Zero::ZERO`, or Verneuil has not learned it yet
-privacy/restricted/lookup-ignores-private.rs wrong: exit 0: 
-proc-macro/macro_rules_edition_from_pm.rs#edition2024 wrong: exit 1: /target/accepts/proc-macro_macro_rules_edition_from_pm.rs#edition2024.rb:in 'Rust.assert': assertion failed (Rust::Unsaid) | from /t
 proc-macro/modules-in-input.rs reject: error: expected `{`, found `;`
-proc-macro/test-count-attributes.rs reject: error: custom attribute panicked: assertion `left == right` failed
-repeat-expr/copy-inference-side-effects.rs wrong: stdout differs: "copy_inference_side_effects::MaybeCopy<()>" for "copy_inference_side_effects::MaybeCopy<u8>"
 rfcs/rfc-2457-non-ascii-idents/idents-normalized.rs reject: error: unknown start of token: ́
-rfcs/rfc-2565-param-attrs/param-attrs-allowed.rs reject: error: expected identifier, found `#`
-rfcs/rfc-3348-c-string-literals/edition-spans.rs wrong: exit 1: /target/accepts/rfcs_rfc-3348-c-string-literals_edition-spans.rs.rb:in 'Rust.assert': assertion failed (Rust::Unsaid) | from /target
-rfcs/rfc-3348-c-string-literals/pre-2021-lexing.rs reject: error: no rule of `parse!` matches this call
-rust-2018/uniform-paths/prelude.rs reject: error: cannot find `ImportedVec::new`, or Verneuil has not learned it yet
-rust-2021/future-prelude-collision-turbofish.rs wrong: exit 134: thread 'main' has overflowed its stack | fatal runtime error: stack overflow, aborting
-self/arbitrary_self_types_pin_lifetime-async.rs wrong: exit 1: /target/accepts/self_arbitrary_self_types_pin_lifetime-async.rs.rb:in 'Object#main': undefined method 'v' for an instance of Foo (No
-self/arbitrary_self_types_pin_lifetime.rs wrong: exit 1: /target/accepts/self_arbitrary_self_types_pin_lifetime.rs.rb:in 'Object#main': undefined method 'v' for an instance of Foo (NoMethod
-self/self-ctor-nongeneric.rs reject: error: cannot find `Self`, or Verneuil has not learned it yet
-static/raw-ref-extern-static.rs refuse: exit 1: /target/accepts/static_raw-ref-extern-static.rs.rb:in 'Rust.ffi_static': there is no `THERE` in this process (Rust::Unsupported) | f
-stats/macro-stats.rs reject: error: expected `fn`, found `foreign_item`
 symbol-names/const-in-global-asm.rs reject: error: there is no assembler in Ruby
-trait-bounds/uncallable-fn-with-unimplemented-bound.rs reject: error: no method `foo` on `&mut ()`, or Verneuil has not learned it yet
-traits/const-traits/macro-dyn-const-2015.rs reject: error: ty
-traits/const-traits/macro-maybe-const-trait-bounds.rs reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
 traits/next-solver/coercion/unsize-coercion-recursion-limit.rs reject: error: no default value for `dyn Send`
-traits/next-solver/coroutine_query_cycle.rs reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-traits/next-solver/deeply-nested-stalled-on-coroutines.rs reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-traits/next-solver/non-wf-candidate-behind-stalled-coroutine-1.rs#current reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-traits/next-solver/non-wf-candidate-behind-stalled-coroutine-1.rs#next reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-traits/next-solver/normalize/normalize-const-in-async-body.rs reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-traits/next-solver/opaques/implied-bounds-leak-hidden-ty-pass.rs#current reject: COMPILER PANIC thread '<unnamed>' (N) panicked at src/parser.rs: | index out of bounds: the len is 0 but the index is 0
-traits/trait-associated-type-bounds-36839.rs reject: error: cannot find the impl of `Broken::broken` for `()`
-type-alias/where-clause-on-generic-type-alias.rs reject: error: expected `=`, found `where`
-type/type-alias-bounds.rs reject: error: expected `=`, found `where`
-typeck/issue-55810-must-typeck-match-pats-before-guards.rs reject: error: cannot infer the receiver type of `.method()`; add an annotation
-union/union-const-eval.rs reject: error: this constant is too clever to use in a type
-where-clauses/alias-type-where-suggest-issue-153567.rs reject: error: expected identifier, found `=`
-where-clauses/where-clause-placement-assoc-type-in-impl.rs reject: error: expected identifier, found `=`

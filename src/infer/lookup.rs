@@ -665,6 +665,28 @@ impl Cx {
             // `"5".parse::<Id>()` is FromStr's, whatever else of Id's is called from_str.
             ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == tr).collect();
         }
+        // Whoever asks here wants what a trait of std's says, and not a method of the type's own by that name.
+        let tr = match name {
+            "max" | "min" | "clamp" => "Ord",
+            "partial_cmp" | "lt" | "le" | "gt" | "ge" => "PartialOrd",
+            "extend" => "Extend",
+            "finish" => "Hasher",
+            "build_hasher" => "BuildHasher",
+            "poll" => "Future",
+            "start_bound" | "end_bound" => "RangeBounds",
+            "sum" => "Sum",
+            "product" => "Product",
+            "from_iter" => "FromIterator",
+            "next" => "Iterator",
+            _ => "",
+        };
+        let from = |cx: &Cx, i: usize| cx.sigs[i].trait_name.rsplit("::").next() == Some(tr) && !cx.own_trait(&cx.sigs[i].trait_name);
+        if !tr.is_empty() && ids.iter().any(|i| !from(self, *i)) {
+            let right: Vec<usize> = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].user && from(self, *i)).collect();
+            if !right.is_empty() {
+                ids = right;
+            }
+        }
         if ids.is_empty() {
             return None;
         }
