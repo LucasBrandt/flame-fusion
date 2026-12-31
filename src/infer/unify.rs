@@ -523,7 +523,9 @@ impl Cx {
                                 self.unify(&x, &y);
                             }
                         }
-                        self.unify(&xs[0], &ys[0])
+                        if let (Some(x), Some(y)) = (xs.first(), ys.first()) {
+                            self.unify(x, y); // (`impl Pin` in std.rsi says nothing of what is in it.)
+                        }
                     }
                     (Ty::Con(n, xs), Ty::Con(m, ys)) if self.holds_boxes && (n == HELD || m == HELD) && key_of(&a) == key_of(&b) => self.unify(&xs[0], &ys[0]),
                     (Ty::Con(n, xs), other) | (other, Ty::Con(n, xs)) if n == "given" => {

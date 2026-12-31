@@ -1,0 +1,25 @@
+p p true true
+p true
+p false
+p p true
+p true
+p true
+p p p true true false
+p p false true
+c p Greater true
+p 4
+p p p [1, 2, 3]
+p p p [1, 2, 3]
+p p [1, 2, 3]
+p p p [1, 2, 3]
+p p 3
+p p 1
+p p true
+p 2
+p p p 4
+p false
+p true
+p true
+p false
+p p p e e [1, 2, 3]
+p p p 3

@@ -437,6 +437,9 @@ impl Cx {
         if let (Some(x), Some(to)) = (to.and(self.pinned(own)), to.and_then(|to| self.pinned(to))) {
             return self.fits(&x, trait_name, &vec![to]);
         }
+        if trait_name == "Clone" && (is_mark(own, "Box") || is_mark(own, "Pin")) && self.clones_as_box(&peel_one(own)) {
+            return true;
+        }
         if is_own(&own) {
             for i in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
                 let mut map = HashMap::new();

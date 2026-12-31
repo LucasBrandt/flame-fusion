@@ -583,10 +583,14 @@ impl Cx {
         if !matches!(self.bare(w), Ty::Con(name, args) if !args.is_empty() || self.is_user(name)) {
             return None;
         }
+        let shared = |t: &Ty| is_arc(&self.raw(t));
+        let (arc, other) = (shared(w), shared(w) != shared(h));
         let (w, mut h) = (self.shallow(w), self.shallow(h));
         let (Ty::Con(name, _), Ty::Con(_, _)) = (&w, &h) else { return None };
         if is_con(&h, name) {
-            return None;
+            // An `&Rc<Arc<X>>` where an `&Arc<T>` is wanted.
+            let inside = if name == "Rc" && other { payload(&h)[0].clone() } else { return None };
+            return if is_con(&self.shallow(&inside), "Rc") && shared(&inside) == arc { Some(ref_to(inside)) } else { None };
         }
         while let Some(next) = self.deref_step(&h) {
             h = self.shallow(&next);

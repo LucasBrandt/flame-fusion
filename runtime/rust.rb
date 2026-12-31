@@ -1375,6 +1375,8 @@ module Rust
       respond_to?(:partial_cmp) ? Rust.option_to_i(partial_cmp(other)) : super
     end
 
+    %i[< <= > >=].each { |op| define_method(op) { |other| Rust.holds?(partial_cmp(other), op) } }
+
     def eql?(other) = self == other
 
     def hash
@@ -1591,7 +1593,7 @@ module Rust
 
     def map(&f) = Map.new(self, f)
     def cloned(&f) = Cloned.new(self, f || :deep_dup.to_proc)
-    def cloned_cells = ClonedCells.new(self)
+    def cloned_cells(&f) = ClonedCells.new(self, f || :deep_dup.to_proc)
     def line_up = nil # for a Zip, or so, that takes the items by their numbers
     def copied = Copied.new(self, :deep_dup.to_proc)
     def filter(&f) = Filter.new(self, f)
@@ -2066,7 +2068,7 @@ module Rust
     def fork
       return unless @mine || @owned
       items = rest_array
-      @a, @i, @j = @mine == true || !@mine ? items.deep_dup : items.map { |x| renewed(x) }, 0, @j - @i
+      @a, @i, @j = @mine == true || !@mine ? items.deep_dup : Rust.dup_items(items, :deep_dup) { @mine }, 0, @j - @i
     end
 
     def release = toss_rest
@@ -2504,6 +2506,21 @@ module Rust
     end
   end
 
+  # One behind a trait object: only its `next` can be reached, whatever it is asked for. That shows in where `a..=b` is left.
+  class SteppedRange < RangeCell
+    def try_each
+      until (x = pull).equal?(DONE)
+        yield x
+      end
+    end
+
+    def back_each
+      until (x = pull_back).equal?(DONE)
+        yield x
+      end
+    end
+  end
+
   # encode_utf16(): the same, but the second half of a pair is known to be there.
   class Utf16Iter < ArrayIter
     def hint
@@ -2749,7 +2766,7 @@ module Rust
     def hint = ENDLESS
     def trusted? = true
     def fork = @x = pull
-    def release = toss(@x)
+    def release = @gone ? nil : (@gone = true; toss(@x))
     def count = raise(Panic, "iterator is infinite")
     alias last count
   end
@@ -2922,8 +2939,8 @@ module Rust
 
   # Of RefCells. Where in std it is that one turns out to be in use depends on how the iterator is run.
   class ClonedCells < Cloned
-    def initialize(it) = super(it, ->(x) { look(x, @lined_up ? "core/src/iter/adapters/cloned.rs:73:55" : "core/src/ops/function.rs:250:5") })
-    def look(x, place) = x.state < 0 ? Rust.panic_in(place, +"RefCell already mutably borrowed") : x.deep_dup
+    def initialize(it, how) = (@how = how; super(it, ->(x) { look(x, @lined_up ? "core/src/iter/adapters/cloned.rs:73:55" : "core/src/ops/function.rs:250:5") }))
+    def look(x, place) = x.state < 0 ? Rust.panic_in(place, +"RefCell already mutably borrowed") : @how.call(x)
     def each = @it.each { |x| yield @f.call(x) }
     def fold_each = @it.fold_each { |x| yield(@lined_up ? @f.call(x) : look(x, "core/src/ops/function.rs:166:5")) }
     def back_each = @it.back_each { |x| yield look(x, "core/src/ops/function.rs:166:5") }
@@ -3679,7 +3696,8 @@ module Rust
 
     def fork
       super
-      @peeked &&= [DONE.equal?(@peeked[0]) ? DONE : renewed(@peeked[0])]
+      seen, @peeked = @peeked, nil
+      Rust.or_drop(-> { release }) { @peeked = [DONE.equal?(seen[0]) ? DONE : renewed(seen[0])] } if seen
     end
 
     def release
@@ -3812,13 +3830,18 @@ module Rust
     def ask(x) = @state ? @f.call(@by_cell ? @state : @state.v, x) : @f.call(x)
     def fold_each(&) = try_each(&)
     def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }
-    def fork = (super; @state &&= Cell.new(renewed(@state.v)))
+    def fork
+      super
+      had, @state = @state, nil
+      Rust.or_drop(-> { release }) { @state = Cell.new(renewed(had.v)) } if had
+    end
+
     def holding(parts) = (@holding = parts; self)
     def release
       super
     ensure
       how, @holding = @holding, nil
-      Rust.drop_parts(@state.v, how) if how
+      Rust.drop_parts(@state.v, how) if how && @state
     end
   end
 
@@ -7064,11 +7087,11 @@ module Rust
       raise
     end
 
-    # A closure is Copy if everything in it is.
+    # A closure is Copy if everything in it is. (`same` tells what a copy starts with, if that is not what a clone does.)
     def copy_closure(*own, &make)
-      f, now = make.(*own)
+      f, now, same = make.(*own)
       again = -> { Rust.copy_closure(*now.call, &make) }
-      return f.tap { f.again = f.copies = again } if f.is_a?(Proc)
+      return f.tap { f.again = again; f.copies = same ? -> { Rust.copy_closure(*same.call, &make) } : again } if f.is_a?(Proc)
       f.define_singleton_method(:deep_dup, &again)
       f.singleton_class.alias_method(:copy, :deep_dup)
       f
@@ -7553,13 +7576,22 @@ module Rust
 
     def iter(x)
       return x if x.is_a?(Iter)
-      return iter(x.v) if x.is_a?(Dyn)
-      return x.v.is_a?(Struct) ? iter(x.v) : iter_cell(x) if x.is_a?(Cellular)
+      return dyn_iter(x) if x.is_a?(Dyn)
+      return x.v.is_a?(Struct) || x.v.is_a?(Dyn) ? iter(x.v) : iter_cell(x) if x.is_a?(Cellular)
       return x.iterated(x.is_a?(Enum) ? Cell.new(x) : x) if x.is_a?(Value) && x.respond_to?(:next)
       x.iter
     end
 
     def iter_cell(cell) = cell.v.iterated(cell)
+
+    # What a `Box<dyn Tr>` or a `&mut dyn Tr` leads to that is an Iterator, and has a trait of the program's, too.
+    def dyn_iter(x)
+      case v = x.v
+      when ::Range then SteppedRange.new(x.cell, x.tag[/\ARange(?:Inclusive|From)<([iu]\w+)>/, 1]&.to_sym)
+      when Enum then iter_cell(x.cell)
+      else iter(v)
+      end
+    end
 
     # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`. Of a `&mut Holder<T>` it is
     # the struct itself that changes, and whoever owns it still sees the T.

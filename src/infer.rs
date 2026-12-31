@@ -120,7 +120,7 @@ enum Pending {
     AsRef(Ty, Ty),
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
-    Join(Ty, Ty),
+    Join(Ty, Ty, Ty), // of these, with this, comes to
     CowFrom(Ty, Ty), // `Cow::from(x)`: the types of x and of what the Cow borrows
     Total(Ty, Ty, &'static str), // what a sum or product comes to, of these items
     Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs

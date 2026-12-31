@@ -263,6 +263,19 @@ impl Cx {
         })
     }
 
+    // `impl Clone for Box<Mine>`, and this is one of these, or a Box or a Pin around it.
+    pub fn clones_as_box(&self, t: &Ty) -> bool {
+        let mut t = self.raw(t);
+        while is_own(&t) || is_mark(&t, "Pin") {
+            let inside = self.raw(&peel_one(&t));
+            if is_held(&t) && self.fits(&con1("Box", inside.clone()), "Clone", &Vec::new()) || is_mark(&t, "Box") && self.fits(&t, "Clone", &Vec::new()) {
+                return true;
+            }
+            t = inside;
+        }
+        false
+    }
+
     // What a Box or an Arc has by itself: impls for it, and for every type.
     pub(super) fn lookup_own(&self, t: &Ty, name: &str) -> Vec<usize> {
         self.own_ones(t, name, false)
@@ -1029,6 +1042,9 @@ impl Cx {
             out.self_ty = if sig.self_kind == SelfKind::Value && moves_bytes(&sig.trait_name) { self.exact(&c.self_ty) } else { peel(&out.self_ty) };
         }
         if !sig.in_trait || is_dyn(&out.self_ty) {
+            if !sig.user && sig.name == "clone_from" {
+                out.self_ty = self.exact(&c.self_ty); // a Pin's is not that of what is in it
+            }
             return out;
         }
         // Resolved to the trait's declaration while the type was still open. Now it is not.
@@ -1987,6 +2003,19 @@ impl Cx {
         }
         let start = self.shallow(ty);
         let lent = self.raw(ty);
+        if name == "clone_from" {
+            // A Pin has the usual one, whatever is in it, and so has a ManuallyDrop.
+            let (mut chain, mut whole) = (vec![start.clone()], lent.clone());
+            while matches!(whole, Ty::RefMut(_)) || self.lacks(&whole, "Clone") {
+                let Some(next) = self.deref_step(&whole) else { break };
+                whole = self.raw(&next);
+                chain.push(whole.clone());
+            }
+            let own_boxes = || self.is_user(&con_name(&peel(&whole))) && self.clones_as_box(&whole);
+            if is_mark(&whole, "Pin") || !is_borrow(&whole) && (is_con(&peel(&whole), "ManuallyDrop") || own_boxes()) {
+                return Some(self.found(self.under("Any", name)[0], whole, chain, false));
+            }
+        }
         if self.orders_by_lt(&lent, name) {
             return Some(self.found(self.under("Any", name)[0], lent, vec![start], false));
         }
@@ -2044,11 +2073,11 @@ impl Cx {
             let mut chain = vec![start.clone()];
             let itself = |x: &Ty| {
                 let whole = self.raw(x);
-                let boxed = is_mark(&whole, "Box");
+                let boxed = is_mark(&whole, "Box") || is_mark(&whole, "Pin") && is_mark(&peel_one(&whole), "Box");
                 let x = self.shallow(x);
                 let n = con_name(&x);
                 // (A `Box<[T]>` has a Clone, a `[T]` has none.)
-                is_mark(&whole, "AssertUnwindSafe") || !boxed && (["str", "std::OsStr", "std::Path"].contains(&n.as_str()) || is_slice(&x)) || (n.starts_with("dyn ") || self.is_user(&n) && !self.implements(&x, "Clone")) && !(boxed && self.fits(&whole, "Clone", &Vec::new()))
+                is_mark(&whole, "AssertUnwindSafe") || !boxed && (["str", "std::OsStr", "std::Path"].contains(&n.as_str()) || is_slice(&x)) || (n.starts_with("dyn ") || self.is_user(&n) && !self.implements(&x, "Clone")) && !self.clones_as_box(&whole)
                     || self.known_as(ty).is_some_and(|t| !t.starts_with('&') && !t.starts_with('='))
             };
             let mut t = match &start {
@@ -2065,7 +2094,8 @@ impl Cx {
                 t = self.shallow(&self.deref_step(&t).unwrap());
                 chain.push(t.clone());
             }
-            while self.lacks(&t, "Clone") {
+            let in_box = matches!(&start, Ty::Ref(x) if self.clones_as_box(x));
+            while !in_box && self.lacks(&t, "Clone") {
                 if matches!(&start, Ty::Ref(_)) && chain.len() == 2 && name == "clone" {
                     // All there is to clone is the reference.
                     t = start.clone();

@@ -985,6 +985,9 @@ impl Cx {
             if let (Some(_), false) = (&p.owner, named == "<>") {
                 let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
                 if self.known(&ty) {
+                    if let ("clone_from", Some(whose)) = (last.as_str(), self.cloned_by(&last, Some(&ty), args)) {
+                        return self.inst(self.under("Any", &last)[0], Some(whose), &p.gens);
+                    }
                     if let Some(i) = self.as_bounded(&ty, &named, &targs, &last, &p.gens) {
                         return i;
                     }
@@ -1013,9 +1016,9 @@ impl Cx {
                 }
             }
             if let (None, Some(a), false) = (&p.owner, args.first(), self.traits.contains_key(&named)) {
-                if let Some(whose) = if named == "Clone" && last == "clone" { self.cloned_by(None, args) } else { None } {
+                if let Some(whose) = if named == "Clone" { self.cloned_by(&last, None, args) } else { None } {
                     // That a `&Rc<T>` is copied, and not the Rc, only the type says.
-                    return self.inst(self.under("Any", "clone")[0], Some(whose), &p.gens);
+                    return self.inst(self.under("Any", &last)[0], Some(whose), &p.gens);
                 }
                 // `BorrowMut::<[u32]>::borrow_mut(&mut x)`: one of std's traits, on a type of ours.
                 let t = strip(&self.tagged(a));
@@ -1138,8 +1141,12 @@ impl Cx {
                     ids = self.prelude("Any", &last);
                 }
             }
-            if let ("clone", Some(whose)) = (last.as_str(), self.cloned_by(if real == "Clone" && p.owner.is_none() { None } else { Some(&ty) }, args)) {
-                return self.inst(self.under("Any", "clone")[0], Some(whose), &p.gens);
+            if real == "Any" && last == "type_id" && p.owner.is_none() {
+                let whose = args.first().map(|a| self.unborrowed_tagged(a)); // (`Any` is what the prelude calls any type, too)
+                return self.inst(self.under("Any", &last)[0], whose, &p.gens);
+            }
+            if let Some(whose) = self.cloned_by(&last, if real == "Clone" && p.owner.is_none() { None } else { Some(&ty) }, args) {
+                return self.inst(self.under("Any", &last)[0], Some(whose), &p.gens);
             }
             if !ids.is_empty() {
                 // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
@@ -1274,18 +1281,21 @@ impl Cx {
         die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet{}", p.segs.join("::"), hint))
     }
 
-    // The `&X` that `Clone::clone(&x)` or `<&X>::clone(&x)` is about, if it is a reference.
-    fn cloned_by(&self, owner: Option<&Ty>, args: &[Ty]) -> Option<Ty> {
+    // The `&X` that `Clone::clone(&x)` or `<&X>::clone(&x)` is about, if it is a reference. Or if it is a Pin, which has Clones of its own.
+    fn cloned_by(&self, name: &str, owner: Option<&Ty>, args: &[Ty]) -> Option<Ty> {
+        if name != "clone" && name != "clone_from" {
+            return None;
+        }
         let whose = match (owner, args.first().map(|a| self.tagged(a))) {
             (Some(t), _) => t.clone(),
-            (None, Some(Ty::Ref(x))) => *x,
+            (None, Some(Ty::Ref(x) | Ty::RefMut(x))) => *x,
             _ => return None,
         };
         let led = match self.raw(&whose) {
-            t if is_mark(&t, "Pin") => self.raw(&peel_one(&t)),
+            t if is_mark(&t, "Pin") => return Some(whose),
             t => t,
         };
-        if matches!(led, Ty::Ref(_)) { Some(whose) } else { None }
+        if name == "clone" && matches!(led, Ty::Ref(_)) { Some(whose) } else { None }
     }
 
     pub(super) fn arity(&self, name: &str) -> usize {
@@ -1300,7 +1310,7 @@ impl Cx {
             "MaybeUninit" | "ManuallyDrop" | "UnsafeCell" | "NonNull" | "*ptr" | "Box" => 1,
             "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
             "HashMap" | "BTreeMap" => 2,
-            "RangeInclusive" => 1,
+            "RangeInclusive" | "Pin" => 1,
             _ => 0,
         }
     }
@@ -1680,10 +1690,13 @@ impl Cx {
         // `TryInto::try_into(x)` says whose method it is, and `Vec::concat(&x)` of what.
         let named = con_name(&i.callee.self_ty);
         let is_type = is_int(&named) || is_float(&named) || self.structs.contains_key(&named) || self.enums.contains_key(&named);
-        if is_type && sig.self_kind != SelfKind::Value && self.is_user(&named) && !is_con(&self.shallow(&recv), &named) {
-            // `Slice::len(&list)`, where a list only derefs to a Slice.
+        let mine = is_type && self.is_user(&named) && !is_con(&self.shallow(&recv), &named);
+        let counted = named == "Rc" && sig.self_kind != SelfKind::Value && con_name(&self.shallow(&recv)) == "Rc" && p.owner.is_none();
+        if mine && sig.self_kind != SelfKind::Value || counted {
+            // `Slice::len(&list)`, where a list only derefs to a Slice, and `Arc::clone(&r)` with an `Rc<Arc<X>>`.
+            let whose = if counted { self.owner_ty(p) } else { i.callee.self_ty.clone() };
             // (The steps from there to here are up to the code generator, which has both types.)
-            if let Some(Ty::Ref(led)) = self.led_to(&ref_to(i.callee.self_ty.clone()), &ref_to(recv.clone())) {
+            if let Some(Ty::Ref(led)) = self.led_to(&ref_to(whose), &ref_to(recv.clone())) {
                 self.unify(&i.callee.self_ty, &led);
             }
         }

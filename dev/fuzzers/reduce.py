@@ -9,9 +9,10 @@ For programs made of functions `fn f3() { .. }` of one line each, which `main` c
 `--lines`, it takes out lines, and then parts of those that are left. Prints what is left, and writes it to target/fuzz/reduced/.
 Needs rustc, and target/debug/verneuil or what $VERNEUIL says; $VERNEUIL_FLAGS as for dev/fuzz.
 """
-import fcntl, itertools, os, re, subprocess, sys, tempfile, time
+import fcntl, itertools, os, re, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from limits import CutShort, run, twice
 
 if len(sys.argv) < 2: sys.exit(__doc__)
 FILE = os.path.abspath(sys.argv[1])
@@ -49,25 +50,24 @@ def slot():
         time.sleep(0.05)
 
 
-def run(command, seconds):
-    try:
-        r = subprocess.run(command, capture_output=True, timeout=seconds, stdin=subprocess.DEVNULL)
-        return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
-    except subprocess.TimeoutExpired:
-        return -99, "", "timeout"
+def text(ran):
+    return ran[0], ran[1].decode(errors="replace"), ran[2]
 
 
-# What rustc's program does and what ours does; None if rustc says no.
+# What rustc's program does and what ours does; None if rustc says no, or its program takes too long.
 def both(source):
     base = f"{OUT}/try-{os.getpid()}-{next(numbers)}"
     with open(base + ".rs", "w") as f: f.write(source)
+    lints = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
+    want = None
     try:
         with slot():
-            lints = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
-            if run(["rustc", "--edition", EDITION, "-Copt-level=0", "-Cdebuginfo=0", "-Awarnings", *lints, base + ".rs", "-o", base + ".bin"], 90)[0]: return None
-            want = run([base + ".bin"], 10)
-            code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", EDITION, base + ".rs", "-o", base + ".rb"], 60)
-            return want, (code, "REJECTED " + err.split("\n")[0], err) if code else run(["ruby", base + ".rb"], 60)
+            if run(["rustc", "--edition", EDITION, "-Copt-level=0", "-Cdebuginfo=0", "-Awarnings", *lints, base + ".rs", "-o", base + ".bin"], "rustc")[0]: return None
+            want = text(twice([base + ".bin"], "rustc's program"))
+            code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", EDITION, base + ".rs", "-o", base + ".rb"], "verneuil")
+            return want, (code, "REJECTED " + err.split("\n")[0], err) if code else text(run(["ruby", base + ".rb"], "our program"))
+    except CutShort as e:
+        return want and (want, (None, f"CUT SHORT: {e}", ""))
     finally:
         for end in (".rs", ".bin", ".rb"):
             if os.path.exists(base + end): os.remove(base + end)
@@ -78,7 +78,7 @@ def way(source):
     found = both(source)
     if found is None or found[0][:2] == found[1][:2]: return None
     code, out, err = found[1]
-    if out.startswith("REJECTED"): return out[:90]
+    if out.startswith("REJECTED") or code is None: return out[:90]
     crash = re.search(r"undefined (?:local variable or )?method '[^']*'|\((\w+Error)\)", err)
     return "CRASH " + re.sub(r"\w*\d\w*", "N", crash.group(0)) if crash and code else "DIFFERENT"
 

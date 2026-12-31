@@ -30,7 +30,7 @@ pub(super) fn operators(op: &str) -> Vec<&'static str> {
 
 // Methods of std that look at all there is in something, whose method of the program's they call for that, and whether an
 // Rc is no end to it.
-const LOOKERS: [(&str, &str, bool); 24] = [
+pub(super) const LOOKERS: [(&str, &str, bool); 24] = [
     ("clone", "clone", false), ("cloned", "clone", false), ("to_vec", "clone", false), ("to_owned", "clone", false), ("resize", "clone", false), ("extend_from_slice", "clone", false),
     ("unwrap_or_clone", "clone", false), ("make_mut", "clone", false), ("to_string", "fmt", true), ("eq", "eq", true), ("ne", "eq", true), ("contains", "eq", true), ("starts_with", "eq", true),
     ("ends_with", "eq", true), ("dedup", "eq", true), ("cmp", "cmp", true), ("partial_cmp", "partial_cmp", true), ("lt", "partial_cmp", true), ("le", "partial_cmp", true), ("gt", "partial_cmp", true),

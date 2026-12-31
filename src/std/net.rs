@@ -1254,6 +1254,10 @@ impl Read for TcpStream {
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
         io::read_rest(&self.handle, buf)
     }
+
+    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
+        io::append_to_string(buf, |b| self.read_to_end(b))
+    }
 }
 
 impl Write for TcpStream {
@@ -1289,6 +1293,10 @@ impl Read for &TcpStream {
 
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
         io::read_rest(&self.handle, buf)
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
+        io::append_to_string(buf, |b| self.read_to_end(b))
     }
 }
 

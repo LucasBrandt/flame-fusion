@@ -133,6 +133,12 @@ pub(super) const CALM: [&str; 44] = [
     "push_back", "push_front", "pop", "get", "first", "last", "take", "min", "max", "keys", "values", "starts_with",
 ];
 
+// The same for one of std's functions, which may call one of the program's.
+fn std_quits(name: &str, risky: &HashSet<String>) -> bool {
+    let copies = ["from", "into"].contains(&name) && risky.contains("clone"); // (a list from a slice)
+    copies || !CALM.contains(&name) || super::blocks::LOOKERS.iter().any(|(std, own, _)| *std == name && risky.contains(*own))
+}
+
 // Might evaluating this end in a panic, or leave the expression around it? `risky` are the program's
 // own functions that may.
 pub(super) fn may_quit(e: &Expr, risky: &HashSet<String>) -> bool {
@@ -165,11 +171,11 @@ pub(super) fn quits_here(x: &Expr, risky: &HashSet<String>) -> bool {
         ExprKind::Call(f, _) => match &f.kind {
             ExprKind::Path(p) => {
                 let name = &p.canon[p.canon.len() - 1];
-                if risky.contains(&format!("calm {}", name)) { risky.contains("drop") || risky.contains(name) } else { !CALM.contains(&name.as_str()) && !name.starts_with(|c: char| c.is_uppercase()) }
+                if risky.contains(&format!("calm {}", name)) { risky.contains("drop") || risky.contains(name) } else { std_quits(name, risky) && !name.starts_with(|c: char| c.is_uppercase()) }
             }
             _ => true,
         },
-        ExprKind::Method(_, name, _, _) => if risky.contains(&format!("calm {}", name)) { risky.contains("drop") || risky.contains(name) } else { !CALM.contains(&name.as_str()) },
+        ExprKind::Method(_, name, _, _) => if risky.contains(&format!("calm {}", name)) { risky.contains("drop") || risky.contains(name) } else { std_quits(name, risky) },
         ExprKind::Format(pieces) => risky.contains("fmt") && pieces.iter().any(|p| p.arg.is_some()),
         ExprKind::Macro(name, _) => !["vec", "println", "print", "eprintln", "eprint", "format", "matches"].contains(&name.as_str()),
         _ => true,
@@ -302,6 +308,7 @@ impl Gen {
     // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
     pub(super) fn note_order(&mut self, p: &Program, t: &str, of: &str, fns: &[Rc<FnDef>]) {
         if of == "Clone" {
+            self.own_clones.insert(t.to_string());
             self.boxes_clone = self.boxes_clone || t.starts_with("dyn ");
             if fns.iter().any(|f| f.name == "clone_from") {
                 self.own_clone_from.insert(t.to_string());

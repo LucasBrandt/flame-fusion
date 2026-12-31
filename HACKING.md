@@ -57,7 +57,8 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/trim.rs` | Leaves out what the program cannot reach of all the Ruby below. |
 | `runtime/rust.rb` | The Ruby that the templates of std.rsi call. The other files there come along if a program needs them: |
 | `memory`, `os`, `test` | Raw pointers; files, processes and sockets; the tests of `--test`. |
-| `growth`, `drops`, `orders` | Capacities, if somebody asks; library calls that throw droppable things away (`list.tidy.clear`); types that compare in ways of their own: a `lt` or `ne`, a `clone_from`, or a PartialOrd that differs from its Ord. |
+| `growth`, `drops`, `orders` | Capacities, if somebody asks; library calls that throw droppable things away (`list.tidy.clear`); types that compare in ways of their own: a `lt` or `ne`, or a PartialOrd that differs from its Ord. |
+| `refresh` | `clone_from`, where that is more than a new clone in the place of the old one and somebody can tell. |
 | `sort`, `btree` | If somebody could tell how std sorts (driftsort, ipnsort and select, step by step), or which keys a BTreeMap compares: that keeps the shape of std's tree next to the sorted keys. |
 | `iters` | Printing iterators with `{:?}`: `is_printable` lets only those through whose make-up is known down to the source. |
 | `heap` | What a panic has a global allocator give, if there is one that wants to be asked (`src/heap.rs`). |
@@ -207,10 +208,16 @@ Names made of types are cut after 120 letters and get a number (`Gen::label`).
   writing something to `e`. `Struct#replace` refuses an object of another class. `dev/fuzz objects` after every change there.
 - `in Con[n, args]` makes an array of all the fields each time (`deconstruct`), and costs four times as much as asking for the class and then for
   the fields (`n, args = t._0, t._1`). So a pattern that only names fields becomes that: `plain_fields`, `Gen::opened`.
+- In `class Rust::Cow` `Owned` is that of the Cow, and not a `struct Owned` of the program's. Methods and `include`s that go into a class of the runtime's
+  or into an enum with such a variant are written with `::Owned` (`unhide`, `has_names`).
 - Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
 - Whether a copy may share its insides is up to `Gen::dup_parts`: `None` copies everything, `"false"` nothing,
   and a list says which parts. A Symbol in it is the method to call, that of an `impl Clone for Box<dyn Tr>`: what is in the Box does not know of it.
   What is behind a reference is always shared.
+- `clone_from` goes item by item in a Vec, an Option or a RefCell, and starts anew in a HashMap or a Pin. `Gen::refreshing` tells the runtime which
+  it is, for each type inside (runtime/refresh.rb): how a clone is made, what the old one drops, and so on for what is in there.
+- A Copy type may have a Clone of its own that can be heard. `deep_dup` is that one, `bit_dup` a copy, and `clones_itself` says that they differ;
+  "it is Copy, so nobody can tell" is wrong for it, in iterators and closures as well. `dev/fuzz copies` has one.
 - What a program adds to `[T]` goes on `Rust::Slice` as well (`Rust::OnSlices`): part of a list is an
   object of its own, and calling a method on a copy of it would lose the changes.
 - `clone` of an enum gives the very same object if no pattern in the program changes such an enum from the inside (`Gen::changed_enums`) and
@@ -318,6 +325,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   again (`keep_boxes`, `Cx::holds_boxes`): then `full` and `exact` say `kept box<T>` (`HELD`) for a Box of anything that is not an object
   to Ruby, and in the text that is a `Rust::Held`, a cell which the code treats like a `&mut T` (`step` opens it). The checker knows only Boxes, and its
   chains leave them out: `Gen::stops` puts them back in. `verneuil --boxes x.rs` forces it, and every test should survive that, too.
+  An `impl Clone for Box<Mine>` becomes a method of `Rust::Held`, where all other Boxes would find it, too: `only Mine, :deep_dup, ..` sees to that.
   So should random programs: `VERNEUIL_FLAGS=--boxes dev/fuzz impls 0 300`, and the same with `--low`, `--named` and `--apart`.
 - An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
   `&mut` has its fields where the bytes are (`StructType#through`). If it is numbers all through (`plain?`), a method of its own gets a copy, and what that
@@ -419,6 +427,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   `map(f).max()` by its `fold`, but a Vec, a `&mut` or a Box around it by its `next`. `Gen::own_ways` says that there is one. Then such a type has
   an `iterated` (`iter_glue`) that makes a `Rust::OwnIter` (runtime/folds.rb), which knows what those are called; a `fold` is compiled once for all,
   for a `()`, as it cannot tell what it folds into. `lend`, `on_loan` (by_ref), `housed` (a `Box<T>`) and `boxed` (a `Box<dyn Iterator>`) say what is around it.
+  Behind a trait object there is only `next`, `nth` and `size_hint` for std, also if the trait is the program's (`trait It: Iterator`): `Rust.iter(x).boxed`,
+  and a range or an enum is stepped where it is (`Rust.dyn_iter`, `SteppedRange`, which shows in where `a..=b` is left).
   What Ruby could not find out is refused (`unseen_ways`): `ne` with an `eq` of its own, or a `sum` of its own behind an `impl Iterator`.
   Closures that own something, the adapters' and the one that `for_each` or `fold` gets, go into one that std drops before the iterator that it
   folds; which of them goes first depends on the adapter. runtime/closures.rb knows that, and is there only if some adapter is given such a closure
@@ -595,7 +605,7 @@ its top how it is called.
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
-| `dev/fuzz` | Random programs, compared with rustc, of 24 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 26 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. Whoever runs for more than 60 s of CPU time (rustc's side twice) is counted apart, as `cut short: rustc's program`, `verneuil` or `our program`; the latter two count as a failure. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |

@@ -290,22 +290,15 @@ impl Cx {
                     }
                 }
             }
-            Pending::Join(item, out) => {
+            Pending::Join(item, sep, out) => {
                 if self.known(item) {
-                    // ["a", "b"].join(..) is a String; [[1], [2]].join(..) is a Vec.
-                    let mut t = strip(&self.shallow(item));
-                    // What counts is what it borrows as: a `Cow<str>` and an `Rc<str>` are text too.
-                    while let Ty::Con(n, args) = &t {
-                        if n != "Cow" && n != "Rc" {
-                            break;
+                    if let Some(joined) = self.joined(item) {
+                        // `lists.join(&Cow::Owned(vec![..]))` says what kind of a Cow that is.
+                        if let (Ty::Ref(sep), "Vec", Some(one)) = (self.raw(sep), con_name(&joined).as_str(), payload(&joined).first()) {
+                            if !is_slice(&self.raw(&sep)) && !matches!(self.shallow(&sep), Ty::Var(_)) {
+                                self.unify(&sep, one);
+                            }
                         }
-                        t = strip(&self.shallow(&args[0]));
-                    }
-                    if let Some(lent) = self.lends_text(&t) {
-                        t = strip(&lent);
-                    }
-                    let joined = if is_con(&t, "str") || is_con(&t, "String") { Some(con("String")) } else { self.item_of(&t).map(|i| con1("Vec", i)) };
-                    if let Some(joined) = joined {
                         self.unify(out, &joined);
                         return;
                     }
@@ -570,6 +563,8 @@ impl Cx {
                     _ => return,
                 };
                 self.unify(&b[b.len() - 1], &held);
+            } else if m == n && !is_borrow(&f) && b.len() == 1 && is_con(&self.shallow(&b[0]), m) && matches!(self.shallow(&payload(&f)[0]), Ty::Con(k, _) if k != *m) {
+                self.unify(&b[0], &f); // an Arc as the `Arc<Arc<_>>` around it
             } else if m == n && !is_borrow(&f) && !(m == "Option" && has_var(&f)) {
                 self.unify(&f, &t);
             } else if n.ends_with("NonZero") && is_int(m) {

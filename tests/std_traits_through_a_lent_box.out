@@ -1,0 +1,12 @@
+m m m m m m m m m m Some(8) m m m m m m m m m m 9 m m m m m m m m m m Some(8) m m m m m m m m m m 9 
+m m m m m m m m m m 36 bk bk bk bk bk bk bk bk bk bk 36 
+sh bk Some(8) sh bk sh bk Some(6) sh bk sh bk sh bk sh bk sh Some(2) 
+sh (9, Some(9)) m Some(0) nth1 m Some(2) m m m m m m m 246 sh (9, Some(9)) m Some(0) nth1 m Some(2) m m m m m m m 246 len 9 bk Some(8) nb1 bk Some(6) bk bk bk bk bk bk bk 258 len 9 bk Some(8) nb1 bk Some(6) bk bk bk bk bk bk bk 258 
+nth0 m nth2 m nth2 m nth2 m 9 nth0 m nth2 m nth2 m nth2 m 9 nth0 m nth2 m nth2 m true 
+r32 r32 r65 Ok(6) "shéllo" r40 r37 r34 Ok(6) 40 
+r32 r32 r64 Ok(6) r32 r32 Err(Custom { kind: Other, error: "full" }) 36 
+Ok(6) line Ok(3) "ln\n" Ok(0) "ln\n" 
+Ok(3) "xaaa" Ok(3) "xaaaEND" "aa" Ok(6) [69, 78, 68, 69, 78, 68] Ok(4) "xaaaENDaaaa" 
+true true false true false 
+true true false true true true true 
+true true true 

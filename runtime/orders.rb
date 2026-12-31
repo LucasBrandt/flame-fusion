@@ -67,7 +67,7 @@ module Rust
     def min(a, b) = lt?(b, a) ? b : a
 
     def clamp(x, lo, hi)
-      raise Panic, "assertion failed: min <= max" unless le?(lo, hi)
+      panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max") unless le?(lo, hi)
       lt?(x, lo) ? lo : (ordered?(x, :>, hi) ? hi : x)
     end
 
@@ -101,44 +101,6 @@ module Rust
     end
 
     def equal_items?(a, b) = a.size == b.size && a.zip(b).all? { |x, y| eq(x, y) }
-
-    # clone_from, where somebody wrote one: collections use it for what they have on both sides.
-    def refresh(x, y, afresh = false)
-      case x
-      when Option::Some, Result, Reverse
-        x.instance_of?(y.class) ? x.class[refresh(x._0, y._0)] : renew(x, y)
-      when RefCell then (x.v = refresh(x.v, y.v); x)
-      when BinaryHeap then (refresh(x.a, y.a); x)
-      when Tuple then renew(x, y)
-      when ::Array, Slice
-        if afresh
-          renew(x, [])
-          y.each { |v| x << v.deep_dup }
-          return x
-        end
-        drop(x.slice!(y.size..)) if x.size > y.size
-        x.each_index { |i| x[i] = refresh(x[i], y[i]) }
-        y[x.size..].each { |v| x << v.deep_dup }
-        x
-      when Value
-        return renew(x, y) unless x.respond_to?(:clone_from)
-        return (x.clone_from(y); x) if x.is_a?(Struct)
-        Cell.new(x).then { |c| (x.clone_from(c, y); c.v) }
-      else renew(x, y)
-      end
-    end
-
-    def renew(x, y)
-      return y.deep_dup.tap { drop(x) } if x.is_a?(Enum) || !x.respond_to?(:replace)
-      overwrite(x, y.deep_dup)
-      x
-    end
-
-    def refresh_slice(x, y)
-      raise Panic, "destination and source slices have different lengths" if x.size != y.size
-      x.size.times { |i| x[i] = refresh(x[i], y[i]) }
-      nil
-    end
 
     def max_by_key(a, b) = yield(a).then { |x| lt?(yield(b), x) } ? a : b
     def min_by_key(a, b) = yield(a).then { |x| lt?(yield(b), x) } ? b : a

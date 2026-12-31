@@ -1,0 +1,42 @@
+Some(0)
+[4, 3, 2, 1]
+Some(0)
+[4, 3, 2, 1]
+Some(0) 15 4 [4] Some(5) 13 []
+Some(1) 27 1 [5] None 0 []
+Some(4) 50 0 [] None 0 []
+Some(3) 51 0 [7] Some(8) 0 []
+Some(7) 89 0 [] None 0 []
+Some(0) 45 2 [12] Some(15) 0 []
+Some(7) 69 2 [3] Some(2) 0 []
+3 3..9
+5 0..=4
+Some(4)
+5..=4
+12 None
+Some(253) Some(254) from 255
+254..=255 Some(254) Some(255) None 0..=255 (exhausted)
+5
+3 4 5 7 8 9 Some(10) (49, Some(49))
+254 false
+[2]
+[3]
+[4]
+[8]
+[9]
+[]
+Some(5)
+6..=5 true
+Some(5)
+5..=5 (exhausted)
+Some(5)
+6..=5
+None
+6..=5
+5
+6..=5
+15
+1..=0
+1..=5
+5..=5 (exhausted)
+5..=5 (exhausted)

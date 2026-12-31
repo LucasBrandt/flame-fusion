@@ -1,0 +1,202 @@
+vec 3 1 1: ~2 !! ~3 false [D(1)] | ~1 | ~10 
+vec 3 1 2: ~2 ~3 !! false [D(1)] | ~1 | ~10 
+vec 3 1 3: ~2 ~3 !! false [D(1)] | ~1 | ~10 
+vec 3 1 4: ~2 ~3 c10 ~1 !! false [D(110)] | ~110 | ~10 
+vec 3 1 5: ~2 ~3 c10 ~1 true [D(110)] | ~110 | ~10 
+vec 1 3 1: !! false [D(1)] | ~1 | ~10 ~11 ~12 
+vec 1 3 2: c10 ~1 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+vec 1 3 3: c10 ~1 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+vec 1 3 4: c10 ~1 c11 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 ~12 
+vec 1 3 5: c10 ~1 c11 c12 true [D(110), D(111), D(112)] | ~110 ~111 ~112 | ~10 ~11 ~12 
+vec 2 2 1: !! false [D(1), D(2)] | ~1 ~2 | ~10 ~11 
+vec 2 2 2: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+vec 2 2 3: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+vec 2 2 4: c10 ~1 c11 ~2 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+vec 2 2 5: c10 ~1 c11 ~2 true [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+enums 3 1 1: ~A(2) !! ~A(3) false [A(1)] | ~A(1) | ~A(10) 
+enums 3 1 2: ~A(2) ~A(3) !! false [A(1)] | ~A(1) | ~A(10) 
+enums 3 1 3: ~A(2) ~A(3) !! false [A(1)] | ~A(1) | ~A(10) 
+enums 3 1 4: ~A(2) ~A(3) c ~A(1) !! false [A(110)] | ~A(110) | ~A(10) 
+enums 3 1 5: ~A(2) ~A(3) c ~A(1) true [A(110)] | ~A(110) | ~A(10) 
+enums 1 3 1: !! false [A(1)] | ~A(1) | ~A(10) ~A(11) ~A(12) 
+enums 1 3 2: c ~A(1) !! false [A(110)] | ~A(110) | ~A(10) ~A(11) ~A(12) 
+enums 1 3 3: c ~A(1) !! false [A(110)] | ~A(110) | ~A(10) ~A(11) ~A(12) 
+enums 1 3 4: c ~A(1) c !! false [A(110), A(111)] | ~A(110) ~A(111) | ~A(10) ~A(11) ~A(12) 
+enums 1 3 5: c ~A(1) c c true [A(110), A(111), A(112)] | ~A(110) ~A(111) ~A(112) | ~A(10) ~A(11) ~A(12) 
+enums 2 2 1: !! false [A(1), A(2)] | ~A(1) ~A(2) | ~A(10) ~A(11) 
+enums 2 2 2: c ~A(1) !! false [A(110), A(2)] | ~A(110) ~A(2) | ~A(10) ~A(11) 
+enums 2 2 3: c ~A(1) !! false [A(110), A(2)] | ~A(110) ~A(2) | ~A(10) ~A(11) 
+enums 2 2 4: c ~A(1) c ~A(2) !! false [A(110), A(111)] | ~A(110) ~A(111) | ~A(10) ~A(11) 
+enums 2 2 5: c ~A(1) c ~A(2) true [A(110), A(111)] | ~A(110) ~A(111) | ~A(10) ~A(11) 
+linked 3 1 1: !! false [D(1), D(2), D(3)] | ~1 ~2 ~3 | ~10 
+linked 3 1 2: c10 ~1 !! false [D(110), D(2), D(3)] | ~110 ~2 ~3 | ~10 
+linked 3 1 3: c10 ~1 ~3 !! false [D(110), D(2)] | ~110 ~2 | ~10 
+linked 3 1 4: c10 ~1 ~3 ~2 !! false [D(110)] | ~110 | ~10 
+linked 3 1 5: c10 ~1 ~3 ~2 true [D(110)] | ~110 | ~10 
+linked 1 3 1: !! false [D(1)] | ~1 | ~10 ~11 ~12 
+linked 1 3 2: c10 ~1 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+linked 1 3 3: c10 ~1 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+linked 1 3 4: c10 ~1 c11 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 ~12 
+linked 1 3 5: c10 ~1 c11 c12 true [D(110), D(111), D(112)] | ~110 ~111 ~112 | ~10 ~11 ~12 
+linked 2 2 1: !! false [D(1), D(2)] | ~1 ~2 | ~10 ~11 
+linked 2 2 2: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+linked 2 2 3: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+linked 2 2 4: c10 ~1 c11 ~2 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+linked 2 2 5: c10 ~1 c11 ~2 true [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+deque 3 1 1: ~1 !! ~2 ~3 false [] | | ~10 
+deque 3 1 2: ~1 ~2 !! ~3 false [] | | ~10 
+deque 3 1 3: ~1 ~2 ~3 !! false [] | | ~10 
+deque 3 1 4: ~1 ~2 ~3 !! false [] | | ~10 
+deque 3 1 5: ~1 ~2 ~3 c10 true [D(110)] | ~110 | ~10 
+deque 1 3 1: ~1 !! false [] | | ~10 ~11 ~12 
+deque 1 3 2: ~1 !! false [] | | ~10 ~11 ~12 
+deque 1 3 3: ~1 c10 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+deque 1 3 4: ~1 c10 c11 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 ~12 
+deque 1 3 5: ~1 c10 c11 c12 true [D(110), D(111), D(112)] | ~110 ~111 ~112 | ~10 ~11 ~12 
+deque 2 2 1: ~1 !! ~2 false [] | | ~10 ~11 
+deque 2 2 2: ~1 ~2 !! false [] | | ~10 ~11 
+deque 2 2 3: ~1 ~2 !! false [] | | ~10 ~11 
+deque 2 2 4: ~1 ~2 c10 !! false [D(110)] | ~110 | ~10 ~11 
+deque 2 2 5: ~1 ~2 c10 c11 true [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+boxed 3 1 1: !! false [D(1), D(2), D(3)] | ~1 ~2 ~3 | ~10 
+boxed 3 1 2: c10 ~1 !! ~2 ~3 false [D(110)] | ~110 | ~10 
+boxed 3 1 3: c10 ~1 ~2 !! ~3 false [D(110)] | ~110 | ~10 
+boxed 3 1 4: c10 ~1 ~2 ~3 !! false [D(110)] | ~110 | ~10 
+boxed 3 1 5: c10 ~1 ~2 ~3 true [D(110)] | ~110 | ~10 
+boxed 1 3 1: !! false [D(1)] | ~1 | ~10 ~11 ~12 
+boxed 1 3 2: c10 !! ~110 false [D(1)] | ~1 | ~10 ~11 ~12 
+boxed 1 3 3: c10 c11 !! ~110 ~111 false [D(1)] | ~1 | ~10 ~11 ~12 
+boxed 1 3 4: c10 c11 c12 ~1 !! false [D(110), D(111), D(112)] | ~110 ~111 ~112 | ~10 ~11 ~12 
+boxed 1 3 5: c10 c11 c12 ~1 true [D(110), D(111), D(112)] | ~110 ~111 ~112 | ~10 ~11 ~12 
+boxed 2 2 1: !! false [D(1), D(2)] | ~1 ~2 | ~10 ~11 
+boxed 2 2 2: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+boxed 2 2 3: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+boxed 2 2 4: c10 ~1 c11 ~2 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+boxed 2 2 5: c10 ~1 c11 ~2 true [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+option 3 1 1: !! false None | | ~A(10) 
+option 3 1 2: c true Some(A(110)) | ~A(110) | ~A(10) 
+option 1 3 1: ~A(1) !! false None | | 
+option 1 3 2: ~A(1) true None | | 
+option 2 2 1: !! false Some(A(1)) | ~A(1) | ~A(10) 
+option 2 2 2: c ~A(1) !! false Some(A(110)) | ~A(110) | ~A(10) 
+option 2 2 3: c ~A(1) true Some(A(110)) | ~A(110) | ~A(10) 
+options 3 1 1: ~2 !! ~3 false [Some(D(1))] | ~1 | ~10 
+options 3 1 2: ~2 ~3 !! false [Some(D(1))] | ~1 | ~10 
+options 3 1 3: ~2 ~3 !! false [Some(D(1))] | ~1 | ~10 
+options 3 1 4: ~2 ~3 c10 ~1 !! false [Some(D(110))] | ~110 | ~10 
+options 3 1 5: ~2 ~3 c10 ~1 true [Some(D(110))] | ~110 | ~10 
+options 1 3 1: !! false [Some(D(1))] | ~1 | ~10 ~11 ~12 
+options 1 3 2: c10 ~1 !! false [Some(D(110))] | ~110 | ~10 ~11 ~12 
+options 1 3 3: c10 ~1 !! false [Some(D(110))] | ~110 | ~10 ~11 ~12 
+options 1 3 4: c10 ~1 c11 !! false [Some(D(110)), Some(D(111))] | ~110 ~111 | ~10 ~11 ~12 
+options 1 3 5: c10 ~1 c11 c12 true [Some(D(110)), Some(D(111)), Some(D(112))] | ~110 ~111 ~112 | ~10 ~11 ~12 
+options 2 2 1: !! false [Some(D(1)), Some(D(2))] | ~1 ~2 | ~10 ~11 
+options 2 2 2: c10 ~1 !! false [Some(D(110)), Some(D(2))] | ~110 ~2 | ~10 ~11 
+options 2 2 3: c10 ~1 !! false [Some(D(110)), Some(D(2))] | ~110 ~2 | ~10 ~11 
+options 2 2 4: c10 ~1 c11 ~2 !! false [Some(D(110)), Some(D(111))] | ~110 ~111 | ~10 ~11 
+options 2 2 5: c10 ~1 c11 ~2 true [Some(D(110)), Some(D(111))] | ~110 ~111 | ~10 ~11 
+dyn 3 1 1: ~2 !! ~3 false [D(1)] | ~1 | ~10 
+dyn 3 1 2: ~2 ~3 !! false [D(1)] | ~1 | ~10 
+dyn 3 1 3: ~2 ~3 !! false [D(1)] | ~1 | ~10 
+dyn 3 1 4: ~2 ~3 c10 ~1 !! false [D(110)] | ~110 | ~10 
+dyn 3 1 5: ~2 ~3 c10 ~1 true [D(110)] | ~110 | ~10 
+dyn 1 3 1: !! false [D(1)] | ~1 | ~10 ~11 ~12 
+dyn 1 3 2: c10 ~1 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+dyn 1 3 3: c10 ~1 !! false [D(110)] | ~110 | ~10 ~11 ~12 
+dyn 1 3 4: c10 ~1 c11 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 ~12 
+dyn 1 3 5: c10 ~1 c11 c12 true [D(110), D(111), D(112)] | ~110 ~111 ~112 | ~10 ~11 ~12 
+dyn 2 2 1: !! false [D(1), D(2)] | ~1 ~2 | ~10 ~11 
+dyn 2 2 2: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+dyn 2 2 3: c10 ~1 !! false [D(110), D(2)] | ~110 ~2 | ~10 ~11 
+dyn 2 2 4: c10 ~1 c11 ~2 !! false [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+dyn 2 2 5: c10 ~1 c11 ~2 true [D(110), D(111)] | ~110 ~111 | ~10 ~11 
+cells 3 1 1: ~A(2) !! ~A(3) false [RefCell { value: A(1) }] | ~A(1) | ~A(10) 
+cells 3 1 2: ~A(2) ~A(3) !! false [RefCell { value: A(1) }] | ~A(1) | ~A(10) 
+cells 3 1 3: ~A(2) ~A(3) !! false [RefCell { value: A(1) }] | ~A(1) | ~A(10) 
+cells 3 1 4: ~A(2) ~A(3) c ~A(1) !! false [RefCell { value: A(110) }] | ~A(110) | ~A(10) 
+cells 3 1 5: ~A(2) ~A(3) c ~A(1) true [RefCell { value: A(110) }] | ~A(110) | ~A(10) 
+cells 1 3 1: !! false [RefCell { value: A(1) }] | ~A(1) | ~A(10) ~A(11) ~A(12) 
+cells 1 3 2: c ~A(1) !! false [RefCell { value: A(110) }] | ~A(110) | ~A(10) ~A(11) ~A(12) 
+cells 1 3 3: c ~A(1) !! false [RefCell { value: A(110) }] | ~A(110) | ~A(10) ~A(11) ~A(12) 
+cells 1 3 4: c ~A(1) c !! false [RefCell { value: A(110) }, RefCell { value: A(111) }] | ~A(110) ~A(111) | ~A(10) ~A(11) ~A(12) 
+cells 1 3 5: c ~A(1) c c true [RefCell { value: A(110) }, RefCell { value: A(111) }, RefCell { value: A(112) }] | ~A(110) ~A(111) ~A(112) | ~A(10) ~A(11) ~A(12) 
+cells 2 2 1: !! false [RefCell { value: A(1) }, RefCell { value: A(2) }] | ~A(1) ~A(2) | ~A(10) ~A(11) 
+cells 2 2 2: c ~A(1) !! false [RefCell { value: A(110) }, RefCell { value: A(2) }] | ~A(110) ~A(2) | ~A(10) ~A(11) 
+cells 2 2 3: c ~A(1) !! false [RefCell { value: A(110) }, RefCell { value: A(2) }] | ~A(110) ~A(2) | ~A(10) ~A(11) 
+cells 2 2 4: c ~A(1) c ~A(2) !! false [RefCell { value: A(110) }, RefCell { value: A(111) }] | ~A(110) ~A(111) | ~A(10) ~A(11) 
+cells 2 2 5: c ~A(1) c ~A(2) true [RefCell { value: A(110) }, RefCell { value: A(111) }] | ~A(110) ~A(111) | ~A(10) ~A(11) 
+nested 3 1 1: ~2 !! ~3 false [[D(1)]] | ~1 | ~10 
+nested 3 1 2: ~2 ~3 !! false [[D(1)]] | ~1 | ~10 
+nested 3 1 3: ~2 ~3 !! false [[D(1)]] | ~1 | ~10 
+nested 3 1 4: ~2 ~3 c10 ~1 !! false [[D(110)]] | ~110 | ~10 
+nested 3 1 5: ~2 ~3 c10 ~1 true [[D(110)]] | ~110 | ~10 
+nested 1 3 1: !! false [[D(1)]] | ~1 | ~10 ~11 ~12 
+nested 1 3 2: c10 ~1 !! false [[D(110)]] | ~110 | ~10 ~11 ~12 
+nested 1 3 3: c10 ~1 !! false [[D(110)]] | ~110 | ~10 ~11 ~12 
+nested 1 3 4: c10 ~1 c11 !! false [[D(110), D(111)]] | ~110 ~111 | ~10 ~11 ~12 
+nested 1 3 5: c10 ~1 c11 c12 true [[D(110), D(111), D(112)]] | ~110 ~111 ~112 | ~10 ~11 ~12 
+nested 2 2 1: !! false [[D(1), D(2)]] | ~1 ~2 | ~10 ~11 
+nested 2 2 2: c10 ~1 !! false [[D(110), D(2)]] | ~110 ~2 | ~10 ~11 
+nested 2 2 3: c10 ~1 !! false [[D(110), D(2)]] | ~110 ~2 | ~10 ~11 
+nested 2 2 4: c10 ~1 c11 ~2 !! false [[D(110), D(111)]] | ~110 ~111 | ~10 ~11 
+nested 2 2 5: c10 ~1 c11 ~2 true [[D(110), D(111)]] | ~110 ~111 | ~10 ~11 
+result 3 1 1: !! false Err(D(1)) | ~1 | ~A(10) 
+result 3 1 2: c ~1 !! false Ok(A(110)) | ~A(110) | ~A(10) 
+result 3 1 3: c ~1 true Ok(A(110)) | ~A(110) | ~A(10) 
+result 1 3 1: !! false Ok(A(1)) | ~A(1) | ~10 
+result 1 3 2: c10 ~A(1) !! false Err(D(110)) | ~110 | ~10 
+result 1 3 3: c10 ~A(1) true Err(D(110)) | ~110 | ~10 
+result 2 2 1: !! false Ok(A(1)) | ~A(1) | ~A(10) 
+result 2 2 2: c ~A(1) !! false Ok(A(110)) | ~A(110) | ~A(10) 
+result 2 2 3: c ~A(1) true Ok(A(110)) | ~A(110) | ~A(10) 
+heap 3 1 1: true [10] | | 
+heap 1 3 1: true [12, 11, 10] | | 
+heap 2 2 1: true [11, 10] | | 
+map 3 1 1: !! false {1: D(1), 2: D(2), 3: D(3)} | ~1 ~2 ~3 | ~10 
+map 3 1 2: c10 ~1 !! ~2 ~3 false {10: D(110)} | ~110 | ~10 
+map 3 1 3: c10 ~1 ~2 !! ~3 false {10: D(110)} | ~110 | ~10 
+map 3 1 4: c10 ~1 ~2 ~3 !! false {10: D(110)} | ~110 | ~10 
+map 3 1 5: c10 ~1 ~2 ~3 true {10: D(110)} | ~110 | ~10 
+map 1 3 1: !! false {1: D(1)} | ~1 | ~10 ~11 ~12 
+map 1 3 2: c10 !! ~110 false {1: D(1)} | ~1 | ~10 ~11 ~12 
+map 1 3 3: c10 c11 !! ~110 ~111 false {1: D(1)} | ~1 | ~10 ~11 ~12 
+map 1 3 4: c10 c11 c12 ~1 !! false {10: D(110), 11: D(111), 12: D(112)} | ~110 ~111 ~112 | ~10 ~11 ~12 
+map 1 3 5: c10 c11 c12 ~1 true {10: D(110), 11: D(111), 12: D(112)} | ~110 ~111 ~112 | ~10 ~11 ~12 
+map 2 2 1: !! false {1: D(1), 2: D(2)} | ~1 ~2 | ~10 ~11 
+map 2 2 2: c10 !! ~110 false {1: D(1), 2: D(2)} | ~1 ~2 | ~10 ~11 
+map 2 2 3: c10 c11 ~1 !! ~2 false {10: D(110), 11: D(111)} | ~110 ~111 | ~10 ~11 
+map 2 2 4: c10 c11 ~1 ~2 !! false {10: D(110), 11: D(111)} | ~110 ~111 | ~10 ~11 
+map 2 2 5: c10 c11 ~1 ~2 true {10: D(110), 11: D(111)} | ~110 ~111 | ~10 ~11 
+one 3 1 1: !! false A(1) | ~A(1) | ~A(10) 
+one 3 1 2: c ~A(1) !! false A(110) | ~A(110) | ~A(10) 
+one 3 1 3: c ~A(1) true A(110) | ~A(110) | ~A(10) 
+one 1 3 1: !! false A(1) | ~A(1) | ~A(10) 
+one 1 3 2: c ~A(1) !! false A(110) | ~A(110) | ~A(10) 
+one 1 3 3: c ~A(1) true A(110) | ~A(110) | ~A(10) 
+one 2 2 1: !! false A(1) | ~A(1) | ~A(10) 
+one 2 2 2: c ~A(1) !! false A(110) | ~A(110) | ~A(10) 
+one 2 2 3: c ~A(1) true A(110) | ~A(110) | ~A(10) 
+struct 3 1 1: !! false D(1) | ~1 | ~10 
+struct 3 1 2: c10 ~1 !! false D(110) | ~110 | ~10 
+struct 3 1 3: c10 ~1 true D(110) | ~110 | ~10 
+struct 1 3 1: !! false D(1) | ~1 | ~10 
+struct 1 3 2: c10 ~1 !! false D(110) | ~110 | ~10 
+struct 1 3 3: c10 ~1 true D(110) | ~110 | ~10 
+struct 2 2 1: !! false D(1) | ~1 | ~10 
+struct 2 2 2: c10 ~1 !! false D(110) | ~110 | ~10 
+struct 2 2 3: c10 ~1 true D(110) | ~110 | ~10 
+tuple 3 1 1: !! false (D(1), A(1)) | ~1 ~A(1) | ~10 ~A(10) 
+tuple 3 1 2: c10 !! ~110 false (D(1), A(1)) | ~1 ~A(1) | ~10 ~A(10) 
+tuple 3 1 3: c10 c ~1 !! ~A(1) false (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 3 1 4: c10 c ~1 ~A(1) !! false (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 3 1 5: c10 c ~1 ~A(1) true (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 1 3 1: !! false (D(1), A(1)) | ~1 ~A(1) | ~10 ~A(10) 
+tuple 1 3 2: c10 !! ~110 false (D(1), A(1)) | ~1 ~A(1) | ~10 ~A(10) 
+tuple 1 3 3: c10 c ~1 !! ~A(1) false (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 1 3 4: c10 c ~1 ~A(1) !! false (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 1 3 5: c10 c ~1 ~A(1) true (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 2 2 1: !! false (D(1), A(1)) | ~1 ~A(1) | ~10 ~A(10) 
+tuple 2 2 2: c10 !! ~110 false (D(1), A(1)) | ~1 ~A(1) | ~10 ~A(10) 
+tuple 2 2 3: c10 c ~1 !! ~A(1) false (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 2 2 4: c10 c ~1 ~A(1) !! false (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 
+tuple 2 2 5: c10 c ~1 ~A(1) true (D(110), A(110)) | ~110 ~A(110) | ~10 ~A(10) 

@@ -57,8 +57,8 @@ module Rust
     end
 
     # One by one, so that the list has those that were cloned before one panicked.
-    def extend_from_within(range) = @x.slice_at(range).to_a.dup.each { |v| @x << v.deep_dup } && nil
-    def extend_from_slice(items) = items.to_a.dup.each { |v| @x << v.deep_dup } && nil
+    def extend_from_within(range, &) = extend_from_slice(@x.slice_at(range), &)
+    def extend_from_slice(items) = items.to_a.dup.each { |v| @x << (block_given? ? yield(v) : v.deep_dup) } && nil
 
     def dedup = dedup_by { |a, b| Rust.eq(a, b) }
     def dedup_by_key(&f) = dedup_by { |a, b| same_key?(a, b, &f) }

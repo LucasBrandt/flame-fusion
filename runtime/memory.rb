@@ -267,16 +267,30 @@ module Rust
   end
 
   # What such a Box is: like Rust's, it stays the same one wherever it goes.
-  class Held < Cell
-    def v = @v
-    def stands_in? = true
+  module HeldWays
     def deep_dup = Held.new(v.deep_dup)
-    def dup_parts(parts, how) = Held.new(Rust.dup_parts(v, parts[0], how))
-    def bit_dup = Held.new(v.bit_dup)
     def ==(other) = v == Rust.deref(other)
     def <=>(other) = v <=> Rust.deref(other)
     def fmt_debug(f) = f.fmt(v, "?")
+  end
+
+  class Held < Cell
+    include HeldWays
+    def v = @v
+    def stands_in? = true
+    def dup_parts(parts, how) = Held.new(Rust.dup_parts(v, parts[0], how))
+    def bit_dup = Held.new(v.bit_dup)
     def move_out(_) = v.tap { self.v = nil }
+
+    # `impl Clone for Box<Mine>` is what `name` does, but only for those: the Boxes of others have the usual `deep_dup`.
+    def self.only(type, usual, name)
+      own = instance_method(name)
+      ways = (@only ||= {})[usual] ||= [].tap do |all|
+        was = [HeldWays, superclass].find { |m| m.method_defined?(usual) }&.instance_method(usual)
+        define_method(usual) { |*args, &f| (all.find { |t, _| v.is_a?(t) }&.last || was).bind_call(self, *args, &f) }
+      end
+      ways << [type, own]
+    end
   end
 
   class << self
@@ -3388,7 +3402,7 @@ module Rust
     # The number in a Box, which Ruby keeps where the Box itself would be.
     def box_ptr(at, type)
       mem = at.mem
-      inner = Mem.at_key(mem, at.at) { Mem.new(type.size, type.align, mem).tap { |m| m.slots[0] = [type, Ref.new(-> { at.v }, ->(x) { at.v = x })] } }
+      inner = Mem.at_key(mem, at.at) { Mem.new(type.is_a?(DynType) ? nil : type.size, type.align, mem).tap { |m| m.slots[0] = [type, Ref.new(-> { at.v }, ->(x) { at.v = x })] } }
       Ptr.new(inner, 0, type)
     end
 

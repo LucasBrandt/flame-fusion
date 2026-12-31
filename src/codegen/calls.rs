@@ -372,11 +372,17 @@ impl Gen {
             return None;
         }
         let text = all.join(" ");
+        // The list itself, and not `list.tidy`, which only drops what goes.
+        let first = strip_parens(&all[0]);
+        let at = first.rfind(".tidy").filter(|i| kind == ":items" && (first.ends_with(".tidy") || first[*i..].starts_with(".tidy(") && first.ends_with(')'))).unwrap_or(first.len());
         let names: Vec<String> = (0..all.len()).map(|i| free_name(&format!("x{}", i), &text)).collect();
         self.moves_about = true;
-        let done = call(self, names.clone());
+        let mut inside = names.clone();
+        inside[0].push_str(&first[at..]);
+        let done = call(self, inside);
         self.moves_about = false;
-        let values: Vec<String> = all.iter().map(|a| strip_parens(a)).collect();
+        let mut values: Vec<String> = all.iter().map(|a| strip_parens(a)).collect();
+        values[0].truncate(at);
         Some(format!("Rust::Mem.staying({}, {}, {}, {}) {{ |{}| {} }}", self.type_ref(&of), kind, count, values.join(", "), names.join(", "), done))
     }
 
@@ -634,21 +640,27 @@ impl Gen {
                 return format!("Rust.clamp({}, {})", x, rest.join(", "));
             }
         }
+        if !sig.user && (sig.name == "clone_from_slice" || sig.name == "fill" && sig.owner == "Vec") {
+            let list = peel(unborrowed(&self.cx.exact(&callee.self_ty)));
+            let of = if sig.name == "fill" { self.refreshing(&payload(&list)[0]).map(|_| ()) } else { Some(()) };
+            if let Some(how) = of.and_then(|_| self.refreshing(&list)) {
+                return format!("Rust.{}({}, {}, {})", if sig.name == "fill" { "refresh_all" } else { "refresh_slice" }, recv, args[0], how);
+            }
+        }
         if sig.name == "clone_from" && !sig.user && matches!(self.cx.exact(&callee.self_ty), Ty::Ref(_)) {
             return format!("{}.v = {}", atom(recv), args[0]); // `Clone::clone_from(&mut r, &s)`, of two references
         }
         if sig.name == "clone_from" && !sig.user {
             let t = replaceable(strip(&callee.self_ty), || true);
-            let found = if self.own_clone_from.contains(&con_name(&t)) { self.cx.callee(&t, "clone_from", &Vec::new()) } else { None };
+            let whole = unborrowed(&self.cx.exact(&callee.self_ty)).clone();
+            let found = if !is_mark(&whole, "Pin") && self.own_clone_from.contains(&con_name(&t)) { self.cx.callee(&t, "clone_from", &Vec::new()) } else { None };
             if let Some(c) = found {
                 return if self.uses_me(&c) { format!("{}.v.{}({}, {})", atom(recv), self.name_ref(&c), recv, args[0]) } else { format!("{}.{}({})", atom(recv), self.name_ref(&c), args[0]) };
             }
-            if self.asks_clone_from(&t) {
-                self.check_refresh(&t);
-                let deque = if ["VecDeque", "HashMap", "HashSet"].contains(&con_name(&t).as_str()) { ", true" } else { "" };
-                return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}{})", recv, args[0], deque) } else { format!("{}.v = Rust.refresh({}.v, {})", atom(recv), atom(recv), args[0]) };
+            if let Some(how) = self.refreshing(&whole) {
+                return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}, {})", recv, args[0], how) } else { format!("Rust.refresh_in({}, {}, {})", recv, args[0], how) };
             }
-            let copy = self.dup_with(&args[0], &t, "deep_dup");
+            let copy = self.dup_with(&args[0], if leads_to_held(&peel(&whole)) { &whole } else { &t }, "deep_dup");
             if self.needs_drop(&t) {
                 return format!("Rust.{}({}, {})", if self.kind(&t) == Kind::InPlace { "overwrite" } else { "reset" }, recv, copy);
             }
@@ -879,6 +891,10 @@ impl Gen {
     pub(super) fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
         self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
+        if sig.name == "type_id" && sig.owner == "Any" {
+            let t = strip_ref(&self.cx.exact(&c.self_ty));
+            return if is_dyn(&t) && unboxed(&t).is_none() { format!("{}.type_id", atom(recv)) } else { self.type_id(&t) };
+        }
         if let Some(tr) = sig.name.strip_prefix("fmt_").filter(|tr| sig.owner == "Any" && FORMATS.contains(tr)) {
             self.formats_as(tr, &c.self_ty);
         }
@@ -1049,7 +1065,7 @@ impl Gen {
             }
             if sig.owner == "Option" && sig.name == "from" {
                 let given = c.args[c.args.len() - 1].clone();
-                if con_name(&given) == "Option" {
+                if con_name(&given) == "Option" && (is_borrow(&given) || show(&peel(&given)) == show(&peel(ret))) {
                     let suffix = match find_mut(ret) {
                         Some(t) if self.kind(&t) == Kind::Value => ".as_mut_ref",
                         Some(_) => ".v",
@@ -1342,7 +1358,7 @@ impl Gen {
                         }
                         self.check_known(&sig, args, None, e.line);
                         self.watch_tree(&sig, &out, e.line);
-                        if sig.owner == "Rc" && sig.name == "from" && !sig.user && con_name(&self.own_ty(&args[0])) == "Rc" {
+                        if sig.owner == "Rc" && sig.name == "from" && !sig.user && is_con(&self.own_ty(&args[0]), "Rc") && is_con(&strip(&payload(&self.own_ty(&args[0]))[0]), "str") && is_slice(&strip(&payload(&out)[0])) {
                             // Rc<str> to Rc<[u8]>
                             return format!("{}.as_bytes", atom(&self.val(&args[0])));
                         }
@@ -1444,7 +1460,11 @@ impl Gen {
                     let own = con_name(&c.self_ty);
                     let leads = self.cx.is_user(&holder) && self.cx.is_user(&own) && !is_dyn(&c.self_ty) && self.cx.deref_step(&strip_ref(&have)).is_some();
                     let held = (leads || is_guard(&holder) || ["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && holder != own;
-                    let recv = if sig.user && !held { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
+                    // (`Hasher::write_u8(r, 1)` with a `&mut Box<dyn Hasher>`: the Box can be replaced, so that is a cell with the object in it.)
+                    let in_cell = sig.self_kind == SelfKind::Mut && !twice && matches!(&have, Ty::RefMut(x) if is_dyn(&peel(x)) && is_boxed_dyn(x));
+                    let recv = if sig.user && !held && in_cell {
+                        self.step(recv, &have)
+                    } else if sig.user && !held { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
                     return self.call_path(&c, &recv, &have, &vals, &out, e.line);
                 }
                 if let Some(c) = self.cx.value_ctor(&p.canon) {
@@ -1526,7 +1546,7 @@ impl Gen {
     pub(super) fn range_lit(&mut self, lo: Option<String>, hi: Option<String>, incl: bool, t: &Ty) -> String {
         let item = payload(t).first().map(|t| con_name(t)).unwrap_or("usize".to_string());
         let dots = if incl { ".." } else { "..." };
-        if self.needs_drop(t) {
+        if self.needs_drop(t) || self.inside("trait object", t, &|_| true, &|x| is_dyn(&peel(x))) {
             let or_nil = |x: Option<String>| x.unwrap_or("nil".to_string());
             return format!("Rust::Span.new({}, {}, {})", or_nil(lo), or_nil(hi), !incl);
         }

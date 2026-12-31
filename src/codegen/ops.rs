@@ -515,7 +515,8 @@ impl Gen {
             }
         }
         let (from, to) = (&peel(from), &peel(to));
-        if leads_to_held(from) {
+        // (But `From<T> for Rc<T>` puts it in there as it is.)
+        if leads_to_held(from) && payload(to).first().is_none_or(|t| peel(t) != *from) {
             let s = self.step(s.to_string(), from);
             let inside = unmark(from).unwrap_or(strip_ref(from));
             return self.convert(&s, &self.cx.full(&inside), to, line);
@@ -570,16 +571,27 @@ impl Gen {
         if let Some(copy) = self.owned_list(&s, from, to) {
             s = copy;
         }
+        // `From<T> for Rc<T>`, also if that T is an Arc.
+        let deep = |t: &Ty| {
+            let (mut n, mut t) = (0, t.clone());
+            while con_name(&t) == name {
+                n += 1;
+                let Some(inside) = payload(&t).first().cloned() else { break };
+                t = peel(&inside);
+            }
+            n
+        };
+        let around = deep(to) > deep(from);
         match name.as_str() {
             "String" => format!("Rust.string({})", s),
             "f64" => format!("{}.to_f", atom(&s)),
             "f32" => format!("{}.f32", atom(&s)),
             "char" if have == "u8" => format!("Rust.char({})", s),
-            "Option" if have != "Option" => format!("Some[{}]", s),
-            "Poll" if have != "Poll" => format!("Rust::Poll::Ready[{}]", s),
+            "Option" if around => format!("Some[{}]", s),
+            "Poll" if around => format!("Rust::Poll::Ready[{}]", s),
             "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
-            "Cell" | "RefCell" | "UnsafeCell" | "Mutex" | "RwLock" if have != name => format!("Rust::{}.new({})", name, s),
-            "OnceCell" | "OnceLock" if have != name => format!("Rust::{}.new(Some[{}])", name, s),
+            "Cell" | "RefCell" | "UnsafeCell" | "Mutex" | "RwLock" if around => format!("Rust::{}.new({})", name, s),
+            "OnceCell" | "OnceLock" if around => format!("Rust::{}.new(Some[{}])", name, s),
             "Rc" if have == "std::CString" || have == "std::CStr" => {
                 let mut own = s;
                 for (t, way) in [("std::CStr", "to_owned"), ("std::CString", "into_boxed_c_str")] {
@@ -590,7 +602,7 @@ impl Gen {
                 }
                 format!("Rust::Rc.new({})", own)
             }
-            "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
+            "Rc" if around => format!("Rust::Rc.new({})", s),
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
             "Array" if have == "tuple" => format!("{}.to_a", atom(&s)),
             "tuple" if have == "Array" => format!("Tuple.new({})", s),

@@ -267,11 +267,77 @@ impl Gen {
         format!("def \u{1}{}\u{2}\n{}\n{}end", id, indent(&body), undo)
     }
 
-    // `Rust.refresh` asks what it finds for a `clone_from`, and knows only the usual ways to clone.
-    pub(super) fn check_refresh(&mut self, t: &Ty) {
-        if self.dup_parts(t).is_some() {
-            die(self.line, &format!("`clone_from` of a `{}`, with a Clone of a Box or a reference in it, is not supported", show(t)));
+    // What runtime/refresh.rb has to know for a `clone_from` of such a type. None if that is a clone, and then the old value is dropped.
+    pub(super) fn refreshing(&mut self, t: &Ty) -> Option<String> {
+        if self.own_clone_from.is_empty() && self.own_clones.is_empty() {
+            return None;
         }
+        self.refresh_plan(&self.cx.exact(t))
+    }
+
+    fn refresh_plan(&mut self, t: &Ty) -> Option<String> {
+        let Ty::Con(n, args) = t else { return None };
+        if (n == "Box" || n == HELD) && unmark(&args[0]).is_none() && self.own_clone_from.contains(&con_name(&args[0])) {
+            // (`impl Clone for Box<Mine>`)
+            if let Some(c) = self.cx.callee(&con1("Box", args[0].clone()), "clone_from", &Vec::new()).filter(|c| self.cx.sigs[c.sig].user) {
+                return Some(self.own_plan(&c, n == HELD));
+            }
+        }
+        if n == "Box" || n == HELD {
+            if is_slice(&args[0]) {
+                return self.refresh_node("boxed", t, &payload(&args[0]));
+            }
+            let inside = self.refresh_plan(&args[0])?;
+            return Some(if n == HELD && inside.starts_with("[:own_box") { format!("[:held, true, true, {}]", inside) } else { inside });
+        }
+        if self.own_clone_from.contains(n) {
+            let c = self.cx.callee(t, "clone_from", &Vec::new())?;
+            return Some(self.own_plan(&c, false));
+        }
+        match n.as_str() {
+            // (Only a `Box<[T]>` has a Clone, whatever became of the Box.)
+            "Vec" | "Array" => self.refresh_node(if is_slice(t) { "boxed" } else { "list" }, t, args),
+            "LinkedList" => self.refresh_node("linked", t, args),
+            "BinaryHeap" => self.refresh_node("heap", t, args),
+            "VecDeque" | "HashMap" | "HashSet" => self.refresh_node("afresh", t, args),
+            "Option" | "Reverse" | "Result" => self.refresh_node("one", t, args),
+            "RefCell" => self.refresh_node("cell", t, args),
+            "Cow" => {
+                let inside = if is_slice(&args[0]) { con1("Vec", payload(&args[0])[0].clone()) } else { args[0].clone() };
+                self.refresh_node("cow", t, &vec![inside])
+            }
+            _ => None,
+        }
+    }
+
+    // `kept`: it is that of a Box that is an object of its own.
+    fn own_plan(&mut self, c: &Callee, kept: bool) -> String {
+        let (name, by_place) = (self.name_ref(c), self.uses_me(c));
+        format!("[:own{}, true, true, :{}, {}]", if kept { "_box" } else { "" }, name, by_place)
+    }
+
+    fn refresh_node(&mut self, kind: &str, t: &Ty, inside: &[Ty]) -> Option<String> {
+        let many = !["one", "cell", "cow"].contains(&kind);
+        let plans: Vec<Option<String>> = inside.iter().map(|x| self.refresh_plan(x)).collect();
+        if plans.iter().all(|p| p.is_none()) && !(many && inside.iter().any(|x| self.is_heard_cloning(x))) {
+            return None;
+        }
+        let mut node = format!("[:{}, {}", kind, self.copied_and_dropped(t));
+        for (plan, x) in plans.into_iter().zip(inside) {
+            let plan = plan.unwrap_or_else(|| format!("[:new, {}]", self.copied_and_dropped(x)));
+            node.push_str(&format!(", {}", plan));
+        }
+        Some(node + "]")
+    }
+
+    fn copied_and_dropped(&mut self, t: &Ty) -> String {
+        let all = || "true".to_string();
+        format!("{}, {}", self.dup_parts(t).unwrap_or_else(all), self.drop_parts(t).unwrap_or_else(all))
+    }
+
+    // Is there a Clone in it that the program wrote? (Of a Box, too.)
+    fn is_heard_cloning(&self, t: &Ty) -> bool {
+        self.inside("own clone", t, &|x| !is_borrow(x) && !is_con(x, "Rc") && !is_con(x, "Weak"), &|x| self.own_clones.contains(&con_name(&peel(x))))
     }
 
     // How to clone a `t` that has references inside: false for what stays shared, true for what does
@@ -322,11 +388,6 @@ impl Gen {
 
     // A second one of `s`, which is a `t`.
     pub(super) fn dup_with(&mut self, s: &str, t: &Ty, how: &str) -> String {
-        // Std copies a list of things that are Copy without asking any of them.
-        let how = match peel(t) {
-            Ty::Con(n, args) if (n == "Vec" || n == "Array") && self.clones_itself(&args[0]) => "bit_dup",
-            _ => how,
-        };
         match self.dup_parts(t).as_deref() {
             Some(parts) => self.dup_text(s, parts, how),
             None if scalar(t) => s.to_string(),
@@ -485,7 +546,7 @@ impl Gen {
         }
         match if self.clones { self.dup_parts(&self.cx.exact(&args[0])) } else { None } {
             Some(parts) => format!("{}.mine({})", atom(&s), parts),
-            None if (self.zips || !self.cx.is_copy(&args[0])) && !s.contains(".owning") => format!("{}.mine", atom(&s)),
+            None if self.zips || !self.cx.is_copy(&args[0]) || self.clones_itself(&args[0]) => format!("{}.mine", atom(&s)),
             None => s,
         }
     }
@@ -511,9 +572,9 @@ impl Gen {
         }
     }
 
-    // Items that notice when they are dropped, and that a plain `deep_dup` copies.
-    pub(super) fn dup_all(&mut self, item: &Ty) -> bool {
-        self.needs_drop(item) && self.dup_parts(item).is_none()
+    // Items that notice when they are cloned or dropped: a list that is to have more of them has those from before one panicked.
+    pub(super) fn copies_one_by_one(&mut self, item: &Ty) -> bool {
+        self.any_drop && self.needs_drop(item) || !self.own_clones.is_empty() && self.risky.contains("clone") && self.is_heard_cloning(item)
     }
 
     // Library calls that may throw away something droppable, held or given by value, go through
@@ -546,6 +607,9 @@ impl Gen {
         let list = ["clear", "truncate", "retain_back", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "resize", "resize_with", "fill", "fill_with"];
         let copies = name == "clone_from" || name == "clone_from_slice";
         let given = INSTEAD.contains(&name);
+        if copies && self.refreshing(recv_ty).is_some() || name == "fill" && payload(recv_ty).first().is_some_and(|t| self.refreshing(&t.clone()).is_some()) {
+            return None;
+        }
         let keyed = ["is_sorted_by_key", "binary_search_by_key", "dedup_by_key", "sort_by_cached_key"].contains(&name);
         let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
         let fits = match owner.as_str() {

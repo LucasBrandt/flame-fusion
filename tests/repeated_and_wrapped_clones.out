@@ -1,0 +1,128 @@
+v1 v1 ~1 [V(2), V(2)] ~2 ~2 true
+v2 ~2 [V(3)] ~3 true
+v3 v3 [V(4), V(4), V(3)] ~4 ~4 ~3 true
+v4 V(5) ~5 v4 V(5) ~5 ~4 true
+v5 v5 Some(V(6)) Some(V(6)) ~6 ~6 ~5 true
+v6 v6 [V(7), V(7), V(6)] ~7 ~7 ~6 true
+v7 v7 v7 [V(8), V(8), V(8)] ~8 ~8 ~8 ~7 true
+v8 v9 v9 v10 ~9 ~10 ~11 [V(8), V(9), V(10)] ~8 ~9 ~10 true
+v10 v10 ~10 [V(11), V(11)] ~11 ~11 true
+v11 ~12 v11 ~12 ~11 true
+P ~1 false
+P ~2 false
+P ~3 false
+P ~4 false
+P ~5 false
+P ~6 false
+P ~7 false
+P ~8 ~9 false
+P ~10 false
+P ~11 false
+v1 P ~1 ~2 false
+v2 ~2 [V(3)] ~3 true
+v3 P ~3 ~4 false
+v4 V(5) ~5 P ~4 false
+v5 P ~6 ~5 false
+v6 P ~6 ~7 false
+v7 P ~8 ~7 false
+v8 P ~9 ~8 ~9 false
+v10 P ~10 ~11 false
+v11 ~12 P ~11 false
+v1 v1 ~1 [V(2), V(2)] ~2 ~2 true
+v2 ~2 [V(3)] ~3 true
+v3 v3 [V(4), V(4), V(3)] ~4 ~4 ~3 true
+v4 V(5) ~5 v4 V(5) ~5 ~4 true
+v5 v5 Some(V(6)) Some(V(6)) ~6 ~6 ~5 true
+v6 v6 [V(7), V(7), V(6)] ~7 ~7 ~6 true
+v7 v7 P ~8 ~8 ~7 false
+v8 v9 P ~9 ~10 ~8 ~9 false
+v10 v10 ~10 [V(11), V(11)] ~11 ~11 true
+v11 ~12 v11 ~12 ~11 true
+v30 ManuallyDrop { value: V(31) }
+v30 ManuallyDrop { value: V(31) }
+v30 ManuallyDrop { value: V(31) }
+v30 [ManuallyDrop { value: V(31) }]
+v30 Some(ManuallyDrop { value: V(31) })
+v30 ManuallyDrop { value: V(31) }
+v30 ManuallyDrop { value: V(31) }
+v30 ManuallyDrop { value: V(31) }
+f30 ManuallyDrop { value: V(32) }
+~20 V(30)
+V(30)
+v30 ~20 V(31)
+f30 Reverse(V(32))
+v30 ~20 Included(V(31))
+v30 ~20 Ready(V(31))
+v30 ~20 (V(31), 2)
+v30 v31 ~20 ~21 V(31)..V(32)
+v30 ~20 OnceCell(V(31))
+v30 v31 ~20 (V(31), ManuallyDrop { value: V(32) })
+v31 (V(31), ManuallyDrop { value: V(32) })
+v30 RefCell { value: ManuallyDrop { value: V(31) } }
+v30 RefCell { value: ManuallyDrop { value: V(31) } }
+v30 ~20 RefCell { value: V(31) }
+V(2) V(1)
+V(1)
+ManuallyDrop { value: V(2) } ManuallyDrop { value: V(1) }
+ManuallyDrop { value: V(1) }
+v4 Mutex { data: ManuallyDrop { value: V(5) }, poisoned: false, .. }
+f4 ~4 Mutex { data: V(6), poisoned: false, .. }
+v4 v5 [ManuallyDrop { value: V(6) }]
+~6 ~2 ~1 ~30 ~31 ~30 ~31 ~30 ~31 ~30 ~31 ~31 ~32 ~30 ~31 ~30 ~31 ~30 ~31 ~30 ~32 ~30 ~31 ~30 x3 Some(X(4))
+x3 Some(X(4))
+Some(3)
+Some(3)
+3
+3
+4
+4
+x3 Included(X(4))
+x3 Included(X(4))
+x3 Some(X(4))
+x3 Some(X(4))
+x3 Included(X(4))
+x3 Included(X(4))
+x3 Included(X(4))
+x3 Included(X(4))
+[ManuallyDrop { value: "a" }, ManuallyDrop { value: "c" }, ManuallyDrop { value: "b" }]
+[1, 3, 2]
+[1, 3, 2]
+[ManuallyDrop { value: 1 }, ManuallyDrop { value: 3 }, ManuallyDrop { value: 2 }]
+[ManuallyDrop { value: 1 }, ManuallyDrop { value: 3 }, ManuallyDrop { value: 2 }]
+[ManuallyDrop { value: 1 }, ManuallyDrop { value: 3 }, ManuallyDrop { value: 2 }]
+[ManuallyDrop { value: 1 }, ManuallyDrop { value: 3 }, ManuallyDrop { value: 2 }]
+["a", "c", "b"]
+["a", "c", "b"] true
+[ManuallyDrop { value: "x" }, ManuallyDrop { value: "z" }, ManuallyDrop { value: "y" }]
+["x", "z", "y"] 2
+359
+359 359
+359
+5
+6
+4
+359
+v1 v2 v3 2
+1
+v1 v2 v3 1
+~9 9
+f2 Ok(W(4))
+f2 Ok(W(4))
+f2 f2 f2 f2 Ok(W(4))
+f2 Some(W(4))
+f2 ~2 [Some(W(4))]
+~4 [None]
+f2 Some(Some(W(4)))
+f2 Some(Some(W(4)))
+w2 ~1 Some(W(3))
+f2 RefCell { value: Some(W(4)) }
+f2 RefCell { value: Some(W(4)) }
+~2 ~4 ~2 ~3 ~2 ~4 ~2 ~4 E A(2)
+F B
+F B
+E E E A(2) A(2) A(2)
+E [A(2)]
+F [B]
+E E S { a: A(0), b: [A(0)] }
+F Some(B)
+E A(2)

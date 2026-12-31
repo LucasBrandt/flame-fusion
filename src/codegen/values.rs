@@ -651,6 +651,9 @@ impl Gen {
     // The part of `coerce` about trait objects: `want` is one, or leads to one.
     fn as_object(&mut self, mut s: String, have: &Ty, want: &Ty) -> String {
         self.keep_guard(have);
+        if con_name(&strip(want)).ends_with("Assign") && !self.cx.is_user_trait(&con_name(&strip(want))[4..]) {
+            die(self.line, &format!("a `{}` as a `{}` is not supported", show(&strip(have)), con_name(&strip(want))));
+        }
         if leads_on(&con_name(&strip(want))) {
             let from = con_name(&strip(have));
             if !leads_on(&from) && !is_guard(&from) && !["Rc", "Lazy", "Cow", "ManuallyDrop"].contains(&from.as_str()) {
@@ -883,6 +886,8 @@ impl Gen {
         }
         if name == "Iter" && con_name(&h) != "Iter" {
             let text = self.to_iter(&s, &h);
+            let by_next = matches!(want, Ty::RefMut(_)) && payload(&target).get(1).is_some_and(|x| is_con(x, "boxed"));
+            let text = if by_next { text.replacen("Rust.range_iter(", "Rust::SteppedRange.new(", 1) } else { text };
             // A `dyn Iterator` has nothing but `next`, `nth` and `size_hint` of what is in it.
             let hidden = (self.own_ways || self.found.is_known("held closures")) && matches!(want, Ty::Con(_, _)) && payload(&target).get(1).is_some_and(|x| is_con(x, "boxed"));
             return if hidden { format!("{}.boxed", text) } else { self.housed(text, &h) };
@@ -1139,7 +1144,8 @@ impl Gen {
             return s.to_string();
         }
         if n.starts_with("dyn ") {
-            return format!("Rust.iter({})", s);
+            // (Of a `dyn Tr` that is an Iterator, too, only `next`, `nth` and `size_hint` can be reached, as of a `dyn Iterator`.)
+            return format!("Rust.iter({}){}", s, if self.lends_iters() { ".boxed" } else { "" });
         }
         if n == "Rc" {
             return format!("{}.v.iter", atom(s));
@@ -1177,7 +1183,9 @@ impl Gen {
         if owned {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
             let room = if self.destructors { self.whose_room(t) } else { String::new() };
-            return self.owning(format!("{}.{}{}", atom(s), self.leaving(t), room), &con1("Iter", item));
+            let items = con1("Iter", item);
+            let text = self.keeping(format!("{}.{}{}", atom(s), self.leaving(t), room), &items);
+            return self.owning(text, &items);
         }
         let text = format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)));
         if matches!(t, Ty::Con(_, _)) && ["Vec", "Array", "VecDeque", "Option", "Result"].contains(&n.as_str()) { self.keeping(text, &con1("Iter", payload(t)[0].clone())) } else { text }
@@ -1469,7 +1477,7 @@ impl Gen {
         let mut held = Vec::new();
         for i in 0..last {
             let t = self.own_ty(es[i]);
-            if matches!(t, Ty::Con(_, _)) && self.needs_drop(&t) {
+            if (matches!(t, Ty::Con(_, _)) || matches!(t, Ty::Fn(_, _)) && !self.is_idle_code(es[i].id)) && self.needs_drop(&t) {
                 let tmp = self.temp();
                 self.on_exit(&tmp, &t);
                 texts[i] = format!("({} = {})", tmp, texts[i]);

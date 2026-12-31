@@ -377,6 +377,13 @@ impl Cx {
             }
         }
         self.loosen_extend(i.callee.sig, &res.recv, &mut i.params);
+        if prelude && sig.owner == "Vec" && (name == "join" || name == "connect") {
+            // What goes between lists is no `&str`, even if it leads to one.
+            let of = payload(&self.shallow(&res.recv)).first().cloned();
+            if of.is_some_and(|t| self.known(&t) && self.joined(&t).is_some_and(|t| !is_con(&t, "String"))) {
+                i.params[0] = self.fresh();
+            }
+        }
         self.check_args(args, &i.params);
         let r = i.ret;
         if prelude {
@@ -406,7 +413,7 @@ impl Cx {
                 Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
                 other => other,
             };
-            if is_own(&own) {
+            if is_own(&own) || is_mark(&own, "Pin") {
                 return own;
             }
         }
@@ -589,13 +596,30 @@ impl Cx {
             }
             "concat" | "join" | "connect" if owner == "Vec" => {
                 let out = self.fresh();
-                self.pending.push(Pending::Join(item, out.clone()));
+                let sep = args.first().map(|a| self.types[a.id].clone()).unwrap_or(unit());
+                self.pending.push(Pending::Join(item, sep, out.clone()));
                 self.solve_pending();
                 return out;
             }
             _ => {}
         }
         r
+    }
+
+    // What a list of these comes to: ["a", "b"].join(..) is a String, and [[1], [2]].join(..) a Vec.
+    pub(super) fn joined(&self, item: &Ty) -> Option<Ty> {
+        let mut t = strip(&self.shallow(item));
+        // What counts is what it borrows as: a `Cow<str>` and an `Rc<str>` are text too.
+        while let Ty::Con(n, args) = &t {
+            if n != "Cow" && n != "Rc" {
+                break;
+            }
+            t = strip(&self.shallow(&args[0]));
+        }
+        if let Some(lent) = self.lends_text(&t) {
+            t = strip(&lent);
+        }
+        if is_con(&t, "str") || is_con(&t, "String") { Some(con("String")) } else { self.item_of(&t).map(|i| con1("Vec", i)) }
     }
 
     // Is `r`, the result of this library call, an iterator that owns nothing worth dropping?
@@ -606,7 +630,7 @@ impl Cx {
         };
         let is_free = |t: &Ty| match self.shallow(t) {
             Ty::Con(n, a) if n == "Iter" => a.len() > 1 && is_con(&a[1], "borrowed"),
-            t if is_range(&t) => true,
+            t if is_range(&t) => payload(&t).iter().all(|x| matches!(self.shallow(x), Ty::Var(_)) || self.is_copy(x)),
             other => self.is_copy(&other) || is_con(&strip(&other), "str"),
         };
         if name == "splice" {

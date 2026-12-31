@@ -486,7 +486,7 @@ impl Gen {
         // Rust works out the new value before it looks at where to put it.
         let tmp = self.temp();
         let t = self.own_ty(b);
-        if self.destructors && may_quit(a, &self.risky) && matches!(t, Ty::Con(_, _)) && self.needs_drop(&t) {
+        if self.destructors && may_quit(a, &self.risky) && (matches!(t, Ty::Con(_, _)) || matches!(t, Ty::Fn(_, _)) && !self.is_idle_code(b.id)) && self.needs_drop(&t) {
             self.on_exit(&tmp, &t);
             self.operands.insert(tmp.clone());
             let v = format!("{} = {}", tmp, v);
@@ -509,7 +509,7 @@ impl Gen {
                 at = b;
             }
             let t = self.own_ty(x);
-            if self.cx.expect.get(&a.id).is_some_and(|want| *self.cx.root(want) != *self.cx.root(&self.cx.types[a.id]) && show(&self.cx.full(want)) != show(&self.ty(a))) {
+            if self.cx.expect.get(&a.id).is_some_and(|want| *self.cx.root(want) != *self.cx.root(&self.cx.types[a.id]) && show(&self.cx.full(want)) != show(&self.own_ty(a))) {
                 return None; // `mem::swap::<T>(&mut guard, ..)`, that is, `&mut *guard`
             }
             if !named(at) || !self.simple_place(x) || matches!(t, Ty::Ref(_) | Ty::RefMut(_)) || self.cx.low && self.kind(&t) != Kind::Value {

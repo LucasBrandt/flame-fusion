@@ -17,6 +17,8 @@
   dev/fuzz patterns 0 300  patterns, guards, let-else, breaks with values, temporaries of conditions: dev/fuzzers/patterns.py
   dev/fuzz formats 0 300   every flag of `{:..}` on all kinds of values, and what programs make of a Formatter: dev/fuzzers/formats.py
   dev/fuzz clones 0 300    enums cloned in every way, taken apart, and what came out changed: dev/fuzzers/clones.py
+  dev/fuzz copies 0 300    Clones that the program wrote, inside everything that clones what it holds, and one of them panics: dev/fuzzers/copies.py
+  dev/fuzz lent 0 300      std's traits (Read, Write, Seek, Hasher, Iterator, Fn, Any, ..) through a `&mut Box<dyn Tr>`: dev/fuzzers/lent.py
   dev/fuzz threads 0 300   threads, channels, locks, poison, taking turns: what is the same on every run: dev/fuzzers/threads.py
   dev/fuzz cuts 0 300      text cut up by all kinds of patterns, slices by lengths and closures, from both ends: dev/fuzzers/cuts.py
   dev/fuzz refs 0 300      operators on references, and impls for each way of lending the two sides: dev/fuzzers/refs.py
@@ -29,9 +31,9 @@
 VERNEUIL_FLAGS="--boxes" dev/fuzz places 0 300 passes that on to verneuil: `--low` and `--boxes` make programs ones that look at memory.
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
-target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
+target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count. What runs into a limit is "cut short", and whose it was.
 """
-import fcntl, os, random, re, shutil, subprocess, sys, tempfile, time
+import fcntl, os, random, re, shutil, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
@@ -457,16 +459,9 @@ def slot():
         time.sleep(0.05)
 
 
-def run(command, seconds):
-    try:
-        r = subprocess.run(command, capture_output=True, timeout=seconds, stdin=subprocess.DEVNULL)
-        return r.returncode, r.stdout, r.stderr.decode(errors="replace")
-    except subprocess.TimeoutExpired:
-        return -99, b"", "timeout"
-
-
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fuzzers"))
 sys.dont_write_bytecode = True
+from limits import CutShort, run, twice
 from impls import Impls
 from iters import Iters
 from places import Places
@@ -480,6 +475,8 @@ from futures import Futures
 from raw import Raw
 from types_ import Types
 from clones import Clones
+from copies import Copies
+from lent import Lent
 from threads import Threads
 from cuts import Cuts
 from refs import Refs
@@ -487,7 +484,7 @@ from fragments import Fragments
 from leaks import Leaks
 from seen import Seen
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks, "seen": Seen}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "copies": Copies, "lent": Lent, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks, "seen": Seen}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 
@@ -505,7 +502,18 @@ def mended(source, errors):
     return "\n".join(lines)
 
 
+RUSTCS = ["rustc", "rustc's program"]
+OURS = ["verneuil", "our program"]
+
+
 def compare(kind, seed):
+    try:
+        return compared(kind, seed)
+    except CutShort as e:
+        return f"cut short: {e}", f"see target/fuzz/{kind}/{seed}.rs"
+
+
+def compared(kind, seed):
     base = f"target/fuzz/{kind}/{seed}"
     source = KINDS[kind](seed).prog()
     edition = source[12:16] if source.startswith("// edition: ") else "2021"
@@ -513,25 +521,25 @@ def compare(kind, seed):
         f.write(source)
     with slot():
         build = ["rustc", "--edition", edition, "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"]
-        code, _, err = run(build, 90)
+        code, _, err = twice(build, RUSTCS[0])
         for _ in range(12):
             better = mended(source, err) if code else None
             if better:
                 source = better
                 with open(base + ".rs", "w") as f:
                     f.write(source)
-                code, _, err = run(build, 90)
+                code, _, err = twice(build, RUSTCS[0])
         if code:
             os.remove(base + ".rs")
             return "invalid", None
-        want = run([base + ".bin"], 10)
+        want = twice([base + ".bin"], RUSTCS[1])
         os.remove(base + ".bin")
-        code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", edition, base + ".rs", "-o", base + ".rb"], 60)
+        code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", edition, base + ".rs", "-o", base + ".rb"], OURS[0])
         if code and "is ambiguous" in err:
             return "ambiguous", None  # rustc lets some of them pass, by a rule of its own
         if code:
             return "rejected", err[:200]
-        got = run(["ruby", base + ".rb"], 60)
+        got = run(["ruby", base + ".rb"], OURS[1])
     if got[:2] == want[:2]:
         os.remove(base + ".rs")
         os.remove(base + ".rb")
@@ -559,4 +567,5 @@ try:
 finally:
     os.remove(VERNEUIL)
 print(kind, ", ".join(f"{n} {what}" for what, n in sorted(seen.items())))
-sys.exit(1 if {"different", "rejected"} & seen.keys() else 0)
+# If ours never ends and rustc's does, that is a fault. (Where rustc's is cut short, ours is not even tried.)
+sys.exit(1 if {"different", "rejected", *(f"cut short: {who}" for who in OURS)} & seen.keys() else 0)

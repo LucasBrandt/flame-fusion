@@ -330,7 +330,7 @@ impl Gen {
         if let (true, Some(t)) = (sig.owner == "Iter" && (sig.name == "cloned" || sig.name == "copied"), &item) {
             let place = crate::places::clone_place(&self.cx.exact(t));
             if place == Some("") {
-                return format!("{}.cloned_cells", atom(recv));
+                return format!("{}.cloned_cells{}", atom(recv), self.dup_block(t));
             }
             if place.is_some() {
                 return format!("{}.cloned{}", atom(recv), self.dup_block_at(t, ""));
@@ -1045,13 +1045,13 @@ impl Gen {
                 return format!("Rust.ordered?({}, :{}, {})", r, op, x);
             }
         }
-        if name.starts_with("clone_from") && !self.own_clone_from.is_empty() && self.asks_clone_from(&strip(&recv_ty)) {
-            let from = self.rv(&args[0]);
-            if name == "clone_from_slice" {
-                self.check_refresh(&recv_ty);
-                return format!("Rust.refresh_slice({}, {})", r, from);
-            }
-            return self.fill(sig, r, &res.callee, &vec![from], out);
+        let moves_ref = name == "clone_from" && matches!(self.cx.exact(&res.recv), Ty::Ref(_)); // `r.clone_from(&&x)` lets r lead elsewhere
+        let marked = if name.starts_with("clone_from") && !sig.user && !moves_ref { unborrowed(&self.cx.exact(&res.recv)).clone() } else { unit() };
+        let whole = is_mark(&marked, "Pin") || name == "clone_from" && self.cx.is_user(&con_name(&peel(&marked))) && self.cx.clones_as_box(&marked);
+        if whole || self.refreshing(&marked).is_some() {
+            let from = if whole { self.val(&args[0]) } else { self.rv(&args[0]) };
+            let callee = Callee { self_ty: if name == "clone_from" { marked } else { res.callee.self_ty.clone() }, ..res.callee.clone() };
+            return self.fill(sig, r, &callee, &vec![from], out);
         }
         if name == "max" || name == "min" {
             // Of owned items, these ask the items themselves.
@@ -1267,10 +1267,11 @@ impl Gen {
             "as_deref_mut" if wants_ref && matches!(self.cx.own(&payload(&recv_ty)[0]), Ty::RefMut(_)) || name == "as_deref_mut" && wants_ref && is_guard(&con_name(&payload(&recv_ty)[0])) => {
                 return format!("{}.as_held_mut", atom(r));
             }
-            "extend_from_slice" | "extend_from_within" if sig.owner == "Vec" && self.any_drop && self.dup_all(&payload(&recv_ty)[0]) => {
+            "extend_from_slice" | "extend_from_within" if sig.owner == "Vec" && self.copies_one_by_one(&payload(&recv_ty)[0]) => {
                 self.tidies = true;
+                let copy = self.dup_block(&payload(&recv_ty)[0]);
                 let from = if name == "extend_from_within" { self.slice_range(&args[0]) } else { self.rv(&args[0]) };
-                return format!("{}.tidy.{}({})", atom(r), name, strip_parens(&from));
+                return format!("{}.tidy.{}({}){}", atom(r), name, strip_parens(&from), copy);
             }
             "drain" if self.leaks && ["Vec", "VecDeque"].contains(&sig.owner.as_str()) => {
                 return self.with_block(&res.callee, r, args, out).replacen(".drain(", ".drain_open(", 1);
@@ -1371,7 +1372,7 @@ impl Gen {
             "concat" | "join" | "connect" if sig.owner == "Vec" && self.lender(&recv_ty).is_some() => {
                 let borrow = self.lender(&recv_ty).unwrap();
                 let text = con_name(out) == "String";
-                let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else if text { self.rv(&args[0]) } else { self.separator(&args[0], out) };
+                let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else if text { self.rv(&args[0]) } else { self.separator(&args[0]) };
                 let all = format!("Rust.join_lent({}, {}, :{})", r, sep, borrow);
                 return if text || scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
@@ -1383,7 +1384,7 @@ impl Gen {
                 return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "join" | "connect" if con_name(out) == "Vec" => {
-                let sep = self.separator(&args[0], out);
+                let sep = self.separator(&args[0]);
                 let all = format!("{}.join_slices({})", atom(&unwrapped(r, &recv_ty)), sep);
                 return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
@@ -1481,11 +1482,9 @@ impl Gen {
                     ExprKind::Unary(op, b) => op == "*" && !matches!(self.own_ty(b), Ty::Ref(_) | Ty::RefMut(_)),
                     _ => false,
                 };
-                let inside = (opened || matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_))) && rname.starts_with("dyn ");
-                let own = match self.cx.exact(&self.cx.types[recv.id]) {
-                    Ty::Ref(x) | Ty::RefMut(x) => *x,
-                    t => t,
-                };
+                let whole = self.cx.exact(&self.cx.types[recv.id]);
+                let own = strip_ref(&whole);
+                let inside = (opened || is_borrow(&whole)) && is_dyn(&own) && unboxed(&own).is_none();
                 return if inside { format!("{}.type_id", atom(r)) } else { self.type_id(&own) };
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
@@ -1800,9 +1799,10 @@ impl Gen {
     }
 
     // What goes between lists: a `&T` as a list of one, a `&[T]` as it is.
-    fn separator(&mut self, sep: &Expr, out: &Ty) -> String {
-        let one = show(&identity(&strip(&self.own_ty(sep)))) == show(&identity(&strip(&payload(out)[0])));
+    fn separator(&mut self, sep: &Expr) -> String {
+        let t = self.cx.exact(&self.cx.types[sep.id]);
+        let list = is_slice(unborrowed(&t)) && unboxed(&t).is_none(); // or one of the items, which may be a list, too
         let s = self.val(sep);
-        if one { format!("[{}]", s) } else { s }
+        if list { s } else { format!("[{}]", s) }
     }
 }

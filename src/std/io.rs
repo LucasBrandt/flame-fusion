@@ -296,12 +296,95 @@ impl From<TryReserveError> for Error {
 fn capacity_of(buf: &mut Vec<u8>) -> usize;
 #[rb("Rust.reserve($1, $2, 1)")]
 fn reserve(buf: &mut Vec<u8>, n: usize);
+#[rb("Rust.reserve_exact($1, $2, 1)")]
+fn reserve_exact(buf: &mut Vec<u8>, n: usize);
+#[rb("Rust.capacity($1, 1)")]
+fn room_of(buf: &mut String) -> usize;
+#[rb("Rust.reserve_exact($1, $2, 1)")]
+fn make_room(buf: &mut String, n: usize);
 #[rb("Rust::Sys.utf8_bytes($1)")]
 fn text_of(bytes: &[u8]) -> Option<String>;
 #[rb("Rust::Sys.index($1, $2)")]
 fn memchr(byte: u8, bytes: &[u8]) -> Option<usize>;
 #[rb("$1.rindex($2)&.then { |i| Some[i] } || None")]
 fn memrchr(bytes: &[u8], byte: u8) -> Option<usize>;
+
+fn read_by_parts<R: Read + ?Sized>(r: &mut R, buf: &mut Vec<u8>) -> Result<usize> {
+    // The sizes of these reads are the ones std would ask for.
+    let start = buf.len();
+    let first_cap = capacity_of(buf);
+    let mut max = DEFAULT_BUF_SIZE;
+    let mut cap = first_cap;
+    let mut probed = false;
+    let mut ready = start; // up to where a longer read has been already
+    loop {
+        if cap - buf.len() < 32 && (cap == first_cap || !probed) {
+            let mut probe = [0u8; 32];
+            let n = loop {
+                match r.read(&mut probe) {
+                    Ok(n) => break n,
+                    Err(e) if e.is_interrupted() => {}
+                    Err(e) => return Err(e),
+                }
+            };
+            probed = true;
+            if n == 0 {
+                return Ok(buf.len() - start);
+            }
+            buf.extend_from_slice(&probe[..n]);
+            cap = capacity_of(buf);
+            ready = buf.len();
+            continue;
+        }
+        probed = true;
+        if cap - buf.len() < 32 {
+            reserve(buf, 32);
+            cap = capacity_of(buf);
+            ready = buf.len();
+        }
+        let ask = if ready > buf.len() + 32 { ready - buf.len() } else { max.min(cap - buf.len()) };
+        ready = buf.len() + ask;
+        let mut chunk = vec![0u8; ask];
+        let n = loop {
+            match r.read(&mut chunk) {
+                Ok(n) => break n,
+                Err(e) if e.is_interrupted() => {}
+                Err(e) => return Err(e),
+            }
+        };
+        if n == 0 {
+            return Ok(buf.len() - start);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if n == max {
+            max = max.saturating_mul(2);
+        }
+    }
+}
+
+// What `read` puts into a Vec that has the bytes and the room of `buf` in it, for as far as it is text.
+pub fn append_to_string<F: FnOnce(&mut Vec<u8>) -> Result<usize>>(buf: &mut String, read: F) -> Result<usize> {
+    let room = room_of(buf);
+    let mut bytes = Vec::new();
+    if room > 0 {
+        reserve_exact(&mut bytes, room);
+        bytes.extend_from_slice(buf.as_bytes());
+    }
+    let r = read(&mut bytes);
+    let text = match text_of(&bytes[buf.len()..]) {
+        Some(s) => s,
+        None => return Err(match r {
+            Err(e) => e,
+            Ok(_) => not_utf8(),
+        }),
+    };
+    let now = capacity_of(&mut bytes);
+    if now > room {
+        make_room(buf, now - buf.len());
+    }
+    buf.push_str(&text);
+    r
+}
 
 pub fn not_utf8() -> Error {
     plain_error(ErrorKind::InvalidData, "stream did not contain valid UTF-8")
@@ -345,71 +428,12 @@ pub trait Read {
     }
 
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> Result<usize> {
-        // The sizes of these reads are the ones std would ask for.
-        let start = buf.len();
-        let first_cap = capacity_of(buf);
-        let mut max = DEFAULT_BUF_SIZE;
-        let mut cap = first_cap;
-        let mut probed = false;
-        let mut ready = start; // up to where a longer read has been already
-        loop {
-            if cap - buf.len() < 32 && (cap == first_cap || !probed) {
-                let mut probe = [0u8; 32];
-                let n = loop {
-                    match self.read(&mut probe) {
-                        Ok(n) => break n,
-                        Err(e) if e.is_interrupted() => {}
-                        Err(e) => return Err(e),
-                    }
-                };
-                probed = true;
-                if n == 0 {
-                    return Ok(buf.len() - start);
-                }
-                buf.extend_from_slice(&probe[..n]);
-                cap = capacity_of(buf);
-                ready = buf.len();
-                continue;
-            }
-            probed = true;
-            if cap - buf.len() < 32 {
-                reserve(buf, 32);
-                cap = capacity_of(buf);
-                ready = buf.len();
-            }
-            let ask = if ready > buf.len() + 32 { ready - buf.len() } else { max.min(cap - buf.len()) };
-            ready = buf.len() + ask;
-            let mut chunk = vec![0u8; ask];
-            let n = loop {
-                match self.read(&mut chunk) {
-                    Ok(n) => break n,
-                    Err(e) if e.is_interrupted() => {}
-                    Err(e) => return Err(e),
-                }
-            };
-            if n == 0 {
-                return Ok(buf.len() - start);
-            }
-            buf.extend_from_slice(&chunk[..n]);
-            if n == max {
-                max = max.saturating_mul(2);
-            }
-        }
+        read_by_parts(self, buf)
     }
 
+    // (Not by way of `self.read_to_end`, which may be the program's own.)
     fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
-        let mut bytes = Vec::new();
-        let r = self.read_to_end(&mut bytes);
-        match text_of(&bytes) {
-            Some(s) => {
-                buf.push_str(&s);
-                r
-            }
-            None => Err(match r {
-                Err(e) => e,
-                Ok(_) => not_utf8(),
-            }),
-        }
+        append_to_string(buf, |b| read_by_parts(self, b))
     }
 
     fn read_exact(&mut self, buf: &mut [u8]) -> Result<()> {
@@ -656,46 +680,49 @@ impl<T: Seek> Seek for Take<T> {
 
 // ---- BufRead ----
 
+fn read_up_to<R: BufRead + ?Sized>(r: &mut R, byte: u8, buf: &mut Vec<u8>) -> Result<usize> {
+    let mut read = 0;
+    loop {
+        let (done, used) = {
+            let available = match r.fill_buf() {
+                Ok(b) => b,
+                Err(e) if e.is_interrupted() => continue,
+                Err(e) => return Err(e),
+            };
+            match memchr(byte, available) {
+                Some(i) => {
+                    buf.extend_from_slice(&available[..i + 1]);
+                    (true, i + 1)
+                }
+                None => {
+                    buf.extend_from_slice(available);
+                    (false, available.len())
+                }
+            }
+        };
+        r.consume(used);
+        read += used;
+        if done || used == 0 {
+            return Ok(read);
+        }
+    }
+}
+
 pub trait BufRead: Read {
     fn fill_buf(&mut self) -> Result<&[u8]>;
     fn consume(&mut self, amount: usize);
 
     fn read_until(&mut self, byte: u8, buf: &mut Vec<u8>) -> Result<usize> {
-        let mut read = 0;
-        loop {
-            let (done, used) = {
-                let available = match self.fill_buf() {
-                    Ok(b) => b,
-                    Err(e) if e.is_interrupted() => continue,
-                    Err(e) => return Err(e),
-                };
-                match memchr(byte, available) {
-                    Some(i) => {
-                        buf.extend_from_slice(&available[..i + 1]);
-                        (true, i + 1)
-                    }
-                    None => {
-                        buf.extend_from_slice(available);
-                        (false, available.len())
-                    }
-                }
-            };
-            self.consume(used);
-            read += used;
-            if done || used == 0 {
-                return Ok(read);
-            }
-        }
+        read_up_to(self, byte, buf)
     }
 
     fn skip_until(&mut self, byte: u8) -> Result<usize> {
-        let mut skipped = Vec::new();
-        self.read_until(byte, &mut skipped)
+        read_up_to(self, byte, &mut Vec::new())
     }
 
     fn read_line(&mut self, buf: &mut String) -> Result<usize> {
         let mut bytes = Vec::new();
-        let r = self.read_until(b'\n', &mut bytes);
+        let r = read_up_to(self, b'\n', &mut bytes);
         match text_of(&bytes) {
             Some(s) => {
                 buf.push_str(&s);
@@ -1007,6 +1034,10 @@ impl Read for VecDeque<u8> {
         let n = self.len();
         buf.extend(self.drain(..));
         Ok(n)
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        append_to_string(buf, |b| self.read_to_end(b))
     }
 }
 
@@ -1495,6 +1526,17 @@ impl<R: Read> Read for BufReader<R> {
         buf.extend_from_slice(&self.buf[self.pos..]);
         self.discard_buffer();
         Ok(held + self.inner.read_to_end(buf)?)
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        if buf.is_empty() {
+            return append_to_string(buf, |b| self.read_to_end(b));
+        }
+        let mut bytes = Vec::new();
+        self.read_to_end(&mut bytes)?;
+        let text = text_of(&bytes).ok_or(not_utf8())?;
+        buf.push_str(&text);
+        Ok(text.len())
     }
 }
 
@@ -2011,6 +2053,10 @@ impl Read for PipeReader {
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> Result<usize> {
         read_rest(&self.handle, buf)
     }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        append_to_string(buf, |b| self.read_to_end(b))
+    }
 }
 
 impl Read for &PipeReader {
@@ -2024,6 +2070,10 @@ impl Read for &PipeReader {
 
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> Result<usize> {
         read_rest(&self.handle, buf)
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        append_to_string(buf, |b| self.read_to_end(b))
     }
 }
 
@@ -2396,6 +2446,10 @@ impl Read for Stdin {
         Ok(bytes.len())
     }
 
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        append_to_string(buf, |b| self.read_to_end(b))
+    }
+
     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {
         read_each(self, bufs)
     }
@@ -2425,6 +2479,10 @@ impl Read for StdinLock {
         let bytes = check(stdin_rest())?;
         buf.extend_from_slice(&bytes);
         Ok(bytes.len())
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        append_to_string(buf, |b| self.read_to_end(b))
     }
 
     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {

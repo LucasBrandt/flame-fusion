@@ -1,0 +1,39 @@
+E F boxed e boxed f Some(3) 5
+E e Some(3) 5 [boxed e]
+E = true false false
+< true false false
+Greater
+true
+tE tF tO tE tF tO 
+E boxed e
+E boxed e
+E E [boxed e] [Some(3)] Some(5) [boxed e]
+E = true false false true
+E < E = true false false true
+< Less Equal
+# true true true
+E boxed e
+{Some(1), Some(2)}
+# true
+# true
+#s true
+#g true
+#g true
+#s true
+# #s true
+Some(1)
+Some(1)
+Some(1)
+Some(1)
+E A(9)
+E E E E A(9)
+E E E E A(9)
+E [A(9)]
+E A(9)
+x2 Some(X(3))
+x2 Some(X(3))
+x2 Some(X(3))
+x2 Some(X(3))
+x2 x2 Some(X(3))
+x2 x2 x2 Some(X(3)) Some(X(3)) Some(X(3))
+x2 [Some(X(3))]

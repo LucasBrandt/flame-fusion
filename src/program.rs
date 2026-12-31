@@ -79,6 +79,8 @@ pub struct Slot {
 // Traits of std that say what for, and that a trait object can have: with their method, and what the runtime
 // calls it for types of std's.
 const PENDING: [char; 3] = ['\u{1}', '\u{3}', '\u{5}']; // what `resolve` fills in
+const ITSELF: &str = "="; // what a slot has in `native` if the object inside is one that has the same slot
+
 const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
 
 // What hands a method that takes the cell of its `self` both.
@@ -119,6 +121,11 @@ pub const UNSEEN: [(&str, &[&str]); 3] = [("eq", &["ne"]), ("partial_cmp", &["lt
 
 // What std's other methods, its adapters and its collections call of an iterator, if that has its own.
 pub const WAYS: [&str; 11] = ["fold", "rfold", "count", "last", "for_each", "reduce", "find", "rfind", "find_map", "all", "is_sorted_by"];
+
+// Whether a class that is not the program's may have constants in it. Most of Ruby's own have none.
+fn has_names(home: &str) -> bool {
+    home.starts_with("Rust::") || home.starts_with("Std::") || home == "Float"
+}
 
 // Writes `Name` as `::Name` for these names, wherever they are code and not text.
 fn unhide(text: &str, names: &Vec<String>) -> String {
@@ -987,14 +994,17 @@ impl Gen {
             return *k;
         }
         self.keep_guard(t);
+        let inside = strip(t);
         let mut slots: Vec<Slot> = Vec::new();
         let mut todo = vec![(trait_name.to_string(), payload(of))];
         let mut done = HashSet::new();
         let mut above = Vec::new();
+        let mut steps = false; // (a range is stepped where it is kept, so that takes an object with a place in it)
         while let Some((tr, args)) = todo.pop() {
             if !done.insert(format!("{}<{}>", tr, args.iter().filter(|a| !crate::parser::is_binding(a)).map(show).collect::<Vec<_>>().join(", "))) {
                 continue;
             }
+            steps = steps || tr == "Iterator";
             if FORMATS.contains(&tr.as_str()) {
                 self.formats_as(&tr, t);
             }
@@ -1036,6 +1046,11 @@ impl Gen {
                             continue;
                         }
                         let base = self.slot_of(&tr, &args, &self.slot_name(&tr, &f.name));
+                        // A `Box<dyn Both>` as another `dyn Both`: std's `impl<R: Read + ?Sized> Read for Box<R>` asks the one inside for everything.
+                        if s.in_trait && is_dyn(&inside) && !self.cx.own_trait(&tr) {
+                            slots.push(Slot { base, instance: 0, native: ITSELF, how: "false" });
+                            continue;
+                        }
                         slots.push(Slot { base, instance: self.instance(&c), native: "", how: self.how_called(&c) });
                     }
                 }
@@ -1075,7 +1090,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any", is_guard: matches!(peel(t), Ty::Con(n, _) if is_guard(&n)) });
+        self.vtables.push(VTable { slots, tag, traits: above, force: steps && is_range(&inside) || self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || upcast || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any", is_guard: matches!(peel(t), Ty::Con(n, _) if is_guard(&n)) });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -1615,7 +1630,7 @@ impl Gen {
 
     fn boxed(&self, k: usize, x: &str) -> String {
         let v = &self.vtables[k];
-        let direct = !v.force && v.slots.iter().all(|s| s.how == "false" && s.native.is_empty() && self.instances[s.instance].name == s.base);
+        let direct = !v.force && v.slots.iter().all(|s| s.how == "false" && (s.native == ITSELF || s.native.is_empty() && self.instances[s.instance].name == s.base));
         if let Some(cell) = x.strip_prefix('\u{8}') {
             if let Some(lock) = cell.strip_prefix("lock ") {
                 if !direct {
@@ -1637,13 +1652,14 @@ impl Gen {
         let x = &if v.is_guard { format!("Rust::Guard.placed({})", x) } else { x.to_string() };
         let mut parts = Vec::new();
         for s in &v.slots {
-            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, s.how));
+            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native == ITSELF { &s.base } else if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, s.how));
         }
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         // What is compiled for the object itself, like `bytes(self)` of a `&mut dyn Read`, lives with the trait.
         let modules: String = v.traits.iter().filter(|t| self.for_objects.contains(*t)).map(|t| format!(", {}", type_name(t))).collect();
         let sorts = v.slots.iter().any(|s| s.how == ":self" && ["partial_cmp", "cmp", "hash_into"].contains(&s.base.as_str()));
-        let modules = if sorts { format!(", Rust::Keyed{}", modules) } else { modules };
+        let split = sorts && v.traits.iter().any(|t| self.splits_order(&format!("dyn {}", t)));
+        let modules = if split { format!(", Rust::Keyed, Rust::SplitOrder{}", modules) } else if sorts { format!(", Rust::Keyed{}", modules) } else { modules };
         if parts.is_empty() && modules.is_empty() {
             return format!("{}.new({}, \"{}\")", class, x, v.tag);
         }
@@ -1855,6 +1871,8 @@ impl Gen {
                 hidden.push((type_name(&e.name), names));
             }
         }
+        // And inside a class of std's or of the runtime there is what that has: `Rust::Cow::Owned`.
+        let all: Vec<String> = tops.iter().cloned().chain(user.traits.iter().map(|t| type_name(&t.name))).chain(self.const_names.iter().cloned()).collect();
         let mut done: Vec<String> = Vec::new();
         for (i, x) in self.instances.iter().enumerate() {
             let own = format!("\u{1}{}\u{2}", i);
@@ -1863,6 +1881,7 @@ impl Gen {
             let hidden = hidden.iter().find(|(e, _)| home == *e || home.starts_with(&format!("{}_", e)));
             done.push(match hidden {
                 Some((_, names)) => unhide(&text, names),
+                None if !self.cx.is_user(&x.home) && has_names(&home) => unhide(&text, &all),
                 None => text,
             });
         }
@@ -2173,12 +2192,21 @@ impl Gen {
                 }
             }
             if !inc.is_empty() {
-                parts.push(inc.join("\n"));
+                let traits = || user.traits.iter().map(|t| type_name(&t.name)).collect();
+                parts.push(if has_names(h) { unhide(&inc.join("\n"), &traits()) } else { inc.join("\n") });
             }
+            let mut only = Vec::new();
             for (i, x) in self.instances.iter().enumerate() {
                 if x.home == *h && shared.get(&i) != Some(&true) && !parts.contains(&done[i]) && !done[i].is_empty() {
                     parts.push(done[i].clone());
+                    let of = con_name(&peel(&x.callee.self_ty));
+                    if h == "Rust::Held" && !x.is_static && self.cx.is_user(&of) && !self.cx.is_user_trait(&self.cx.sigs[x.callee.sig].trait_name) {
+                        only.push(format!("only ::{}, :{}, :{}", type_name(&of), x.base, x.name));
+                    }
                 }
+            }
+            if !only.is_empty() {
+                parts.push(only.join("\n")); // what std asks a Box for
             }
             if !parts.is_empty() {
                 // (And where every object has a method by some name, a part of a list no longer asks the list for its own.)

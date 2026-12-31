@@ -9,15 +9,6 @@ impl Gen {
         self.leads_to(&strip(t), &parts, &|x| test(&con_name(x)))
     }
 
-    // Does `clone_from` for this come to somebody's own? Not through a reference: of that there is just another one.
-    pub(super) fn asks_clone_from(&self, t: &Ty) -> bool {
-        let parts = |x: &Ty| match x {
-            Ty::Con(n, args) => if self.cx.is_user(n) { self.cx.field_types(x) } else { args.clone() },
-            _ => Vec::new(),
-        };
-        self.leads_to(t, &parts, &|x| matches!(x, Ty::Con(n, _) if self.own_clone_from.contains(n)))
-    }
-
     // Something in it has an order of its own, but not the thing itself: `<` there finds its method.
     pub(super) fn holds_order(&mut self, t: &Ty) -> bool {
         self.orders_differ() && !self.splits_order(&con_name(&strip(t))) && self.has_order(t)
@@ -37,7 +28,7 @@ impl Gen {
     }
 
     pub fn orders_differ(&self) -> bool {
-        !self.own_operators.is_empty() || !self.own_ne.is_empty() || !self.own_clone_from.is_empty() || self.own_order.iter().any(|t| !self.one_order.contains(t))
+        !self.own_operators.is_empty() || !self.own_ne.is_empty() || self.own_order.iter().any(|t| !self.one_order.contains(t))
     }
 
     pub fn splits_order(&self, t: &str) -> bool {
@@ -445,6 +436,12 @@ impl Gen {
             let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
             return format!("{}; {}.map {{ |x| {} }}", lead, atom(s), inner);
         }
+        if self.cx.is_user(&n) {
+            // `impl Hash for Box<Mine>`: then a Mine has none.
+            if let Some(c) = self.cx.callee(&con1("Box", own.clone()), "hash", &vec![Ty::RefMut(Box::new(ht.clone()))]).filter(|c| self.cx.sigs[c.sig].user) {
+                return format!("{}.{}({})", atom(s), self.name_ref(&c), h);
+            }
+        }
         // A type that contains itself takes a function that calls itself.
         let key = show(&own);
         if let Some(i) = self.hashing.iter().position(|(k, _)| *k == key) {
@@ -510,6 +507,9 @@ impl Gen {
 
     // One `hasher.write_xyz(x)`.
     pub(super) fn hash_write(&mut self, h: &str, ht: &Ty, what: &str, x: &str) -> String {
+        if let Ty::RefMut(_) = ht {
+            return self.hash_write(&format!("{}.v", atom(h)), &hasher(ht), what, x);
+        }
         if is_boxed_dyn(ht) {
             return self.hash_write(&format!("{}.v", atom(h)), &strip(ht), what, x);
         }

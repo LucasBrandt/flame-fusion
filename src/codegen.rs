@@ -199,6 +199,7 @@ pub struct Gen {
     own_operators: HashSet<String>, // types that say what `<`, `<=`, `>` or `>=` mean themselves
     own_max: HashSet<String>,   // types with a `max`, `min` or `clamp` that is not made from `<`
     own_clone_from: HashSet<String>,
+    own_clones: HashSet<String>, // what has a Clone that is not derived, in a Box or by itself
     boxes_clone: bool, // is there an `impl Clone for Box<dyn Tr>`?
     own_ne: HashSet<String>,    // types that say what `!=` means themselves
     one_order: HashSet<String>, // types where one of the two uses the other
@@ -950,6 +951,8 @@ impl Gen {
             ExprKind::Unary(op, inner) => self.unary(e, op, inner),
             ExprKind::Ref(is_mut, inner) => if let Some(s) = self.linked(inner).or_else(|| self.linked_behind(inner, *is_mut)) {
                 s
+            } else if *is_mut && matches!(inner.kind, ExprKind::Closure(_, _, _)) && matches!(self.cx.expect.get(&e.id), Some(Ty::RefMut(f)) if matches!(**f, Ty::Fn(_, _))) {
+                format!("Rust::Cell.temp({})", self.hold(inner)) // nobody can put another there, through a `&mut dyn FnMut()`
             } else if *is_mut {
                 self.mutref(inner)
             } else if self.is_placed(&self.own_ty(inner)) {
@@ -1558,6 +1561,12 @@ impl Gen {
             self.loops.pop();
             body = format!("catch(:{}_next) do\n{}\nend", label, indent(&body));
         }
+        let mut head = head.to_string();
+        if let Some(scope) = self.scopes.last_mut().filter(|s| !s.places.is_empty() && head.ends_with('|')) {
+            // Each pass of a `for` has a variable of its own, and that a place of its own, whatever else is called like it.
+            scope.places.dedup();
+            head = format!("{}; {}|", &head[..head.len() - 1], scope.places.join(", "));
+        }
         let text = format!("{}\n{}\nend", head, indent(&body));
         let stop = format!("throw :{}", label);
         let thrown = !label.is_empty() && ["\n", ",", " ", ";"].iter().any(|c| text.contains(&format!("{}{}", stop, c)));
@@ -1678,7 +1687,7 @@ impl Gen {
                 return format!("{}.iter_mut_ref", atom(&s));
             }
         }
-        if self.cx.is_user(&n) || is_guard(&n) || ["Option", "Result", "Rc", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
+        if self.cx.is_user(&n) || is_dyn(&own) || is_guard(&n) || ["Option", "Result", "Rc", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
             return self.to_iter(&s, t);
         }
         if self.leaving(t) == "into_iter" {

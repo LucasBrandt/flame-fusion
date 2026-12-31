@@ -197,6 +197,7 @@ impl Gen {
         let mut names: Vec<String> = Vec::new();
         let mut args: Vec<String> = Vec::new();
         let mut again: Vec<String> = Vec::new();
+        let (mut silent, mut differs) = (Vec::new(), false); // what a copy starts out with, if a clone is heard
         let mut guards: Vec<String> = Vec::new();
         let mut owned: Vec<String> = Vec::new();
         let mut all_copy = true;
@@ -212,17 +213,23 @@ impl Gen {
             // Dropped out here, while the closure lives on with the copy it took of some number in there.
             let is_mut = is_mut || self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             // Two copies of a closure each have their own, be it a Cell or something whose `clone` can be noticed.
-            let is_mut = is_mut || !t.all_copy && self.found.is_known("closures");
+            // (Which that of a Copy type may, too, if the program wrote it.)
+            let heard = !self.own_clones.is_empty() && self.clones_itself(&t.ty);
+            let is_mut = is_mut || (!t.all_copy || heard) && all_known;
             // And each copy is somewhere else, if anybody asks.
             let changes = shared || is_mut || t.vacates || self.cx.low && is_move && mentions(&code, &format!("{}_at", n));
+            if heard && live && !stays {
+                self.stateful = true;
+            }
             if stays && !drops && !t.vacates || !(live && (changes || drops) || drops && n == "this") {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
+            let mut plain = if heard { Some(self.copied(&n, &t.ty)) } else { None };
             let mut anew = if t.parts.is_none() && all_known && t.ty != unit() { self.dup_with(&n, &t.ty, "deep_dup") } else { t.again };
             args.push(match &t.parts {
                 Some((moved, copied)) if drops || is_mut && matches!(t.ty, Ty::Con(_, _)) => {
-                    let copies = if copied.is_empty() { String::new() } else { format!("{}copy: [{}]", if moved.is_empty() { "" } else { ", " }, copied) };
+                    let mut copies = if copied.is_empty() { String::new() } else { format!("{}copy: [{}]", if moved.is_empty() { "" } else { ", " }, copied) };
                     let part = format!("{}.part({}{})", n, moved, copies);
                     if t.shares {
                         // What it moves out of the variable is back in there while it runs, which is once.
@@ -237,6 +244,10 @@ impl Gen {
                         }
                         n = own;
                     }
+                    if heard && moved.is_empty() {
+                        plain = Some(format!("{}.part({})", n, copies));
+                        copies = format!("dup: [{}]{}", copied, t.ways);
+                    }
                     anew = format!("{}.part({}{})", n, if moved.is_empty() { String::new() } else { format!("dup: [{}]{}", moved, t.ways) }, copies);
                     part
                 }
@@ -250,6 +261,8 @@ impl Gen {
                 owned.push(n.clone());
             }
             all_copy = all_copy && t.all_copy;
+            silent.push(plain.clone().unwrap_or(anew.clone()));
+            differs = differs || plain.is_some();
             // Should making the next one panic: this goes, or the parts of it, or nothing, if it only leads to something.
             guards.push(match &t.parts {
                 _ if !drops => format!("[-> {{ {} }}, []]", anew),
@@ -283,7 +296,8 @@ impl Gen {
             // Somebody clones closures. This one can say what a clone would start out with.
             let maker = if all_copy { "copy_closure" } else { "closure" };
             let again = if !owned.is_empty() && names.len() > 1 { format!("Rust.all_made({})", guards.join(", ")) } else { format!("[{}]", again.join(", ")) };
-            return format!("Rust.{}({}) {{ |{}{}| [{}, -> {{ {} }}] }}", maker, args.join(", "), names.join(", "), own_places, body, again);
+            let copy = if all_copy && differs { format!(", -> {{ [{}] }}", silent.join(", ")) } else { String::new() };
+            return format!("Rust.{}({}) {{ |{}{}| [{}, -> {{ {} }}{}] }}", maker, args.join(", "), names.join(", "), own_places, body, again, copy);
         }
         format!("->({}{}) {}.({})", names.join(", "), own_places, braces("", &body), args.join(", "))
     }

@@ -1,0 +1,54 @@
+d1 [V(2)]
+d1 [Some(V(2))]
+d2 [V(3)]
+d3 Some(RefCell { value: V(4) })
+d4 Some([V(5)])
+d5 Some({1: V(6)})
+o d6 O([V(7)])
+o d7 O([RefCell { value: V(8) }])
+o d8 O([Some(V(9))])
+q d9 Q(RefCell { value: V(10) })
+q Q(Cell { value: 1 })
+q d10 Q([RefCell { value: V(11) }])
+d11 d12 [V(12), V(13)]
+d11 d12 [V(13)]
+d11 d12 [(V(13), 1)]
+d13 RefCell { value: V(14) }
+d14 RefCell { value: {1: V(15)} }
+d1 d2 [Included(V(2)), Included(V(3))]
+~2 ~3 d1 d2 d3 d4 [V(2)..V(3), V(4)..V(5)]
+~2 ~3 ~4 ~5 d1 d2 d3 d4 [Included(V(2)..V(3)), Included(V(4)..V(5))]
+~2 ~3 ~4 ~5 d4 d5 d6 d6 ~6 [Included(V(5)), Included(V(7)), Excluded(V(7))]
+~5 ~7 ~7 Some(V(7))
+Some(V(7))
+Some(V(7))
+-
+IntoIter([V(8)..=V(9)])
+-
+~8 ~9 -
+IntoIter([V(8)..=V(9)])
+c8 c9 [V(108)..=V(109)]
+IntoIter([V(8)..=V(9)]) ~8 ~9 -
+~108 ~109 ~10 ~11 
+~10 ~11 ~7 ~4 ~5 ~6 ~1 ~2 ~3 ~4 ~1 ~2 ~3 ~4 ~1 ~2 Break(V(1)) Break(V(1)) ~1 a
+Break(V(1)) Break(V(1)) ~1 a
+Some(V(1)) Some(V(1)) Some(V(1)) ~1 a
+Some(V(1)) Some(V(1)) Some(V(1)) |Some(V(1)) ~1 a
+~1 ~2 z3 z4 [Z(10), Z(11)]
+z7 ~5 z8 ~6 ~7 ~8 Some([Z(14), Z(15)])
+~14 ~15 ~3 ~4 ~10 ~11 w2 W(3)
+w2 W(3)
+f3 W(5)
+z1 Z(8)
+z1 Z(8)
+z1 Z(8)
+o v4 O(V(5))
+o v4 O(V(5))
+o v4 O(V(5))
+o v5 [O(V(6))]
+o v4 O(V(5))
+v308 v309 ~304 ~305 [V(309), V(310)] [V(308), V(309)]
+v1 v2 v1 [IntoIter([V(2)]), IntoIter([V(3)]), IntoIter([V(2)])]
+~2 ~3 ~2 ~2 ~1 ~308 ~309 ~309 ~310 Ok(W { n: 65 }) Ok(W { n: 65 }) Ok(W { n: 65 }) Ok(W { n: 65 }) Ok(W { n: 65 }) Ok(W { n: 65 }) v3 ~1 ~2 [OnceCell(V(4)), OnceCell(V(3))] v3 ~1 ~2 [V(4), V(3)] ~4 ~3 [[1, 2], [3], [9], [1, 2]] [[1, 2], [3], [1, 2], [3], [1, 2]] [[1, 2], [3], [3], [1, 2]] [1, 2, 0, 3, 4] [1, 2, 7, 8, 3, 4] ["a", "-", "b"] ~4 ~3 w2 W(3)
+w2 W(3)
+w2 W(3)
