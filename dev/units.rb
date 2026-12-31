@@ -40,7 +40,7 @@ end
 class Unit
   attr_reader :path, :src, :edition, :name
   # For a program with crates of others: how rustc gets to know them, and what the plan says before the program itself.
-  attr_accessor :externs, :crates
+  attr_accessor :externs, :crates, :locked
 
   # `edition` is that of files that do not say.
   def initialize(path, revision = nil, macro: false, edition: "2015")
@@ -96,7 +96,7 @@ class Unit
     end
     type = main ? [] : ["--crate-type", @macro ? "proc-macro" : "rlib", "--crate-name", @name]
     type += ["--extern", "proc_macro"] if @macro
-    _, err, status = Comparison.run("rustc", "--edition", @edition, "-A", "warnings", *flags, *type, *externs, *@externs, "-L", dir, @path, "-o", out)
+    _, err, status = Comparison.run(*(Comparison.lock(dir) if locked), "rustc", "--edition", @edition, "-A", "warnings", *flags, *type, *externs, *@externs, "-L", dir, @path, "-o", out)
     err if status != 0
   end
 

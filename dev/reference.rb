@@ -81,6 +81,15 @@ class Comparison
   def self.locked(env, *cmd, **opts)
     run(env, "/bin/sh", "-c", 'export TMPDIR="$(pwd -P)"; exec /usr/bin/sandbox-exec -D "TMP=$TMPDIR" -f "$0" "$@"', LOCK, *cmd, **opts)
   end
+
+  # What to put before a command that may write into these directories only, and has the first for temporary files: compiling
+  # may run what others have written, too.
+  def self.lock(*dirs)
+    dirs = dirs.map { |d| File.realpath(d) }
+    rules = File.read(LOCK).gsub('(subpath (param "TMP"))') { dirs.map { |d| "(subpath #{d.inspect})" }.join(" ") }
+    ["/usr/bin/env", "TMPDIR=#{dirs[0]}", "/usr/bin/sandbox-exec", "-p", rules]
+  end
+
   CAN_LOCK = File.executable?("/usr/bin/sandbox-exec")
   LOCK = File.join(__dir__, "insides.sb")
 
