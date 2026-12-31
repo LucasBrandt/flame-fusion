@@ -6,6 +6,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "tmpdir"
+require_relative "../tests/limit"
 require_relative "../tests/settle"
 require_relative "../tests/slots"
 
@@ -73,7 +74,7 @@ class Comparison
         out, err = readers.map(&:value)
         status = t.value.exitstatus || 128 + t.value.termsig
       ensure
-        Process.kill(:KILL, -t.pid) if t.alive? # also if this script is stopped: it would wait for one that never ends
+        Limit.kill(:KILL, t.pid) if t.alive? # also if this script is stopped: it would wait for one that never ends
       end
     end
     [out.force_encoding("UTF-8"), err.force_encoding("UTF-8").scrub, status]
