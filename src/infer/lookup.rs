@@ -1544,7 +1544,7 @@ impl Cx {
     }
 
     // Are the methods that the type itself has not what `x.name()` is about, for an x of type `t`?
-    pub(super) fn passes_own(&self, t: &Ty, name: &str, edition: usize) -> bool {
+    pub(super) fn passes_own(&self, t: &Ty, name: &str) -> bool {
         // Hardly ever, and this is asked of every call: the names first.
         let takes = ["into", "try_into", "into_iter", "into_future", "clamp", "max", "min"].contains(&name) || BY_VALUE.contains(&name);
         if !takes && self.tag_of(t).is_none() {
@@ -1563,7 +1563,8 @@ impl Cx {
         let by_value = !is_borrow(&self.shallow(t)) && !own.iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
         by_value && match name {
             "into" => true,
-            "try_into" => edition >= 2021,
+            // The prelude has TryInto since 2021, that of the crate, whoever wrote the call.
+            "try_into" => self.names.crates[self.names.list[self.scope_of.home].krate].edition >= 2021 || self.traits_here().contains("TryInto"),
             "into_iter" => self.implements(&of, "IntoIterator") || self.implements(&of, "Iterator"),
             "into_future" => self.implements(&of, "Future"),
             "clamp" => self.implements(&of, "Ord"),

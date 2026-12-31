@@ -17,6 +17,7 @@ use crate::parser::iter_item;
 pub struct Import {
     pub path: Vec<String>,
     pub vis: usize,
+    pub std: usize, // where in the path is what comes after `std`; 0 if it does not begin with that. In 2015 there is a `::` before it
 }
 
 #[derive(Clone, Debug, Default)]
@@ -59,6 +60,10 @@ pub struct Modules {
     crate_values: RefCell<HashMap<String, Vec<String>>>,
     pub std_fns: HashSet<String>, // "thread::spawn"
     pub crates: Vec<Crate>,
+    pub mixed: bool, // are they of more than one edition?
+    pub editions: HashMap<usize, usize>, // of the macro behind a mark, if they are
+    pub firsts: HashMap<(usize, usize), usize>, // by mark and number, whose `$x` a word was first: see SPOT
+    pub spots: usize,
     pub krate: usize, // the one being read
     pub main: usize,  // the program itself
     pub has_arch: Cell<bool>, // some path leads to `core::arch`
@@ -241,7 +246,17 @@ pub fn visibility(toks: &Vec<Tok>, i: usize) -> (usize, usize) {
 impl Modules {
     // What `async`, `c"text"` or `$e:expr` mean goes by whose words they are.
     pub fn edition_of(&self, t: &Tok) -> usize {
-        if t.edition > 0 { 2000 + t.edition as usize } else { self.crates[t.krate].edition }
+        if t.edition % 100 > 0 { 2000 + t.edition % 100 } else { self.crates[t.krate].edition }
+    }
+
+    // What a path begins with that begins with `t`, a `::` or a name in a `use` of 2015. In 2015 that is the root of the crate, since
+    // then it is all crates. In a crate from later, the words of a macro from 2015 mean either, and its own come first.
+    pub fn root_for(&self, t: &Tok) -> String {
+        if !self.mixed {
+            return "::".to_string();
+        }
+        let (old, here) = (self.edition_of(t) < 2018, self.crates[self.krate].edition < 2018);
+        (if old == here { "::" } else if old { "::either" } else { "::crates" }).to_string()
     }
 
     pub fn add(&mut self, parent: usize, is_block: bool, path: &str) -> usize {
@@ -459,7 +474,7 @@ impl Modules {
                     }
                 }
                 if new != "_" {
-                    self.list[m].uses.insert(new, Import { path, vis });
+                    self.list[m].uses.insert(new, import(path, vis));
                 }
             }
             _ => {}
@@ -496,8 +511,8 @@ impl Modules {
         if prefix.is_empty() {
             // Before 2018 every `use` started from the crate root.
             let anchored = ["crate", "self", "super", "{", "*"].contains(&toks[i].text.as_str()) || toks[i].text.starts_with('$');
-            if is(toks, i, "::") || (self.crates[self.krate].edition < 2018 && !anchored) {
-                path.push("::".to_string());
+            if is(toks, i, "::") || !anchored && self.edition_of(&toks[i]) < 2018 {
+                path.push(self.root_for(&toks[i]));
             }
         }
         if is(toks, i, "::") {
@@ -520,7 +535,7 @@ impl Modules {
                     path.push("crate".to_string());
                 }
                 if !self.list[m].globs.iter().any(|g| g.path == path) {
-                    self.list[m].globs.push(Import { path, vis });
+                    self.list[m].globs.push(import(path, vis));
                 }
                 return i + 1;
             }
@@ -544,11 +559,11 @@ impl Modules {
             name = format!("_ {}", path.join("::"));
         }
         // A macro crate has nothing but macros.
-        let head = if path[0] == "::" { path.get(1) } else { path.first() };
+        let head = if path[0].starts_with("::") { path.get(1) } else { path.first() };
         let from_macros = head.and_then(|h| self.crates[self.krate].deps.get(h)).is_some_and(|d| self.crates[*d].proc_macro);
         let list = if from_macros { &mut self.list[m].macro_uses } else { &mut self.list[m].uses };
         let same = list.get(&name).is_none_or(|u| u.path == path);
-        let before = list.insert(name.clone(), Import { path, vis });
+        let before = list.insert(name.clone(), import(path, vis));
         if let (Some(u), false) = (before, same || from_macros) {
             self.list[m].other_uses.entry(name).or_default().push(u);
         }
@@ -613,9 +628,10 @@ impl Modules {
             if let Some(target) = self.module(m, &g.path) {
                 self.gather_traits(by, target, seen, out);
             }
-            if g.path.len() == 2 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) {
+            if g.std > 0 && g.path.len() > g.std {
                 // No file declares these either.
-                let has: &[&str] = match g.path[1].as_str() {
+                let has: &[&str] = match g.path[g.path.len() - 1].as_str() {
+                    "convert" | "rust_2021" | "rust_2024" => &["TryInto"],
                     "ops" => &["Deref", "DerefMut", "Index", "IndexMut", "Neg", "Not", "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "RangeBounds", "AddAssign", "SubAssign", "MulAssign", "DivAssign", "RemAssign", "BitAndAssign", "BitOrAssign", "BitXorAssign", "ShlAssign", "ShrAssign"],
                     "borrow" => &["Borrow", "BorrowMut"],
                     "any" => &["Any"],
@@ -759,9 +775,9 @@ impl Modules {
                     let h = self.home(k);
                     k = self.home(self.list[h].parent);
                 }
-                "::" => {
+                root @ ("::" | "::either" | "::crates") => {
                     let krate = self.list[k].krate;
-                    if self.crates[krate].edition < 2018 {
+                    if root == "::either" || root == "::" && self.crates[krate].edition < 2018 {
                         let found = self.find(self.crates[krate].root, &segs[i + 1..], as_mod, seen);
                         if found.is_some() {
                             return found;
@@ -882,7 +898,7 @@ impl Modules {
         // Next to `use std::thread_local;`, a macro, `thread_local::ThreadLocal` is still the crate's, and
         // `format::Format` what `use crate::format;` brought in next to `use alloc::format;`.
         let brought = module.uses.get(name).filter(|u| {
-            let from_std = u.path.len() == 2 && ["std", "alloc", "core"].contains(&u.path[0].as_str()) && !STD_MODULES.contains(&u.path[1].as_str());
+            let from_std = u.std > 0 && u.path.len() == u.std + 1 && !STD_MODULES.contains(&u.path[u.path.len() - 1].as_str());
             !(inside && from_std && (self.crates[module.krate].deps.contains_key(name) || module.other_uses.contains_key(name)))
         });
         if let Some(p) = brought {
@@ -945,7 +961,7 @@ impl Modules {
         for g in &self.list[m].globs {
             // `use std::thread::*;`
             let of = &g.path[g.path.len() - 1];
-            let from_std = ["std", "core", "alloc"].contains(&g.path[0].as_str());
+            let from_std = g.std > 0;
             if from_std && segs.len() == 1 && self.std_fns.contains(&format!("{}::{}", of, name)) {
                 second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
                 continue;
@@ -1177,7 +1193,7 @@ impl Modules {
             let others = module.other_uses.get(name).into_iter().flatten();
             for u in [module.macro_uses.get(name), module.uses.get(name)].into_iter().flatten().chain(others) {
                 let last = &u.path[u.path.len() - 1];
-                if u.path.len() == 2 && ["std", "core", "alloc"].contains(&u.path[0].as_str()) {
+                if u.std > 0 && u.path.len() == u.std + 1 {
                     return Some(last.clone());
                 }
                 if u.path.len() == 1 && last != name {
@@ -1218,6 +1234,12 @@ impl Modules {
 
 // Does this look like something `use core::arch::aarch64::*` brings in? There are thousands, and none
 // that Ruby could run.
+fn import(path: Vec<String>, vis: usize) -> Import {
+    let at = usize::from(path[0].starts_with("::"));
+    let std = if path.get(at).is_some_and(|s| ["std", "core", "alloc"].contains(&s.as_str())) { at + 1 } else { 0 };
+    Import { path, vis, std }
+}
+
 fn is_instruction(from: &Vec<String>, name: &str) -> bool {
     match from[from.len() - 1].as_str() {
         "x86" | "x86_64" => name.starts_with('_'),

@@ -259,7 +259,7 @@ impl Parser {
     fn proc_named(&self, path: &Vec<Tok>, kind: ProcKind) -> Option<usize> {
         let mut segs: Vec<String> = path.iter().filter(|t| t.kind == T::Ident).map(|t| t.text.clone()).collect();
         if !path.is_empty() && path[0].text == "::" {
-            segs.insert(0, "::".to_string());
+            segs.insert(0, self.mods.root_for(&path[0]));
         }
         if segs.is_empty() {
             return None;

@@ -239,8 +239,8 @@ Order of evaluation, and who drops what:
 - A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variable, so a later `let x` gets another name (`keep_name`).
 - Operands that own something wait in variables while a later one might still panic or return
   (`Gen::guarded`); arguments a library call may refuse do the same (`Gen::may_refuse`).
-- `Cx::edition(expr id)` is the edition of the crate an expression comes from. It decides about temporaries
-  in the tail of a block and in `if let`, what closures capture, and arrays and boxed slices as iterators.
+- `Cx::edition(expr id)` is the edition of whoever wrote an expression. It decides about temporaries
+  in the tail of a block and in `if let`, what closures capture, and arrays and boxed slices as iterators. See "Editions" below.
 
 Comparisons:
 
@@ -437,8 +437,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   macros get to see (`macros::EXACT`).
   Known to differ from rustc: the later characters of `+=` and friends have the span of the first;
   `to_string` of a stream nobody touched writes doc comments as `#[doc = ..]`; `{:?}` of a Span makes up
-  its byte range; a
-  call_site token has the edition of the caller; None groups around single tokens get lost when one
+  its byte range; None groups around single tokens get lost when one
   `macro_rules!` passes them to the next.
 - A module in a function (`mod a { .. }`, `#[path = ".."] mod b;`) is walked, and its file read, only when the parser comes to its block and the macros on it
   have run (`Parser::block_items`): macros see `mod b;`. `look_ahead` has read those files once before, since what they mention of std and other crates
@@ -448,6 +447,20 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like.
 - A macro that another macro wrote has marks on its tokens already; what it writes gets a new mark whose parent is the
   old one (`mark_parents`), so a variable is called `x#3#7`. `Cx::meanings` lists what such a name can stand for.
+
+### Editions
+
+rustc asks each token for its edition, not the crate that is compiled: a macro from a crate of 2018 stays one of 2018 in a crate of 2024
+(`tests/packages/mixed_editions`: macros of each edition, used in each). Which token it asks:
+
+- A name or keyword (`async`, the `into_iter` of `x.into_iter()`), the `::` a path begins with, the first name of a `use`: itself, `Parser::edition`.
+- An `if`, closure, block, `async` block or macro call: all of it, from its first token to its last, `Parser::edition_from`. Where one is the macro's and
+  one the caller's, `joined` does as rustc's `Span::to`: the macro's, mostly, and what went in for a `$x` counts as the macro's if the other end is.
+  `Tok.edition` remembers for that whose `$x` a token was, but only in programs whose crates are not all of one edition (`Modules::mixed`).
+- What a macro writes that a macro wrote: the edition of the inner `macro_rules!` item, wherever its words come from (`Parser::settle`).
+- The prelude (`TryInto` since 2021) is that of the crate.
+
+A trait method's parameter without a name needs no question: whoever may not leave it out has not.
 
 ## Writing for the runtime
 

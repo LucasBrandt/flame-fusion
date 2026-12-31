@@ -330,6 +330,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
     p.bridge.rewind();
     p.low = std.low;
     p.meet(std);
+    p.mods.mixed = crates.iter().any(|c| c.edition != crates[0].edition);
     p.mods.crates = crates;
     let main = p.mods.crates.len() - 1;
     p.mods.main = main;
@@ -1070,6 +1071,26 @@ impl Parser {
 
     fn edition(&self, at: usize) -> usize {
         self.mods.edition_of(&self.toks[at])
+    }
+
+    // That of the block whose bracket was the last word; `unsafe` and a label are part of it.
+    fn edition_of_block(&self) -> usize {
+        let at = self.pos - 1;
+        if !self.mods.mixed || at < 2 {
+            return self.edition(at);
+        }
+        let labeled = self.toks[at - 1].text == ":" && self.toks[at - 2].kind == T::Life;
+        self.edition_from(if labeled { at - 2 } else if self.toks[at - 1].text == "unsafe" { at - 1 } else { at }, at)
+    }
+
+    // That of the macro call whose bracket comes next.
+    fn edition_of_call(&self) -> usize {
+        let mut name = self.pos - 2;
+        while self.mods.mixed && name > 1 && self.toks[name - 1].text == "::" {
+            name -= if self.toks[name - 2].kind == T::Ident { 2 } else { 1 };
+        }
+        // The path, and what is in brackets.
+        self.edition_with(name, self.pos, self.pos)
     }
 
     // Is this a macro crate, for others to use?
@@ -1939,11 +1960,12 @@ impl Parser {
         let mut i = self.pos;
         loop {
             let t = &self.toks[i];
-            if t.kind == T::Eof || t.text == "," || t.text.starts_with(')') {
-                return false;
-            }
             if t.text == ":" {
                 return true;
+            }
+            // The colon in `impl Iterator<Item: Copy>` is about a type.
+            if t.kind == T::Eof || t.text == "," || t.text.starts_with(')') || t.text == "<" && self.toks[i - 1].text != "::" {
+                return false;
             }
             i = if ["(", "[", "{"].iter().any(|b| t.text.starts_with(b)) { group_end(&self.toks, i) } else { i + 1 };
         }
@@ -2005,8 +2027,9 @@ impl Parser {
                 }
             } else {
                 self.pos = start;
-                // In 2015, `fn seek(&mut self, u64)` in a trait went without a name.
-                let named = self.edition(start) >= 2018 || self.has_colon();
+                // In 2015, `fn seek(&mut self, u64)` in a trait went without a name. Whether that is allowed goes by whose words
+                // these are, those of a macro too, but who may not leave it out has not.
+                let named = self.is_at(1, ":") || self.has_colon();
                 let pat = if named { self.pat() } else { self.mkpat(line, PatKind::Wild) };
                 if named {
                     self.expect(":");
@@ -2378,7 +2401,7 @@ impl Parser {
         let start = self.pos;
         let t = self.ty_or_trait();
         // Before 2021, `Box<Trait>` was how to write `Box<dyn Trait>`.
-        if self.edition(start) < 2021 && !self.toks[start].text.starts_with('&') {
+        if (if self.mods.mixed { self.edition_from(start, self.pos - 1) } else { self.edition(start) }) < 2021 && !self.toks[start].text.starts_with('&') {
             let bare = match &t {
                 Ty::Con(n, _) if self.params.contains(n) => false, // `fn tag<Error: ParseError>`
                 Ty::Con(n, _) => self.mods.traits.contains(n) || ["Any", "Error", "Display", "Debug", "Write", "Read", "BufRead", "Iterator", "Hasher"].contains(&n.as_str()) && !self.mods.is_type(n),
@@ -2646,8 +2669,9 @@ impl Parser {
             return if self.expand(id, false) { self.ty() } else { unit() };
         }
         let mut segs = Vec::new();
-        if self.eat("::") {
-            segs.push("::".to_string());
+        if self.is("::") {
+            segs.push(self.mods.root_for(&self.toks[self.pos]));
+            self.pos += 1;
         }
         segs.push(self.ident());
         let mut args = Vec::new();
@@ -2879,8 +2903,9 @@ impl Parser {
         let local = self.hygienic(self.pos);
         let mut segs = Vec::new();
         let mut gens = Vec::new();
-        if self.eat("::") {
-            segs.push("::".to_string());
+        if self.is("::") {
+            segs.push(self.mods.root_for(&self.toks[self.pos]));
+            self.pos += 1;
         }
         let name = self.ident();
         segs.push(name.clone());
@@ -2968,7 +2993,7 @@ impl Parser {
         let plain = self.plain;
         // Blocks in blocks in blocks: only the outermost is searched for items, if there are none.
         let end = if plain { 0 } else { group_end(&self.toks, self.pos - 1) - 1 };
-        let open = self.edition(self.pos - 1);
+        let open = self.edition_of_block();
         let mark = self.macro_log.len();
         if !self.dry && !plain && !hosts && !self.toks[self.pos..end].iter().any(|t| t.kind == T::Ident && starts_item(&t.text)) {
             self.plain = true;
@@ -3440,6 +3465,9 @@ impl Parser {
             if !std_trait_of(name).is_empty() {
                 self.prog.of_std.insert(e.id, std_trait_of(name));
             }
+            if *name == "into_iter" {
+                self.note_edition(e.id, 2024); // `x.into_iter()` was something else before, but not the call it stands for
+            }
             e
         })
     }
@@ -3580,7 +3608,7 @@ impl Parser {
                     let by_value = name == "into_iter";
                     e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
                     if by_value {
-                        self.note_edition(e.id, self.edition(self.pos - 1));
+                        self.note_edition(e.id, self.edition(named));
                     }
                     if self.mods.list[self.cur].is_block {
                         self.prog.trait_blocks.insert(e.id, self.cur);
@@ -3609,7 +3637,7 @@ impl Parser {
 
     fn if_expr(&mut self) -> Expr {
         let line = self.line();
-        let edition = self.edition(self.pos);
+        let start = self.pos;
         self.expect("if");
         let c = self.cond();
         let then = self.block();
@@ -3623,7 +3651,7 @@ impl Parser {
             }
         }
         let e = self.mk(line, ExprKind::If(boxed(c), then, els));
-        self.note_edition(e.id, edition);
+        self.note_edition(e.id, self.edition_from(start, self.pos - 1));
         e
     }
 
@@ -3635,9 +3663,9 @@ impl Parser {
         Some(boxed(self.expr()))
     }
 
-    fn closure(&mut self, line: usize, is_move: bool) -> Expr {
+    // `start` is its first word, which may be `move`.
+    fn closure(&mut self, line: usize, is_move: bool, start: usize) -> Expr {
         self.closures += 1;
-        let edition = self.edition(self.pos);
         let written = self.closure_starts();
         let mut params = Vec::new();
         if !self.eat("||") {
@@ -3662,21 +3690,23 @@ impl Parser {
             let block_line = self.line();
             let here = format!("{}::{{{{closure}}}}", self.mods.here);
             let here = std::mem::replace(&mut self.mods.here, here);
+            let first = self.pos;
             let b = self.block();
             self.mods.here = here;
             let body = self.mk(block_line, ExprKind::Block(b));
             self.prog.closure_rets.insert(body.id, ret);
             let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
-            self.note_edition(e.id, edition);
+            self.note_edition(e.id, self.edition_with(start, first, self.pos - 1));
             self.closure_ends(written, e.id);
             return e;
         }
         let here = format!("{}::{{{{closure}}}}", self.mods.here);
         let here = std::mem::replace(&mut self.mods.here, here);
+        let first = self.pos;
         let body = self.expr();
         self.mods.here = here;
         let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
-        self.note_edition(e.id, edition);
+        self.note_edition(e.id, self.edition_with(start, first, self.pos - 1));
         self.closure_ends(written, e.id);
         e
     }
@@ -3792,10 +3822,11 @@ impl Parser {
             constant = !self.eat("unsafe") && self.eat("const");
         }
         if self.is("async") {
+            let start = self.pos;
             self.pos += 1;
             let is_move = self.eat("move");
             if self.is("|") || self.is("||") {
-                let mut c = self.closure(line, is_move);
+                let mut c = self.closure(line, is_move, start);
                 if let ExprKind::Closure(ps, body, m) = &c.kind {
                     let inner = Block { stmts: Vec::new(), tail: Some(body.clone()) };
                     let from = self.start_of(body);
@@ -3811,12 +3842,11 @@ impl Parser {
                 return c;
             }
             self.closures += 1;
-            let edition = self.edition(self.pos - 1);
             let written = self.closure_starts();
             let b = self.block();
             let e = self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
             self.closure_ends(written, e.id);
-            self.note_edition(e.id, edition);
+            self.note_edition(e.id, self.edition_from(start, self.pos - 1));
             return e;
         }
         if self.is("{") && !label.is_empty() {
@@ -3832,11 +3862,11 @@ impl Parser {
             return e;
         }
         if self.is("|") || self.is("||") {
-            return self.closure(line, false);
+            return self.closure(line, false, self.pos);
         }
         if self.is("move") {
             self.pos += 1;
-            return self.closure(line, true);
+            return self.closure(line, true, self.pos - 1);
         }
         if self.is("if") {
             return self.if_expr();
@@ -4062,8 +4092,9 @@ impl Parser {
             return if self.expand(id, true) { self.primary() } else { self.mk(line, ExprKind::Tuple(Vec::new())) };
         }
         let mut segs = Vec::new();
-        if self.eat("::") {
-            segs.push("::".to_string());
+        if self.is("::") {
+            segs.push(self.mods.root_for(&self.toks[self.pos]));
+            self.pos += 1;
         }
         let local = self.hygienic(self.pos);
         segs.push(self.ident());
@@ -4306,7 +4337,7 @@ impl Parser {
             "}"
         };
         self.note_call(self.toks.len() - end);
-        let edition = self.edition(self.pos - 2);
+        let edition = self.edition_of_call();
         let of_core = self.pos > 3 && self.toks[self.pos - 3].text == "::" && self.toks[self.pos - 4].text == "core";
         self.pos += 1;
         let saved = self.no_struct;
@@ -4865,7 +4896,7 @@ impl Parser {
         }
         if let ExprKind::Str(lit) = &only.kind {
             // (`unreachable!("text")` has it printed, `panic!("text")` hands it over.)
-            let piece = if lead { Piece { lit: String::new(), arg: Some(only.clone()), spec: String::new(), spec_args: Vec::new() } } else { Piece { lit: lit.clone(), arg: None, spec: String::new(), spec_args: Vec::new() } };
+            let piece = if lead { Piece { lit: String::new(), arg: Some(self.mk(line, ExprKind::Block(Block { stmts: Vec::new(), tail: Some(boxed(only.clone())) }))), spec: String::new(), spec_args: Vec::new() } } else { Piece { lit: lit.clone(), arg: None, spec: String::new(), spec_args: Vec::new() } };
             return self.mk(line, ExprKind::Format(vec![piece]));
         }
         let segs = vec!["panic".to_string(), "panic_any".to_string()];

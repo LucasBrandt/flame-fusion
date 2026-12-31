@@ -1,4 +1,6 @@
 // macro_rules!: match an invocation against its rules and write out the tokens it stands for.
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::die;
@@ -47,7 +49,7 @@ pub enum Step {
     Put(Tok),
     Crate(Tok),
     Var(usize, Tok, Tok, After),
-    Repeat(Vec<Step>, Option<Tok>, Vec<usize>),
+    Repeat(Vec<Step>, Option<Tok>, Vec<usize>, bool), // the last: is it `$($x)*`?
 }
 
 // What follows a variable, if that matters.
@@ -166,10 +168,38 @@ pub fn caller(name: &Tok, bang: &Tok) -> Tok {
     Tok { line: from.line, col: from.col, ..name.clone() }
 }
 
+// Whose words something is: rustc's `SyntaxContext`, and what `Span::to` makes of two of them. A program with crates of several
+// editions can put an `if` together from the words of two, and rustc goes by one: that of the macro, mostly.
+#[derive(Clone, Copy)]
+struct Words {
+    mark: usize,
+    edition: usize,
+    var: usize,  // the mark of the macro where it is a `$x`, that is, one of its words as well
+    root: bool, // no macro wrote it
+}
+
+// The `edition` of `t`, the first or last word of what goes in for a `$x` of the macro behind `mark`. Whose `$x` a word was first is what
+// counts, unless this macro is of the crate at hand.
+fn as_var(t: &Tok, mark: usize, from: &Origin, single: bool) -> usize {
+    if t.edition < 100 || from.near && single {
+        return t.edition % 100 + 100 * mark;
+    }
+    if t.edition / 100 >= SPOT {
+        from.firsts.borrow_mut().entry((t.mark, t.edition / 100)).or_insert(mark);
+    }
+    t.edition
+}
+
+// `macro_rules! all { ($($m:ident)*) => { $(new::$m!(if);)* } }` hands the same `if` to several macros, and to rustc it is the `$x` of the first
+// alone. So words that something can begin with are numbered in the bodies of macros, from here on: `Tok.edition` has that, and `firsts` whose they were.
+const SPOT: usize = 1000000;
+const LEADS: [&str; 14] = ["if", "async", "move", "static", "unsafe", "|", "||", "panic", "unreachable", "assert", "debug_assert", "std", "core", "macro_rules"];
+
 impl Parser {
     // On `macro_rules! name { ... }`. Returns the name.
     pub fn macro_def(&mut self) -> String {
-        let krate = self.toks[self.pos].krate;
+        let start = self.pos;
+        let krate = self.toks[start].krate;
         self.pos += 2;
         let name = self.ident();
         let end = group_end(&self.toks, self.pos);
@@ -188,9 +218,75 @@ impl Parser {
         }
         self.pos = end;
         self.eat(";");
+        if self.mods.mixed {
+            self.settle(&mut rules, krate, self.edition_from(start, self.pos - 1));
+        }
         self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate, local: false, proc: None, since: if self.mods.here.is_empty() { 0 } else { self.next_id } }));
         self.set_macro(&name, self.macro_list.len() - 1);
         name
+    }
+
+    fn words_at(&self, at: usize) -> Words {
+        let t = &self.toks[at];
+        let (at, edition) = (t.edition / 100, self.mods.edition_of(t));
+        let var = if at < SPOT { at } else { self.mods.firsts.get(&(t.mark, at)).copied().unwrap_or(0) };
+        if at > 0 && at < SPOT && t.past & GIVEN > 0 {
+            // A `$x:ident` is the macro's in every way, except for what it is called and what is a keyword.
+            return Words { mark: var, edition: self.mods.editions.get(&var).copied().unwrap_or(edition), var: 0, root: false };
+        }
+        Words { mark: t.mark, edition, var, root: t.mark == 0 && t.krate == self.mods.krate }
+    }
+
+    fn joined(&self, a: Words, b: Words) -> Words {
+        if a.mark == b.mark && a.root == b.root {
+            Words { var: if a.var == b.var { a.var } else { 0 }, ..a }
+        } else if b.var > 0 && b.var == a.mark {
+            Words { var: 0, ..a }
+        } else if a.var > 0 && a.var == b.mark {
+            Words { var: 0, ..b }
+        } else if a.var > 0 && a.var == b.var {
+            Words { mark: a.var, edition: self.mods.editions.get(&a.var).copied().unwrap_or(a.edition), var: 0, root: false }
+        } else if a.root {
+            b
+        } else {
+            a
+        }
+    }
+
+    // The edition of what goes from the token `a` to the token `b`.
+    pub fn edition_from(&self, a: usize, b: usize) -> usize {
+        if self.mods.mixed { self.joined(self.words_at(a), self.words_at(b)).edition } else { self.mods.edition_of(&self.toks[a]) }
+    }
+
+    // The same for a closure or a macro call: something that ends with something of its own, from `c` to `b`.
+    pub fn edition_with(&self, a: usize, c: usize, b: usize) -> usize {
+        if !self.mods.mixed {
+            return self.mods.edition_of(&self.toks[a]);
+        }
+        let end = self.joined(self.words_at(c), self.words_at(b));
+        self.joined(self.words_at(a), end).edition
+    }
+
+    // Whatever a macro writes is of the edition of the macro, also if its own words came from elsewhere.
+    fn settle(&mut self, rules: &mut Vec<Rule>, krate: usize, edition: usize) {
+        let own = if edition == self.mods.crates[krate].edition { 0 } else { edition - 2000 };
+        for r in rules.iter_mut() {
+            for t in r.pattern.iter_mut() {
+                let var = t.edition / 100;
+                if var > 0 && var < SPOT && t.past & GIVEN > 0 {
+                    t.edition = self.mods.editions.get(&var).copied().unwrap_or(edition) - 2000;
+                } else if t.mark == 0 && t.krate != krate {
+                    t.edition = edition - 2000;
+                }
+            }
+            for t in r.body.iter_mut() {
+                t.edition = if t.krate == krate { own } else { edition - 2000 };
+                if LEADS.contains(&t.text.as_str()) {
+                    self.mods.spots += 1;
+                    t.edition += 100 * (SPOT + self.mods.spots);
+                }
+            }
+        }
     }
 
     // Textual scope: a definition lasts until its module or block ends.
@@ -235,7 +331,7 @@ impl Parser {
         let mut i = at;
         let mut segs = Vec::new();
         if is(&toks[i], "::") {
-            segs.push("::".to_string());
+            segs.push(self.mods.root_for(&toks[i]));
             i += 1;
         }
         loop {
@@ -269,15 +365,18 @@ impl Parser {
         self.plain = false; // there may be items in what it writes
         let tail = self.toks.split_off(end);
         let mut input = self.toks.split_off(self.pos);
-        self.blank_end = input.pop().is_some_and(|t| t.past & BLANK > 0);
+        let last = input.pop().unwrap_or_default();
+        self.blank_end = last.past & BLANK > 0;
         input.remove(0);
         let mut out = self.expansion(id, input, line);
         if wrap {
             while !out.is_empty() && is(&out[out.len() - 1], ";") {
                 out.pop();
             }
-            out.insert(0, hidden("(", line));
-            out.push(hidden(")", line));
+            // Whose words these are is whose the call is.
+            for (at, s) in [(0, "("), (out.len() + 1, ")")] {
+                out.insert(at, Tok { mark: last.mark, krate: last.krate, edition: last.edition, ..hidden(s, line) });
+            }
         }
         self.toks.extend(out);
         self.toks.extend(tail);
@@ -325,11 +424,18 @@ impl Parser {
                     self.local_marks.insert(mark, def.krate);
                     self.local_marks.extend(marks.iter().map(|m| (m.1, def.krate)));
                 }
-                let from = Origin { mark, marks, line, col: self.call.col, krate: def.krate };
+                let mixed = self.mods.mixed;
+                if mixed {
+                    let edition = r.body.first().map_or(2021, |t| self.mods.edition_of(t));
+                    self.mods.editions.insert(mark, edition);
+                    self.mods.editions.extend(marks.iter().map(|m| (m.1, edition)));
+                }
+                let from = Origin { mark, marks, line, col: self.call.col, krate: def.krate, mixed, near: def.krate == self.mods.krate, firsts: RefCell::new(std::mem::take(&mut self.mods.firsts)) };
                 let mut made = Vec::new();
                 let mut vars = m.vars;
                 let mut blanks = Vec::new();
-                transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made, &mut blanks);
+                transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made, &mut blanks, false);
+                self.mods.firsts = from.firsts.into_inner();
                 for at in blanks {
                     if at < made.len() {
                         made[at].past |= if made[at].past & BLANK > 0 { BLANKS } else { BLANK };
@@ -817,6 +923,9 @@ struct Origin {
     line: usize,
     col: usize,
     krate: usize,
+    mixed: bool, // see `Words`
+    near: bool, // the macro is one of the crate that calls it
+    firsts: RefCell<HashMap<(usize, usize), usize>>,
 }
 
 fn body_of(toks: &Vec<Tok>, names: &Vec<String>) -> Body {
@@ -851,8 +960,9 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
             if is(n, "(") {
                 let close = group_end(body, i + 1);
                 let inner = body[i + 2..close - 1].to_vec();
-                let (sep, _, next) = repeat_tail(body, close);
-                out.push(Step::Repeat(steps_of(&inner, names), sep, slots_in(&inner, names)));
+                let (sep, op, next) = repeat_tail(body, close);
+                let bare = sep.is_none() && op != "?" && inner.len() == 2;
+                out.push(Step::Repeat(steps_of(&inner, names), sep, slots_in(&inner, names), bare));
                 i = next;
                 continue;
             }
@@ -874,8 +984,8 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
     out
 }
 
-// `input` is what the variables' places are about, `blanks` where one of them was nothing at all.
-fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok>, out: &mut Vec<Tok>, blanks: &mut Vec<usize>) {
+// `input` is what the variables' places are about, `blanks` where one of them was nothing at all. `bare`: this is what `$($x)*` repeats.
+fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok>, out: &mut Vec<Tok>, blanks: &mut Vec<usize>, bare: bool) {
     let own = |t: &Tok| {
         let mark = if from.marks.is_empty() { from.mark } else { from.marks.iter().find(|m| m.0 == t.mark).map(|m| m.1).unwrap_or(from.mark) };
         Tok { mark, line: from.line, col: from.col, ..t.clone() }
@@ -884,7 +994,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
         match step {
             Step::Put(t) => out.push(own(t)),
             Step::Crate(t) => out.push(Tok { text: format!("$crate#{}", from.krate), line: from.line, gap: true, ..t.clone() }),
-            Step::Repeat(inner, sep, slots) => {
+            Step::Repeat(inner, sep, slots, bare) => {
                 let mut many: Vec<(usize, Rc<Vec<Vars>>)> = Vec::new();
                 for slot in slots {
                     if let Some(Bound::Many(r)) = vars.get(*slot) {
@@ -902,7 +1012,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     for (slot, r) in &many {
                         vars[*slot] = r[k].get(*slot).cloned().unwrap_or(Bound::Nothing);
                     }
-                    transcribe(inner, vars, from, input, out, blanks);
+                    transcribe(inner, vars, from, input, out, blanks, *bare);
                 }
                 for (slot, r) in many {
                     vars[slot] = Bound::Many(r);
@@ -944,6 +1054,20 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                 }
                 if let Some((_, close)) = whole {
                     out.push(hidden(close, from.line));
+                }
+                if from.mixed && part.end > part.from && (part.apart || !bare) {
+                    let (dollar, end) = (if from.marks.is_empty() { from.mark } else { own(dollar).mark }, out.len() - 1);
+                    if whole.is_some() {
+                        // The brackets stand for what is in them.
+                        for (at, by) in [(first - 1, first), (end, end - 1)] {
+                            out[at] = Tok { mark: out[by].mark, krate: out[by].krate, edition: as_var(&out[by], dollar, from, false), ..out[at].clone() };
+                        }
+                    } else {
+                        out[first].edition = if part.given & GIVEN > 0 && part.apart { out[first].edition % 100 + 100 * dollar } else { as_var(&out[first], dollar, from, !part.apart) };
+                        if end > first {
+                            out[end].edition = as_var(&out[end], dollar, from, !part.apart);
+                        }
+                    }
                 }
                 if shown {
                     let n = out.len() - 1;

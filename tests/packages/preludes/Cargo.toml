@@ -1,0 +1,11 @@
+[package]
+name = "preludes"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+p2015 = { path = "p2015" }
+p2018 = { path = "p2018" }
+
+[workspace]
+members = ["p2015", "p2018"]

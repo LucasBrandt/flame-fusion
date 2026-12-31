@@ -199,7 +199,7 @@ fn describe(first: &Tok, last: &Tok) -> String {
 // Text a macro made up, as tokens that stand where the macro was called, or what is wrong with it.
 fn lexed(text: &str, at: &Tok) -> Result<Vec<Tok>, String> {
     let mut depth = Vec::new();
-    let mut toks = lex_docs(text, at.krate, at.line, at.edition < 21);
+    let mut toks = lex_docs(text, at.krate, at.line, at.edition % 100 < 21);
     toks.pop();
     for t in toks.iter_mut() {
         t.line = at.line;
@@ -225,7 +225,7 @@ fn lexed(text: &str, at: &Tok) -> Result<Vec<Tok>, String> {
 
 // What rustc has against this as a literal; "" if nothing.
 fn no_literal(text: &str, at: &Tok) -> &'static str {
-    let toks = lex_for(text, at.krate, at.line, false, at.edition < 21);
+    let toks = lex_for(text, at.krate, at.line, false, at.edition % 100 < 21);
     let minus = is(&toks[0], "-");
     let lit = &toks[minus as usize];
     if !is_literal(lit) {
@@ -288,7 +288,7 @@ impl Bridge {
     fn ask(&mut self, c: &Call, args: Option<Vec<Tok>>, input: Vec<Tok>) -> Vec<Tok> {
         let i = self.start(c);
         self.table.resize(self.table.len().max(2), Tok::default());
-        let at = Tok { edition: (c.edition - 2000) as u8, ..c.at.clone() };
+        let at = Tok { edition: c.edition - 2000, ..c.at.clone() };
         let mut inside = at.clone();
         inside.mark = c.mark;
         self.table[0] = at.clone();

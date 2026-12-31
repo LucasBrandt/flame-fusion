@@ -1,0 +1,2651 @@
+u2015
+  m2015
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 4 move 4 whole 4
+  head2 4
+  each reference named reference args reference
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the module the module the module the module
+  global tokens the module
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {{}}
+  tokens str {{}}
+  define str {{}}
+  m2018
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 4 move 4 whole 4
+  head2 4
+  each reference named reference args reference
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the crate the crate the crate the module
+  global tokens the module
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {{}}
+  tokens str {{}}
+  define str {{}}
+  m2021
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 4 move 1 whole 4
+  head2 1
+  each value named reference args value
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat pat
+  frag def underscore const
+  frag def kind underscore const
+  define 1
+  define each value
+  global the crate the crate the crate the module
+  global tokens the module
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {{}}
+  tokens str {{}}
+  define str {}
+  m2024
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 4 move 1 whole 4
+  head2 1
+  each value named reference args value
+  boxed value reference value
+    drop temporary
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop local
+  block 9
+    drop temporary
+    drop temporary
+    drop local
+  braces 9
+  iflet
+    drop temporary
+    else
+  iflet else
+    drop temporary
+    else
+  iflet if
+    drop temporary
+    else
+  iflet tail
+    drop x
+    else
+  whole
+    else
+    drop temporary
+  frag expr expr pat pat
+  frag def expr expr
+  frag def kind expr expr
+  define 1
+  define each value
+  global the crate the crate the crate the module
+  global tokens the module
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {{}}
+  tokens str {{}}
+  define str {}
+  into_iter value value
+  own try_into
+  m2015
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference reference no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2018
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference reference no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2021
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value reference no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {}
+  kinds underscore underscore
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2024
+  if
+    drop a
+    else
+  if id
+    drop a
+    else
+  if seq
+    drop a
+    else
+  if both
+    else
+    drop a
+  if end
+    drop a
+    else
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop temporary
+    drop local
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop local
+    drop temporary
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value reference no panic
+    drop temporary
+    drop local
+  defined tail 9
+  defined panic str {}
+  kinds expr expr
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2015
+  types the module the module the module
+  uses ["the module", "the module", "the module"] the module the module the module 10
+  mixed the module the module the module the module
+  item the module the module
+  defined the module the module
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2018
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the module the module the crate the module
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2021
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the module the module the crate the module
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+  m2024
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the module the module the crate the module
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+u2018
+  m2015
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 4 move 4 whole 4
+  head2 4
+  each reference named reference args reference
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the module the module the module the crate
+  global tokens the crate
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {{}}
+  tokens str {{}}
+  define str {{}}
+  m2018
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 4 move 4 whole 4
+  head2 4
+  each reference named reference args reference
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {{}}
+  tokens str {{}}
+  define str {{}}
+  m2021
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 4 move 1 whole 4
+  head2 1
+  each value named reference args value
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat pat
+  frag def underscore const
+  frag def kind underscore const
+  define 1
+  define each value
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {{}}
+  tokens str {{}}
+  define str {}
+  m2024
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 4 move 1 whole 4
+  head2 1
+  each value named reference args value
+  boxed value reference value
+    drop temporary
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop local
+  block 9
+    drop temporary
+    drop temporary
+    drop local
+  braces 9
+  iflet
+    drop temporary
+    else
+  iflet else
+    drop temporary
+    else
+  iflet if
+    drop temporary
+    else
+  iflet tail
+    drop x
+    else
+  whole
+    else
+    drop temporary
+  frag expr expr pat pat
+  frag def expr expr
+  frag def kind expr expr
+  define 1
+  define each value
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {{}}
+  tokens str {{}}
+  define str {}
+  into_iter value value
+  own try_into
+  m2015
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference reference no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2018
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference reference no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2021
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value reference no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {}
+  kinds underscore underscore
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2024
+  if
+    drop a
+    else
+  if id
+    drop a
+    else
+  if seq
+    drop a
+    else
+  if both
+    else
+    drop a
+  if end
+    drop a
+    else
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop temporary
+    drop local
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop local
+    drop temporary
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value reference no panic
+    drop temporary
+    drop local
+  defined tail 9
+  defined panic str {}
+  kinds expr expr
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 3
+  m2015
+  types the module the module the module
+  uses ["the module", "the module", "the module"] the module the module the module 10
+  mixed the crate the crate the module the crate
+  item the module the module
+  defined the module the module
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2018
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2021
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+  m2024
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+u2021
+  m2015
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 1 move 4 whole 1
+  head2 4
+  each reference named value args reference
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the module the module the module the crate
+  global tokens the crate
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {}
+  tokens str {}
+  define str {{}}
+  m2018
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 1 move 4 whole 1
+  head2 4
+  each reference named value args reference
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {}
+  tokens str {}
+  define str {{}}
+  m2021
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 1 move 1 whole 1
+  head2 1
+  each value named value args value
+  boxed reference reference reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    else
+    drop temporary
+  frag underscore const pat pat
+  frag def underscore const
+  frag def kind underscore const
+  define 1
+  define each value
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {}
+  tokens str {}
+  define str {}
+  m2024
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 1 move 1 whole 1
+  head2 1
+  each value named value args value
+  boxed value reference value
+    drop temporary
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop local
+  block 9
+    drop temporary
+    drop temporary
+    drop local
+  braces 9
+  iflet
+    drop temporary
+    else
+  iflet else
+    drop temporary
+    else
+  iflet if
+    drop temporary
+    else
+  iflet tail
+    drop x
+    else
+  whole
+    else
+    drop temporary
+  frag expr expr pat pat
+  frag def expr expr
+  frag def kind expr expr
+  define 1
+  define each value
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {}
+  tokens str {}
+  define str {}
+  into_iter value value
+  std's
+  m2015
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference value no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2018
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference value no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2021
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    else
+    drop a
+  if end
+    else
+    drop a
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop local
+    drop temporary
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+    drop temporary
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value value no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {}
+  kinds underscore underscore
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2024
+  if
+    drop a
+    else
+  if id
+    drop a
+    else
+  if seq
+    drop a
+    else
+  if both
+    else
+    drop a
+  if end
+    drop a
+    else
+  if all
+    else
+    drop a
+    drop local
+    drop temporary
+    drop temporary
+    drop local
+  fns 9 9
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop local
+    drop temporary
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value value no panic
+    drop temporary
+    drop local
+  defined tail 9
+  defined panic str {}
+  kinds expr expr
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2015
+  types the module the module the module
+  uses ["the module", "the module", "the module"] the module the module the module 10
+  mixed the crate the crate the module the crate
+  item the module the module
+  defined the module the module
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2018
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2021
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+  m2024
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+u2024
+  m2015
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 1 move 4 whole 1
+  head2 4
+  each reference named value args reference
+  boxed reference value reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop temporary
+    drop local
+  block 9
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    drop temporary
+    else
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the module the module the module the crate
+  global tokens the crate
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {}
+  tokens str {}
+  define str {{}}
+  m2018
+  anon anon tt
+  caught 4 body 4 block 4 tts 4
+  head 1 move 4 whole 1
+  head2 4
+  each reference named value args reference
+  boxed reference value reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop temporary
+    drop local
+  block 9
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    drop temporary
+    else
+  frag underscore const pat two
+  frag def underscore const
+  frag def kind underscore const
+  define 4
+  define each reference
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {{}}
+  str {{}}
+  String internal error: entered unreachable code: {{}}
+  str {{}}
+  str {{}}
+  lit str {{}}
+  tts str {{}}
+  named str {{}}
+  tokens str {}
+  tokens str {}
+  define str {{}}
+  m2021
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 1 move 1 whole 1
+  head2 1
+  each value named value args value
+  boxed reference value reference
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop temporary
+    drop local
+  block 9
+    drop local
+  braces 9
+    drop temporary
+  iflet
+    else
+    drop temporary
+  iflet else
+    else
+    drop temporary
+  iflet if
+    else
+    drop temporary
+  iflet tail
+    else
+    drop x
+  whole
+    drop temporary
+    else
+  frag underscore const pat pat
+  frag def underscore const
+  frag def kind underscore const
+  define 1
+  define each value
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {}
+  tokens str {}
+  define str {}
+  m2024
+  anon anon tt
+  caught 1 body 1 block 1 tts 1
+  head 1 move 1 whole 1
+  head2 1
+  each value named value args value
+  boxed value value value
+    drop temporary
+    drop local
+  tail 9
+    drop temporary
+    drop local
+  tail own 10
+    drop temporary
+    drop local
+  block 9
+    drop temporary
+    drop local
+  braces 9
+  iflet
+    drop temporary
+    else
+  iflet else
+    drop temporary
+    else
+  iflet if
+    drop temporary
+    else
+  iflet tail
+    drop x
+    else
+  whole
+    drop temporary
+    else
+  frag expr expr pat pat
+  frag def expr expr
+  frag def kind expr expr
+  define 1
+  define each value
+  global the crate the crate the crate the crate
+  global tokens the crate
+  str {}
+  str {}
+  str internal error: entered unreachable code: {}
+  str {}
+  str {}
+  lit str {}
+  tts str {}
+  named str {}
+  tokens str {}
+  tokens str {}
+  define str {}
+  into_iter value value
+  std's
+  m2015
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    drop a
+    else
+  if end
+    else
+    drop a
+  if all
+    drop a
+    else
+    drop temporary
+    drop local
+    drop local
+    drop temporary
+  fns 9 9
+    drop temporary
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop temporary
+    drop local
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference value no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2018
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    drop a
+    else
+  if end
+    else
+    drop a
+  if all
+    drop a
+    else
+    drop temporary
+    drop local
+    drop local
+    drop temporary
+  fns 9 9
+    drop temporary
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop temporary
+    drop local
+  ret 9
+  closures 4 4 4 4 4 4
+  defined reference reference value no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {{}}
+  kinds underscore underscore
+  panics str {{}}, str {{}}, str {{}}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2021
+  if
+    else
+    drop a
+  if id
+    else
+    drop a
+  if seq
+    else
+    drop a
+  if both
+    drop a
+    else
+  if end
+    else
+    drop a
+  if all
+    drop a
+    else
+    drop temporary
+    drop local
+    drop local
+    drop temporary
+  fns 9 9
+    drop temporary
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop temporary
+    drop local
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value value no panic
+    drop local
+  defined tail 9
+    drop temporary
+  defined panic str {}
+  kinds underscore underscore
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2024
+  if
+    drop a
+    else
+  if id
+    drop a
+    else
+  if seq
+    drop a
+    else
+  if both
+    drop a
+    else
+  if end
+    drop a
+    else
+  if all
+    drop a
+    else
+    drop temporary
+    drop local
+    drop temporary
+    drop local
+  fns 9 9
+    drop temporary
+    drop local
+  seq 9
+    drop temporary
+    drop local
+  tt 9
+    drop temporary
+    drop local
+  unsafe 9
+    drop temporary
+    drop local
+  unsafe seq 9
+    drop temporary
+    drop local
+  label 9
+    drop temporary
+    drop local
+  ret 9
+  closures 1 1 1 1 1 1
+  defined value value value no panic
+    drop temporary
+    drop local
+  defined tail 9
+  defined panic str {}
+  kinds expr expr
+  panics str {}, str {}, str {}
+  words async dyn try gen a name
+  shown async dyn await try gen async dyn await try gen
+  lits 2
+  m2015
+  types the module the module the module
+  uses ["the module", "the module", "the module"] the module the module the module 10
+  mixed the crate the crate the module the crate
+  item the module the module
+  defined the module the module
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2018
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays reference reference
+  m2021
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+  m2024
+  types the crate the crate the crate
+  uses ["the crate", "the crate", "the crate"] the crate the crate the crate 10
+  mixed the crate the crate the crate the crate
+  item the crate the crate
+  defined the crate the crate
+  traits u8 1 u8 2 u8 3
+  arrays value value
+m2015
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+m2018
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+m2021
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+m2024
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+directly
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+calls 2015
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+calls 2018
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+calls 2021
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+calls 2024
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+m2015
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+m2018
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+m2021
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+m2024
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+directly
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+calls 2015
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+calls 2018
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+calls 2021
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+calls 2024
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+m2015
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+m2018
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+m2021
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+m2024
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+directly
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop b
+  end
+    drop a
+calls 2015
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+calls 2018
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+  made
+    drop a
+    drop b
+  end
+calls 2021
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+calls 2024
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a
+  made
+    drop b
+  end
+    drop a

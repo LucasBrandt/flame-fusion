@@ -1,0 +1,13 @@
+[package]
+name = "mixed_editions"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+u2015 = { path = "u2015" }
+u2018 = { path = "u2018" }
+u2021 = { path = "u2021" }
+u2024 = { path = "u2024" }
+
+[workspace]
+members = ["m2015", "m2018", "m2021", "m2024", "u2015", "u2018", "u2021", "u2024", "thing"]

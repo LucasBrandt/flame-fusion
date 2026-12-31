@@ -31,7 +31,7 @@ pub struct Tok {
     pub whole: usize, // a macro matched this and what follows, so many tokens in all, as one expression, type or so
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
-    pub edition: u8,  // of the procedural macro that made it up; 0 for that of the crate
+    pub edition: usize, // of the macro that wrote it, 0 for that of the crate; and 100 for each mark up to that of the macro whose `$x` it is: see `Words`
     pub past: u8,     // what shows in how it is printed: GIVEN, BLANK
     pub col: usize,
     pub raw: String, // strings, chars and `r#name` as they were written

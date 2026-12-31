@@ -535,11 +535,10 @@ impl Cx {
         if let Some(x) = self.spelled.get(&e.id) {
             return Rc::clone(x);
         }
-        let edition = self.edition(e.id);
         let mut mk = |kind: ExprKind| {
             self.types.push(unit());
             let id = self.types.len() - 1;
-            self.editions.insert(id, edition);
+            self.editions.insert(id, 2024); // `IntoIterator::into_iter` never was what `x.into_iter()` used to be
             Expr { id, line: e.line, kind }
         };
         let mut params = Vec::new();

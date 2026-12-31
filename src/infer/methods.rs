@@ -133,7 +133,7 @@ impl Cx {
             // Not where the type is a parameter: `I: IntoIterator` is what it is in every edition.
             let refs = !mine && self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
             if refs { by = ref_to(rt.clone()) }
-            if self.passes_own(&rt, name, self.edition(e.id)) {
+            if self.passes_own(&rt, name) {
                 self.hides.replace(con_name(&strip(&self.shallow(&strip(&self.shallow(&rt))))));
             }
             let found = self.find_method(&by, name, e.line);
