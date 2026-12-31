@@ -2364,22 +2364,24 @@ impl Parser {
         self.kind() == T::Punct && self.toks[self.pos].text.starts_with('>')
     }
 
+    // `Tr<Item: Show>` says something about `T::Item`, whatever the T in front of it is.
+    fn bounds_inside(&mut self, name: String, args: Vec<Ty>) {
+        let of = with_args(Ty::Proj(Box::new(con("?it")), name, None), args);
+        self.expect(":");
+        let before = std::mem::take(&mut self.about);
+        let bounds = self.bounds();
+        let deeper = std::mem::replace(&mut self.about, before);
+        self.about.extend(bounds.into_iter().map(|b| (of.clone(), b)));
+        for (t, b) in deeper {
+            self.about.push((about(&t, &of), b));
+        }
+    }
+
     fn generic_args(&mut self) -> Vec<Ty> {
         let mut out = Vec::new();
         let mut given = Vec::new();
         self.eat_lt();
         while !self.closes_angle() {
-            // `Item<'a> = &'a str`: Item will do.
-            let mut lives = 2;
-            while self.kind_at(lives) == T::Life || self.is_at(lives, ",") {
-                lives += 1;
-            }
-            if self.kind() == T::Ident && self.is_at(1, "<") && lives > 2 && self.is_at(lives, ">") && (self.is_at(lives + 1, "=") || self.is_at(lives + 1, ":")) {
-                self.toks.drain(self.pos + 1..self.pos + lives + 1);
-            } else if self.kind() == T::Ident && self.is_at(1, "<") && lives > 2 && self.is_at(lives, ">=") {
-                self.toks[self.pos + lives].text = "=".to_string();
-                self.toks.drain(self.pos + 1..self.pos + lives);
-            }
             if self.kind() == T::Life {
                 given.push(self.life(0));
                 self.pos += 1;
@@ -2391,21 +2393,28 @@ impl Parser {
                 let t = self.ty();
                 out.push(con1(&format!("={}", name), t));
             } else if self.is_at(1, ":") {
-                // `Tr<Item: Show>` says something about `T::Item`, whatever the T in front of it is.
-                let of = Ty::Proj(Box::new(con("?it")), self.ident(), None);
-                self.pos += 1;
-                let before = std::mem::take(&mut self.about);
-                let bounds = self.bounds();
-                let deeper = std::mem::replace(&mut self.about, before);
-                self.about.extend(bounds.into_iter().map(|b| (of.clone(), b)));
-                for (t, b) in deeper {
-                    self.about.push((about(&t, &of), b));
-                }
+                let name = self.ident();
+                self.bounds_inside(name, Vec::new());
             } else {
+                let (start, lengths, about) = (self.pos, self.prog.lengths.len(), self.about.len());
                 let t = self.ty();
-                if self.eat("=") {
-                    // `Size<ArrayType<T> = Self>` says what a generic associated type is; the impl says it, too.
-                    self.ty();
+                if self.is("=") || self.is(":") {
+                    // That was no type but a name, of an associated type that is generic: `Item<'a> = &'a str`, `Item::<>: Show`.
+                    self.pos = start;
+                    self.prog.lengths.truncate(lengths);
+                    self.about.truncate(about);
+                    let name = self.ident();
+                    self.eat("::");
+                    let args = self.generic_args();
+                    if self.is(":") {
+                        self.bounds_inside(name, args);
+                    } else {
+                        self.expect("=");
+                        let t = self.ty();
+                        if args.is_empty() {
+                            out.push(con1(&format!("={}", name), t));
+                        } // else the impl says it, too: `Size<ArrayType<T> = Self>`
+                    }
                 } else {
                     out.push(t);
                 }
@@ -5125,6 +5134,7 @@ fn with_args(t: Ty, args: Vec<Ty>) -> Ty {
 fn about(of: &Ty, t: &Ty) -> Ty {
     match of {
         Ty::Proj(x, name, tr) => Ty::Proj(Box::new(about(x, t)), name.clone(), tr.clone()),
+        Ty::Con(n, args) if n == "gat~" => Ty::Con(n.clone(), std::iter::once(about(&args[0], t)).chain(args[1..].iter().cloned()).collect()),
         _ => t.clone(),
     }
 }
