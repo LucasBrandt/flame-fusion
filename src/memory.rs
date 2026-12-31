@@ -104,7 +104,7 @@ impl Gen {
 
     // `s.cell.as_ptr()`: somebody asks where such a thing is, and that must be a place in `s`.
     pub fn part_with_place(&mut self, e: &Expr, sig: &Sig, t: &Ty) -> Option<String> {
-        let inside = self.cx.low && !sig.user && ["as_ptr", "get"].contains(&sig.name.as_str()) && self.cx.is_cell(&sig.owner);
+        let inside = self.cx.low && !sig.user && (sig.name == "as_ptr" && self.cx.is_cell(&sig.owner) || sig.name == "get" && sig.owner == "UnsafeCell");
         let of = payload(t).first().filter(|_| inside).map(|x| format!("where {}", show(x)))?;
         if !self.found.is_known(&of) {
             return None;
