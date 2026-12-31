@@ -16,6 +16,12 @@
 require_relative "reference"
 require_relative "prune"
 require_relative "insides"
+require_relative "../tests/sandbox"
+
+unless Sandbox.there?
+  puts "!!! NOT RUN, because there is no #{Sandbox::PROGRAM} here, and what this runs was written by others"
+  exit 3
+end
 
 FORMAT = "2" # of what is cached
 EDITION = "2024"
@@ -35,10 +41,9 @@ SUITES = { "core" => ["coretests", "tests/lib.rs"], "alloc" => ["alloctests", "t
            "std_sync" => ["std", "tests/sync/lib.rs"], "std_thread_local" => ["std", "tests/thread_local/lib.rs"] }
 Dir[File.join(LIBRARY, "std/tests/*.rs")].each { |f| SUITES["std_#{File.basename(f, ".rs").tr("-", "_")}"] = ["std", "tests/#{File.basename(f)}"] }
 SUITES.delete("std_pipe_subprocess") # has a main of its own
-# The tests inside the library's sources (dev/insides.rb). They write files and use the network, so they are locked in where that is possible.
-INSIDE = File.executable?("/usr/bin/sandbox-exec") ? { "std_src" => ["std", "lib.rs"], "alloc_src" => ["alloc", "lib.rs"] } : {}
+# The tests inside the library's sources (dev/insides.rb).
+INSIDE = { "std_src" => ["std", "lib.rs"], "alloc_src" => ["alloc", "lib.rs"] }.freeze
 SUITES.merge!(INSIDE)
-LOCKED = File.join(__dir__, "insides.sb")
 
 # Unstable things that are only the way to a test, not what it is about, and what stands in for them.
 # Everything here has to be found: a new rustc may do it differently.
@@ -76,7 +81,7 @@ EVERYWHERE = { /\b(core|alloc)::io\b(?!::\w*(borrowed|Borrowed))/n => "std::io",
                /target_has_reliable_f(16|128)(_math)?/n => "no_such_float" }.freeze
 # Nothing of whoever runs this, because some of the tests print it. (The seed is what the tests of sorting go by, else it is
 # the time in units of ten seconds: rustc's binaries could be asked four times in one of those, and never agree again.)
-ALONE = { "OVERRIDE_SEED" => "176700000", "PATH" => Comparison::SEARCH, "HOME" => "/var/empty", "TMPDIR" => Dir.tmpdir, "LANG" => "en_US.UTF-8" }.freeze
+ALONE = { "OVERRIDE_SEED" => "176700000", "PATH" => Comparison::SEARCH, "HOME" => "/var/empty", "LANG" => "en_US.UTF-8" }.freeze
 FEATURE = /^[ \t]*#!\[(?:cfg_attr\((?:[^()]|\([^()]*\))*,\s*)?feature\([^()]*\)\)?\]/n
 
 class Suite
@@ -98,10 +103,12 @@ class Suite
   # => what counts: {name => what rustc's build says of it, and what that printed}, without the ignored ones.
   def tests = @tests ||= @info["tests"].reject { |_, (word, _)| word == "ignored" }
 
-  # Everything a test of these does happens in a directory made for the run, and on this machine.
+  # In a sandbox: everything a test does happens in a directory made for the run, and on this machine.
   def run(env, *cmd, **opts)
-    return Comparison.run(env, *cmd, unsetenv_others: true, **opts) unless @inside
-    Comparison.run(env, "/bin/sh", "-c", 'export TMPDIR="$(pwd -P)"; exec /usr/bin/sandbox-exec -D "TMP=$TMPDIR" -f "$0" "$@"', LOCKED, *cmd, unsetenv_others: true, **opts)
+    Dir.mktmpdir do |dir|
+      dir = File.realpath(dir)
+      Comparison.run(env.merge("TMPDIR" => dir), *Sandbox.command(dir, local: true), *cmd, unsetenv_others: true, chdir: dir, **opts)
+    end
   end
 
   # Once for each rustc: the crate as far as stable Rust goes, and what its tests do.
@@ -147,7 +154,7 @@ class Suite
   # Some tests print it.
   def crate = @root.end_with?("lib.rs") && @part != "std" ? @part : @name.sub(/\A(alloc|std)_/, "")
 
-  def listed(bin) = Comparison.run(bin, "--list")[0].scan(/^(\S+): test$/).flatten
+  def listed(bin) = run(ALONE, bin, "--list")[0].scan(/^(\S+): test$/).flatten
 
   def stand_in
     Dir[File.join(@tree, "**/*.rs")].each do |f|
@@ -279,7 +286,7 @@ def homes(text)
   SUITES.keys.filter_map { |name| (at = INSIDE.key?(name) ? inside : stamp) && [name, File.join(MAIN, "target/libtests-reference", at)] }.to_h
 end
 RUSTC = `rustc -vV`
-INSIDE_FILES = %w[insides.rb insides.sb].freeze
+INSIDE_FILES = %w[insides.rb].freeze
 homes = homes(->(f) { File.read(File.join(__dir__, f)) })
 
 # => {suite => the tests that main runs}, as of where this branch left it, nil if nobody knows. What was run there and passed may not fail.
