@@ -669,7 +669,7 @@ impl Cx {
                 _ => {
                     if !args.is_empty() {
                         // (An `Rc<[T]>` and a `Cow<[T]>` have their items one level down.)
-                        let made = self.resolved(&args[args.len() - 1]);
+                        let made = self.resolved(&args[if n == "Cow" { args.len() - 1 } else { 0 }]);
                         let one = if is_slice(&made) { payload(&made)[0].clone() } else { made };
                         self.unify(&one, item);
                     }
