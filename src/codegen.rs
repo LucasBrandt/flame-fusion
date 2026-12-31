@@ -508,6 +508,9 @@ impl Gen {
             if self.needs_drop(&t) {
                 self.on_exit("me", &t);
             }
+        } else if self.may_take_place(c) {
+            self.self_name = "me".to_string();
+            self.taken.insert("me".to_string());
         } else if f.self_kind == SelfKind::Value {
             let t = c.self_ty.clone();
             if self.needs_drop(&t) {
@@ -589,6 +592,9 @@ impl Gen {
             text = format!("Rust::Future{}.new(-> {{{}\n{}\n}}{})", site, inner, indent(&text), unused);
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
+        if self.may_take_place(c) {
+            params.push("me = self".to_string());
+        }
         params.extend(Some(rest).filter(|r| !r.is_empty()));
         let mut list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };
         let tracked = self.is_tracked(c.sig);

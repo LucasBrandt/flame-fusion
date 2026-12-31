@@ -509,6 +509,11 @@ impl Gen {
     // A method that is written in Rust: the program's, a crate's, or one of src/std.
     fn user_method(&mut self, recv: &Expr, args: &Vec<Expr>, res: &Res, sig: &Sig, out: &Ty) -> String {
         let callee = &res.callee;
+        if let (true, [other]) = (self.may_take_place(callee), &args[..]) {
+            if let Some(s) = self.eq_in_place(recv, other) {
+                return s;
+            }
+        }
         match sig.self_kind {
             _ if sig.recv.is_some() || self.by_box(callee) => {}
             SelfKind::Value => self.lend_copies(callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
@@ -989,6 +994,13 @@ impl Gen {
                     return if name == "ne" { format!("!{}", call) } else { format!("Rust.holds?({}, :{})", call, op) };
                 }
             }
+            if let (true, Some(s)) = (name == "ne" && self.cx.low, self.eq_in_place(recv, &args[0])) {
+                return format!("!{}", s);
+            }
+            if ["eq", "ne"].contains(&name) && self.asks_eq(&recv_ty) {
+                let x = self.rv(&args[0]);
+                return format!("{}Rust.equal_items?({}, {})", if name == "ne" { "!" } else { "" }, r, x);
+            }
             if name == "ne" && self.holds_ne(&recv_ty) {
                 let x = self.rv(&args[0]);
                 return format!("Rust.ne({}, {})", r, x);
@@ -1009,7 +1021,7 @@ impl Gen {
             // Of owned items, these ask the items themselves.
             let item = payload(&recv_ty).first().cloned();
             if let (Some(t), "Iter") = (&item, sig.owner.as_str()) {
-                if self.own_max.contains(&con_name(t)) && (matches!(t, Ty::Con(_, _)) || self.has_for_ref(t, "Ord")) {
+                if self.has_own_max(t) {
                     if let Some(c) = self.cx.callee(t, name, &Vec::new()) {
                         return format!("{}.reduce {{ |a, b| a.{}(b) }}", atom(r), self.name_ref(&c));
                     }
@@ -1409,7 +1421,7 @@ impl Gen {
                 let ht = self.ty(&args[0]);
                 return self.hash_into(r, &recv_ty, &h, &ht);
             }
-            _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) && name != "sort_by_cached_key" => {
+            _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) => {
                 let mut sorts = false;
                 let led = self.staying(&sig.clone(), &res.callee, vec![r.to_string()], &mut |g, list| {
                     let s = g.sort(&list[0], &recv_ty, name, args, &res.callee, out);

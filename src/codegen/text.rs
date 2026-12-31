@@ -594,7 +594,9 @@ impl Gen {
                 let a = self.rv(&args[0]);
                 let b = if self.cx.is_pointer(&self.cx.types[args[0].id]) { self.coerced(&args[1]) } else { self.rv(&args[1]) };
                 let f = if name.ends_with("_ne") { "assert_ne" } else { "assert_eq" };
+                let there = if self.cx.low && is_word(&a) && is_word(&b) { self.eq_in_place(&args[0], &args[1]) } else { None };
                 let b = match self.cx.calls.get(&e.id).cloned() {
+                    _ if there.is_some() => format!("{}, ->(*) {{ {} }}", b, there.unwrap()),
                     Some(c) => {
                         let c = self.cx.close(&c);
                         format!("{}, ->(x, y) {{ {} }}", b, self.call_sig(&c, "x", &vec!["y".to_string()], &con("bool")))

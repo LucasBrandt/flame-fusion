@@ -1,0 +1,120 @@
+- F(NaN) F(1.0)
+own None false false panic
+vec None false false panic
+option None false false panic
+tuple None false false panic
+tuple2 None false false panic
+array None false false panic
+ref None false false panic
+box None false false panic
+derived panic panic panic panic
+apart None false false panic
+generic None false false panic
+vec derived panic panic panic panic
+reverse None false false panic
+deque None false false panic
+- F(1.0) F(NaN)
+own None false false panic
+vec None false false panic
+option None false false panic
+tuple None false false panic
+tuple2 None false false panic
+array None false false panic
+ref None false false panic
+box None false false panic
+derived panic panic panic panic
+apart None false false panic
+generic None false false panic
+vec derived panic panic panic panic
+reverse None false false panic
+deque None false false panic
+- F(NaN) F(NaN)
+own None false false panic
+vec None false false panic
+option None false false panic
+tuple None false false panic
+tuple2 None false false panic
+array None false false panic
+ref None false false panic
+box None false false panic
+derived panic panic panic panic
+apart None false false panic
+generic None false false panic
+vec derived panic panic panic panic
+reverse None false false panic
+deque None false false panic
+- F(1.0) F(2.0)
+own Some(Less) true false Less
+vec Some(Less) true false Less
+option Some(Less) true false Less
+tuple Some(Less) true false Less
+tuple2 Some(Less) true false Less
+array Some(Less) true false Less
+ref Some(Less) true false Less
+box Some(Less) true false Less
+derived Some(Less) true false Less
+apart Some(Less) true false Less
+generic Some(Less) true false Less
+vec derived Some(Less) true false Less
+reverse Some(Greater) false true Greater
+deque Some(Less) true false Less
+- F(NaN) F(1.0)
+own None false false Equal
+vec None false false Equal
+option None false false Equal
+tuple None false false Less
+tuple2 None false false Equal
+array None false false Equal
+ref None false false Equal
+box None false false Equal
+derived Some(Less) true false Less
+apart None false false Less
+generic None false false Less
+vec derived Some(Less) true false Less
+reverse None false false Equal
+deque None false false Equal
+- F(1.0) F(NaN)
+own None false false Equal
+vec None false false Equal
+option None false false Equal
+tuple None false false Less
+tuple2 None false false Equal
+array None false false Equal
+ref None false false Equal
+box None false false Equal
+derived Some(Less) true false Less
+apart None false false Less
+generic None false false Less
+vec derived Some(Less) true false Less
+reverse None false false Equal
+deque None false false Equal
+- F(NaN) F(NaN)
+own None false false Equal
+vec None false false Equal
+option None false false Equal
+tuple None false false Less
+tuple2 None false false Equal
+array None false false Equal
+ref None false false Equal
+box None false false Equal
+derived Some(Less) true false Less
+apart None false false Less
+generic None false false Less
+vec derived Some(Less) true false Less
+reverse None false false Equal
+deque None false false Equal
+- F(1.0) F(2.0)
+own Some(Less) true false Less
+vec Some(Less) true false Less
+option Some(Less) true false Less
+tuple Some(Less) true false Less
+tuple2 Some(Less) true false Less
+array Some(Less) true false Less
+ref Some(Less) true false Less
+box Some(Less) true false Less
+derived Some(Less) true false Less
+apart Some(Less) true false Less
+generic Some(Less) true false Less
+vec derived Some(Less) true false Less
+reverse Some(Greater) false true Greater
+deque Some(Less) true false Less

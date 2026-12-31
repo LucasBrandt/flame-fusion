@@ -12,6 +12,10 @@ module Rust
     end
   end
 
+  # A type whose derived partial_cmp asks its cmp.
+  module OneOrder
+  end
+
   # What partial_cmp says: -1, 0, 1 or nil.
   module Orders
     def orders_differ? = true
@@ -25,6 +29,7 @@ module Rust
     def order(a, b)
       case a
       when SplitOrder then a.partial_order(b)
+      when OneOrder then a <=> b
       when ::Integer, ::String, ::Symbol, ::Float then a <=> b
       when Reverse then order(b._0, a._0)
       when ADDRESS then a <=> b
@@ -85,7 +90,7 @@ module Rust
       when RefCell, Cow then !eq(a, b)
       when ADDRESS then a != b
       when Rc then !a.surely?(b) && ne(a.v, inner(b))
-      when Cellular then ne(a.v, inner(b))
+      when Cellular then a.stands_in? ? ne(a.v, inner(b)) : !eq(a, b)
       when Tuple then a.each_with_index.any? { |x, i| ne(x, b[i]) }
       when ::Array, Slice then a.size != b.size || a.size.times.any? { |i| ne(a[i], b[i]) }
       when Reverse, Option then !eq(a, b)
@@ -94,6 +99,8 @@ module Rust
       else a != b
       end
     end
+
+    def equal_items?(a, b) = a.size == b.size && a.zip(b).all? { |x, y| eq(x, y) }
 
     # clone_from, where somebody wrote one: collections use it for what they have on both sides.
     def refresh(x, y, afresh = false)
@@ -138,6 +145,11 @@ module Rust
   end
 
   singleton_class.prepend(Orders)
+
+  class Rc
+    # `!=` for two that hold something with an Eq: what is the same is not asked about.
+    def differs_from?(other) = !box.equal?(other.box) && Rust.ne(@v, other.v)
+  end
 
   ::Array.prepend(Module.new do
     def stable_sort! = (sort_exactly(:stable, nil, true, 8, false, false); self)

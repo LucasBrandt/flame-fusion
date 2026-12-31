@@ -826,6 +826,12 @@ impl Cx {
             }
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
+            if named == "Ord" {
+                let of = if p.owner.is_some() { Some(ty.clone()) } else { args.first().cloned() }.map(|t| self.own(&t));
+                if let Some(t) = of.filter(|t| self.orders_by_lt(t, &last)) {
+                    return self.inst(self.under("Any", &last)[0], Some(t), &p.gens);
+                }
+            }
             if real == "Lazy" && last == "default" {
                 let id = self.under("Any", "default")[0];
                 let i = self.inst(id, Some(ty.clone()), &Vec::new());

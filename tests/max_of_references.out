@@ -1,0 +1,29 @@
+max
+1 K(2)
+2 K(2)
+3 K(2)
+4 K(2)
+5 K(2)
+max
+6 K(2)
+7 K(2)
+8 K(1)
+9 Some(K(2))
+max
+10 Some(K(2))
+min
+11 Some(K(1))
+12 K(2)
+13 K(2)
+14 Some(K(2))
+15 Some(K(1))
+16 Some(2)
+17 K(2)
+19 K(1)
+min
+20 K(1)
+max
+21 K(2)
+max
+22 K(2)
+18 Reverse(K(1))

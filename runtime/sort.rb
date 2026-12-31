@@ -504,6 +504,15 @@ module Rust
       true
     end
 
+    # What it sorts is pairs of a key and a number, `size` bytes each.
+    def sort_by_cached(size, copy, frozen)
+      return if self.size < 2
+      pairs = to_a.each_with_index.map { |x, i| Tuple[yield(x), i] }
+      pairs.sort_exactly(:unstable, nil, true, size, copy, frozen)
+      refill(to_a.values_at(*pairs.map(&:last)))
+      nil
+    end
+
     # `how` is :stable, :unstable or the index for select_nth. The block orders two items (`by` is
     # :cmp), gives an item's key (:key), or is not needed (nil). With `loud` it does more than that,
     # and every call counts; without, the shortcut is good if there are no ties, but between one number and the

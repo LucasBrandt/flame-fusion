@@ -1,5 +1,6 @@
 // Comparing, ordering, sorting and hashing: who asks whom, and whether anybody could tell.
 use super::*;
+use crate::parser::BY_CMP;
 
 impl Gen {
     // Whether something in a value of this type compares in ways of its own: such that `test` knows.
@@ -17,8 +18,13 @@ impl Gen {
         self.orders_differ() && self.compares_oddly(t, &|n| self.splits_order(n))
     }
 
-    pub(super) fn holds_ne(&mut self, t: &Ty) -> bool {
+    pub(super) fn holds_ne(&self, t: &Ty) -> bool {
         !self.own_ne.is_empty() && !self.own_ne.contains(&con_name(&strip(t))) && self.compares_oddly(t, &|n| self.own_ne.contains(n))
+    }
+
+    // Two LinkedLists are equal if all of their items are, asked with `==`. The other lists ask whether any two are `!=`.
+    pub(super) fn asks_eq(&self, t: &Ty) -> bool {
+        con_name(&strip(t)) == "LinkedList" && self.holds_ne(t)
     }
 
     pub fn orders_differ(&self) -> bool {
@@ -28,6 +34,17 @@ impl Gen {
     pub fn splits_order(&self, t: &str) -> bool {
         let has = |tr: &str| self.cx.derives(t, tr) || self.cx.impls.get(tr).map(|l| l.iter().any(|i| con_name(&i.self_ty) == t)).unwrap_or(false);
         self.own_operators.contains(t) || self.own_order.contains(t) && !self.one_order.contains(t) && has("Ord") && has("PartialOrd")
+    }
+
+    // What tells the runtime of such a program how a class does it (runtime/orders.rb), if not by its fields.
+    pub fn order_of(&self, t: &str) -> Option<&'static str> {
+        if self.splits_order(t) {
+            Some("SplitOrder")
+        } else if self.orders_differ() && self.cx.derives(t, BY_CMP) {
+            Some("OneOrder")
+        } else {
+            None
+        }
     }
 
     // A float somewhere inside a compound type.
@@ -70,6 +87,9 @@ impl Gen {
     pub(super) fn compared(&mut self, t: &Ty) {
         let t = strip(t);
         let n = con_name(&t);
+        if !self.own_ne.is_empty() && self.leads_to(&t, &|x| self.insides(x), &|x| show(x) != show(&t) && self.asks_eq(x)) {
+            die(self.line, &format!("a LinkedList inside of a `{}` compares its items with `==`, other lists with `!=`: Verneuil cannot tell them apart there, and `ne` is written by hand", show(&t)));
+        }
         if !is_int(&n) && !is_float(&n) && !["bool", "char", "str", "String"].contains(&n.as_str()) {
             let shown = show(&t);
             if !self.compared_types.contains_key(&shown) {
@@ -113,7 +133,8 @@ impl Gen {
     // A sort whose every step may show, or None if Ruby's own will do.
     pub(super) fn sort(&mut self, r: &str, t: &Ty, name: &str, args: &Vec<Expr>, callee: &Callee, out: &Ty) -> Option<String> {
         let item = payload(t)[0].clone();
-        let by = if name.contains("_by_key") { ":key" } else if name.contains("_by") { ":cmp" } else { "nil" };
+        let cached = name == "sort_by_cached_key";
+        let by = if cached || name.contains("_by_key") { ":key" } else if name.contains("_by") { ":cmp" } else { "nil" };
         let loud = match args.last() {
             Some(f) if by != "nil" => self.is_loud(f),
             _ => self.cx.callee(&strip(&item), "cmp", &Vec::new()).map(|c| self.is_loud_fn(c.sig)).unwrap_or(false),
@@ -124,6 +145,9 @@ impl Gen {
         };
         let tossed = by == ":key" && self.needs_drop(&keyed);
         let loud = loud || tossed || by != ":cmp" && (self.has_order(&keyed) || self.has_loud_order(&keyed));
+        if cached && (!loud || tossed || self.is_placed(&item) || !self.has_order(&keyed) && !self.has_loud_order(&keyed)) {
+            return None; // each key is asked for once, and nobody can tell what becomes of it
+        }
         let select = name.starts_with("select");
         let doubtful = match args.last() {
             Some(f) if by == ":cmp" => self.is_doubtful(f, 0),
@@ -140,6 +164,12 @@ impl Gen {
         let how = if select { place.as_str() } else if name.contains("unstable") { ":unstable" } else { ":stable" };
         let site = self.sites.plant();
         let mut head = format!("{}{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { list.clone() } else { atom(r) }, site, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
+        if cached {
+            // It sorts pairs of a key and a number, an u32 if that saves room.
+            let pair = |g: &mut Self, n: &str| g.bytes_of(&Ty::Con("tuple".to_string(), vec![keyed.clone(), con(n)])).0;
+            let size = pair(self, "u32").min(pair(self, "usize"));
+            head = format!("{}{}.sort_by_cached({}, {}, {}", atom(r), site, size, self.cx.is_copy(&keyed), !self.has_cells(&keyed));
+        }
         if tossed {
             head.push_str(&format!(", {}", self.drop_parts(&keyed).unwrap_or("true".to_string())));
         }
@@ -292,6 +322,11 @@ impl Gen {
                 die(line, "the order of these keys does more than compare, and Verneuil does not know how often `split_off` asks for it");
             }
         }
+    }
+
+    // Is there a `max`, `min` or `clamp` that somebody wrote for just this type? Not if it is a reference or a Box.
+    pub(super) fn has_own_max(&self, t: &Ty) -> bool {
+        self.own_max.contains(&con_name(t)) && (matches!(self.cx.own(t), Ty::Con(n, _) if n != "Box" && n != HELD) || self.has_for_ref(t, "Ord"))
     }
 
     // `impl Ord for &Dog`, asked about a `&Dog`.

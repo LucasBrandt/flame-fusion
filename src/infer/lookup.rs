@@ -991,9 +991,22 @@ impl Cx {
         out
     }
 
+    // The `max` of a `&Card` or a `Box<Card>` is that of every Ord, whatever Card has: std's impl for those has only a `cmp`.
+    pub(super) fn orders_by_lt(&self, t: &Ty, name: &str) -> bool {
+        if !["max", "min", "clamp"].contains(&name) || !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && !is_mark(t, "Box") {
+            return false;
+        }
+        let ords = self.impls.get("Ord").into_iter().flatten().filter(|i| i.user);
+        let of = con_name(&peel(t));
+        self.is_user(&of) && self.under(&of, name).iter().any(|i| self.sigs[*i].trait_name == "Ord") && !ords.map(|i| &i.self_ty).any(|x| matches!(x, Ty::Ref(_) | Ty::RefMut(_)) || is_mark(x, "Box"))
+    }
+
     fn closed(&self, c: &Callee) -> Callee {
         let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.exact(a)).collect(), self_ty: self.full_own(&c.self_ty) };
         let sig = &self.sigs[c.sig];
+        if self.orders_by_lt(&out.self_ty, &sig.name) {
+            return Callee { sig: self.under("Any", &sig.name)[0], args: Vec::new(), self_ty: out.self_ty };
+        }
         if sig.in_trait && !self.own_trait(&sig.trait_name) {
             out.self_ty = peel(&out.self_ty);
         }
@@ -1855,6 +1868,10 @@ impl Cx {
 
     pub(super) fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
+        let lent = self.raw(ty);
+        if self.orders_by_lt(&lent, name) {
+            return Some(self.found(self.under("Any", name)[0], lent, vec![start], false));
+        }
         if let "into_inner" | "as_ref" | "as_mut" | "as_pin_ref" | "as_pin_mut" = name {
             if let Some((mut chain, inner)) = self.viewed(ty, name.starts_with("as_pin")) {
                 chain.dedup();

@@ -1,0 +1,396 @@
+--- [K(1), K(2)] [K(1), K(2)]
+eq true: eq eq 
+ne false: eq eq 
+lt false: pcmp pcmp 
+le true: pcmp pcmp 
+gt false: pcmp pcmp 
+ge true: pcmp pcmp 
+cmp Equal: cmp cmp 
+pcmp Some(Equal): pcmp pcmp 
+into eq true: eq eq 
+into ne false: eq eq 
+into lt false: pcmp pcmp 
+into cmp Equal: cmp cmp 
+map eq true: eq eq 
+starts true: ne ne 
+ends true: ne ne 
+contains true: eq 
+dcontains true: eq 
+lcontains true: eq 
+strip true: ne ne 
+strip suffix true: ne ne 
+array eq true: ne ne 
+array ne false: ne ne 
+assert_eq true: ne ne 
+assert_ne false: ne ne 
+max Some(K(2)): lt 
+min Some(K(1)): lt 
+into max Some(K(2)): max 
+into min Some(K(1)): min 
+max_by Some(K(2)): pcmp 
+max_by_key Some(K(2)): lt 
+min_by_key Some(K(1)): lt 
+slices true: ne ne 
+slices ne false: ne ne 
+slices lt false: pcmp pcmp 
+vec of vec true: ne ne 
+vec of vec != false: ne ne 
+vec of vec < false: pcmp pcmp 
+option of vec true: ne ne 
+option of vec != false: ne ne 
+option of vec < false: pcmp pcmp 
+tuple of vec true: ne ne 
+tuple of vec != false: ne ne 
+tuple of vec < false: pcmp pcmp 
+tuple of vec >= true: pcmp pcmp 
+tuples true: pcmp pcmp 
+tuples false: pcmp gt 
+max of 2 K(1): max 
+clamp K(1): clamp 
+cmp::max 2: pcmp pcmp 
+cmp::min K(1): min 
+is_sorted true: le 
+is_sorted it true: le 
+is_sorted_by_key true: le 
+range contains false: le lt 
+range= contains true: le le 
+range empty true: lt 
+range= empty false: le 
+then Equal: cmp cmp cmp 
+position Some(0): eq 
+position ne Some(1): ne ne 
+binary Ok(0): cmp cmp 
+partition 0: lt lt 
+dedup [K(1), K(2), K(1), K(2)]: eq eq eq 
+dedup key [K(1), K(2), K(1), K(2)]: eq eq eq 
+sort [K(1), K(1), K(2), K(2)]: lt lt lt lt 
+sort_by_key [K(2), K(2), K(1), K(1)]: lt lt lt lt lt 
+sort_unstable [K(1), K(1), K(2), K(2)]: lt lt lt lt 
+sort_by [K(2), K(2), K(1), K(1)]: cmp cmp cmp cmp cmp 
+cached [K(1), K(1), K(2), K(2)]: pcmp pcmp pcmp pcmp 
+heap 2: lt 
+heap extend 4: le le le 
+heap pop Some(K(2)): le le 
+heap push 4: le 
+heap sorted [K(1), K(1), K(1), K(2)]: le ge lt 
+btree 2: cmp cmp cmp cmp 
+btree get Some(1): cmp 
+btree range 2: cmp 
+btree remove Some(1): cmp 
+set 2: lt ne 
+set2 2: lt ne 
+set eq true: eq eq 
+set ne false: eq eq 
+set lt false: pcmp pcmp 
+subset true: cmp cmp 
+union 2: cmp cmp 
+inter 2: cmp cmp cmp cmp 
+diff 0: cmp cmp cmp cmp 
+chunk_by 2: eq 
+windows 1: lt 
+split 2: eq eq 
+cow true: ne ne 
+cow ne false: ne ne 
+nested derive false: eq eq 
+vec derive true: eq eq 
+opt derive < false: cmp cmp 
+result true: ne ne 
+result != false: ne ne 
+result < false: pcmp pcmp 
+--- [K(1), K(2), K(3)] [K(1), K(3)]
+eq false: 
+ne true: 
+lt true: pcmp pcmp 
+le true: pcmp pcmp 
+gt false: pcmp pcmp 
+ge false: pcmp pcmp 
+cmp Less: cmp cmp 
+pcmp Some(Less): pcmp pcmp 
+into eq false: 
+into ne true: 
+into lt true: pcmp pcmp 
+into cmp Less: cmp cmp 
+map eq false: 
+starts false: ne ne 
+ends false: ne 
+contains true: eq 
+dcontains true: eq 
+lcontains true: eq 
+strip false: ne ne 
+strip suffix false: ne 
+array eq false: 
+array ne true: 
+assert_eq false: 
+assert_ne true: 
+max Some(K(3)): lt lt 
+min Some(K(1)): lt lt 
+into max Some(K(3)): max max 
+into min Some(K(1)): min min 
+max_by Some(K(3)): pcmp pcmp 
+max_by_key Some(K(3)): lt lt 
+min_by_key Some(K(1)): lt lt 
+slices false: 
+slices ne true: 
+slices lt true: pcmp pcmp 
+vec of vec false: 
+vec of vec != true: 
+vec of vec < true: pcmp pcmp 
+option of vec false: 
+option of vec != true: 
+option of vec < true: pcmp pcmp 
+tuple of vec false: 
+tuple of vec != true: 
+tuple of vec < true: pcmp pcmp 
+tuple of vec >= false: pcmp pcmp 
+tuples true: pcmp pcmp 
+tuples false: pcmp gt 
+max of 2 K(1): max 
+clamp K(1): clamp 
+cmp::max 2: pcmp pcmp 
+cmp::min K(1): min 
+is_sorted true: le le 
+is_sorted it true: le le 
+is_sorted_by_key true: le le 
+range contains false: le lt 
+range= contains true: le le 
+range empty true: lt 
+range= empty false: le 
+then Less: cmp cmp cmp 
+position Some(0): eq 
+position ne Some(1): ne ne 
+binary Ok(0): cmp cmp 
+partition 0: lt lt 
+dedup [K(1), K(2), K(3), K(1), K(3)]: eq eq eq eq 
+dedup key [K(1), K(2), K(3), K(1), K(3)]: eq eq eq eq 
+sort [K(1), K(1), K(2), K(3), K(3)]: lt lt lt lt lt lt 
+sort_by_key [K(3), K(3), K(2), K(1), K(1)]: lt lt lt lt lt lt lt lt 
+sort_unstable [K(1), K(1), K(2), K(3), K(3)]: lt lt lt lt lt lt 
+sort_by [K(3), K(3), K(2), K(1), K(1)]: cmp cmp cmp cmp cmp cmp cmp cmp 
+cached [K(1), K(1), K(2), K(3), K(3)]: pcmp pcmp pcmp pcmp pcmp pcmp 
+heap 3: le ge 
+heap extend 5: le le le 
+heap pop Some(K(3)): le le le 
+heap push 5: le 
+heap sorted [K(1), K(1), K(1), K(2), K(3)]: le ge lt le ge lt 
+btree 3: cmp cmp cmp cmp cmp cmp cmp 
+btree get Some(1): cmp 
+btree range 3: cmp 
+btree remove Some(1): cmp 
+set 3: lt lt ne ne 
+set2 2: lt ne 
+set eq false: 
+set ne true: 
+set lt true: pcmp pcmp 
+subset false: 
+union 3: cmp cmp cmp 
+inter 2: cmp cmp cmp cmp cmp 
+diff 1: cmp cmp cmp cmp cmp 
+chunk_by 3: eq eq 
+windows 2: lt lt 
+split 2: eq eq eq 
+cow false: 
+cow ne true: 
+nested derive false: eq eq 
+vec derive true: eq eq 
+opt derive < false: cmp cmp 
+result false: 
+result != true: 
+result < true: pcmp pcmp 
+--- [K(2)] [K(1), K(5)]
+eq false: 
+ne true: 
+lt false: pcmp 
+le false: pcmp 
+gt true: pcmp 
+ge true: pcmp 
+cmp Greater: cmp 
+pcmp Some(Greater): pcmp 
+into eq false: 
+into ne true: 
+into lt false: pcmp 
+into cmp Greater: cmp 
+map eq false: 
+starts false: 
+ends false: 
+contains false: eq 
+dcontains false: eq 
+lcontains false: eq 
+strip false: 
+strip suffix false: 
+array eq false: 
+array ne true: 
+assert_eq false: 
+assert_ne true: 
+max Some(K(2)): 
+min Some(K(2)): 
+into max Some(K(2)): 
+into min Some(K(2)): 
+max_by Some(K(2)): 
+max_by_key Some(K(2)): 
+min_by_key Some(K(2)): 
+slices false: 
+slices ne true: 
+slices lt false: pcmp 
+vec of vec false: 
+vec of vec != true: 
+vec of vec < false: pcmp 
+option of vec false: 
+option of vec != true: 
+option of vec < false: pcmp 
+tuple of vec false: 
+tuple of vec != true: 
+tuple of vec < false: pcmp 
+tuple of vec >= true: pcmp 
+tuples false: pcmp 
+tuples true: pcmp 
+max of 2 K(2): max 
+clamp K(2): clamp 
+cmp::max 1: pcmp 
+cmp::min K(1): min 
+is_sorted true: 
+is_sorted it true: 
+is_sorted_by_key true: 
+range contains false: le lt 
+range= contains false: le le 
+range empty true: lt 
+range= empty true: le 
+then Greater: cmp 
+position None: eq 
+position ne Some(0): ne 
+binary Err(1): cmp cmp 
+partition 1: lt lt 
+dedup [K(2), K(1), K(5)]: eq eq 
+dedup key [K(2), K(1), K(5)]: eq eq 
+sort [K(1), K(2), K(5)]: lt lt 
+sort_by_key [K(5), K(2), K(1)]: lt lt lt 
+sort_unstable [K(1), K(2), K(5)]: lt lt 
+sort_by [K(5), K(2), K(1)]: cmp cmp cmp 
+cached [K(1), K(2), K(5)]: pcmp pcmp 
+heap 1: 
+heap extend 3: le ge 
+heap pop Some(K(5)): le 
+heap push 3: le 
+heap sorted [K(1), K(1), K(2)]: lt 
+btree 3: cmp cmp cmp 
+btree get Some(1): cmp 
+btree range 2: cmp cmp 
+btree remove Some(1): cmp cmp 
+set 1: 
+set2 2: lt ne 
+set eq false: 
+set ne true: 
+set lt false: pcmp 
+subset false: cmp cmp 
+union 3: cmp cmp 
+inter 0: cmp cmp cmp cmp 
+diff 1: cmp cmp cmp cmp 
+chunk_by 1: 
+windows 0: 
+split 1: eq 
+cow false: 
+cow ne true: 
+nested derive true: eq 
+vec derive false: eq 
+opt derive < false: cmp 
+result false: 
+result != true: 
+result < false: pcmp 
+--- [K(1)] [K(1), K(2)]
+eq false: 
+ne true: 
+lt true: pcmp 
+le true: pcmp 
+gt false: pcmp 
+ge false: pcmp 
+cmp Less: cmp 
+pcmp Some(Less): pcmp 
+into eq false: 
+into ne true: 
+into lt true: pcmp 
+into cmp Less: cmp 
+map eq false: 
+starts false: 
+ends false: 
+contains true: eq 
+dcontains true: eq 
+lcontains true: eq 
+strip false: 
+strip suffix false: 
+array eq false: 
+array ne true: 
+assert_eq false: 
+assert_ne true: 
+max Some(K(1)): 
+min Some(K(1)): 
+into max Some(K(1)): 
+into min Some(K(1)): 
+max_by Some(K(1)): 
+max_by_key Some(K(1)): 
+min_by_key Some(K(1)): 
+slices false: 
+slices ne true: 
+slices lt true: pcmp 
+vec of vec false: 
+vec of vec != true: 
+vec of vec < true: pcmp 
+option of vec false: 
+option of vec != true: 
+option of vec < true: pcmp 
+tuple of vec false: 
+tuple of vec != true: 
+tuple of vec < true: pcmp 
+tuple of vec >= false: pcmp 
+tuples true: pcmp pcmp 
+tuples false: pcmp gt 
+max of 2 K(1): max 
+clamp K(1): clamp 
+cmp::max 2: pcmp 
+cmp::min K(1): min 
+is_sorted true: 
+is_sorted it true: 
+is_sorted_by_key true: 
+range contains false: le lt 
+range= contains true: le le 
+range empty true: lt 
+range= empty false: le 
+then Less: cmp cmp 
+position Some(0): eq 
+position ne None: ne 
+binary Ok(0): cmp cmp 
+partition 0: lt lt 
+dedup [K(1), K(2)]: eq eq 
+dedup key [K(1), K(2)]: eq eq 
+sort [K(1), K(1), K(2)]: lt lt 
+sort_by_key [K(2), K(1), K(1)]: lt lt lt 
+sort_unstable [K(1), K(1), K(2)]: lt lt 
+sort_by [K(2), K(1), K(1)]: cmp cmp cmp 
+cached [K(1), K(1), K(2)]: pcmp pcmp 
+heap 1: 
+heap extend 3: le ge 
+heap pop Some(K(2)): le 
+heap push 3: le 
+heap sorted [K(1), K(1), K(1)]: lt 
+btree 2: cmp cmp 
+btree get Some(1): cmp 
+btree range 2: cmp 
+btree remove Some(1): cmp 
+set 1: 
+set2 2: lt ne 
+set eq false: 
+set ne true: 
+set lt true: pcmp 
+subset true: cmp cmp 
+union 2: cmp 
+inter 1: cmp cmp 
+diff 0: cmp cmp 
+chunk_by 1: 
+windows 0: 
+split 2: eq 
+cow false: 
+cow ne true: 
+nested derive false: eq eq 
+vec derive true: eq eq 
+opt derive < false: cmp cmp 
+result false: 
+result != true: 
+result < true: pcmp 

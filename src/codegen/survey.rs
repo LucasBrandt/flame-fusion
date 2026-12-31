@@ -276,10 +276,31 @@ const EMPTIES: [&str; 26] = [
 // And what the templates of all that can tell are made of.
 pub(super) const GROWS: [&str; 5] = ["Rust.capacity(", "Rust.raw_parts(", "Rust.list_from(", "Rust.string_from(", "Rust.spare("];
 
+// What a function gives back, if it does nothing else.
+fn only_value(f: &FnDef) -> Option<&Expr> {
+    f.body.as_ref().filter(|b| b.stmts.is_empty()).and_then(|b| b.tail.as_deref())
+}
+
+fn names(e: &Expr, name: &str) -> bool {
+    matches!(&e.kind, ExprKind::Path(p) if p.segs[p.segs.len() - 1] == name)
+}
+
+// Is it `self.cmp(other)`, or `Ord::cmp(self, other)`? The other one is all that is left to ask about.
+fn asks_self(e: &Expr, name: &str, op: &str) -> bool {
+    let me = |x: &Expr| matches!(&x.kind, ExprKind::Path(p) if p.is_self());
+    let other = |x: &Expr| matches!(&x.kind, ExprKind::Path(p) if p.segs.len() == 1 && !p.is_self());
+    match &e.kind {
+        ExprKind::Method(x, m, _, args) => m == name && me(x) && args.len() == 1 && other(&args[0]),
+        ExprKind::Call(f, args) => matches!(&f.kind, ExprKind::Path(p) if p.segs.len() > 1) && names(f, name) && args.len() == 2 && me(&args[0]) && other(&args[1]),
+        ExprKind::Binary(o, x, y) => o == op && me(x) && other(y),
+        _ => false,
+    }
+}
+
 impl Gen {
     // Unless one of Ord and PartialOrd goes by the other, they may disagree, and std asks now this
     // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
-    pub(super) fn note_order(&mut self, t: &str, of: &str, fns: &[Rc<FnDef>]) {
+    pub(super) fn note_order(&mut self, p: &Program, t: &str, of: &str, fns: &[Rc<FnDef>]) {
         if of == "Clone" {
             self.boxes_clone = self.boxes_clone || t.starts_with("dyn ");
             if fns.iter().any(|f| f.name == "clone_from") {
@@ -291,28 +312,48 @@ impl Gen {
             self.own_max.insert(t.to_string());
         }
         if of == "PartialEq" {
-            if fns.iter().any(|f| f.name == "ne") {
+            // `!self.eq(other)` is what it would be anyway.
+            if fns.iter().any(|f| f.name == "ne" && !matches!(only_value(f).map(|e| &e.kind), Some(ExprKind::Unary(op, x)) if op == "!" && asks_self(x, "eq", "=="))) {
                 self.own_ne.insert(t.to_string());
             }
             return;
         }
-        let mut one = false;
-        for f in fns {
-            let other = if of == "Ord" { "partial_cmp" } else { "cmp" };
-            if ["lt", "le", "gt", "ge"].contains(&f.name.as_str()) {
-                self.own_operators.insert(t.to_string());
+        if fns.iter().any(|f| ["lt", "le", "gt", "ge"].contains(&f.name.as_str())) {
+            self.own_operators.insert(t.to_string());
+        }
+        let one = match of {
+            "PartialOrd" => fns.iter().any(|f| f.name == "partial_cmp" && matches!(only_value(f).map(|e| &e.kind), Some(ExprKind::Call(some, x)) if names(some, "Some") && x.len() == 1 && asks_self(&x[0], "cmp", ""))),
+            // `self.partial_cmp(other).unwrap()` is the same as long as there is always something in it. (A derived one goes by the fields,
+            // whatever a cmp makes of its answer.)
+            _ => {
+                let unwrapped = |f: &FnDef| match only_value(f).map(|e| &e.kind) {
+                    Some(ExprKind::Method(x, m, _, _)) => ["unwrap", "expect", "unwrap_or", "unwrap_or_else", "unwrap_or_default"].contains(&m.as_str()) && asks_self(x, "partial_cmp", ""),
+                    _ => false,
+                };
+                let theirs = p.impls.iter().find(|im| con_name(&im.self_ty) == t && im.trait_ty.as_ref().is_some_and(|x| con_name(x) == "PartialOrd"));
+                fns.iter().any(|f| f.name == "cmp" && unwrapped(f)) && theirs.is_some_and(|im| self.always_orders(im))
             }
+        };
+        if one { self.one_order.insert(t.to_string()) } else { self.own_order.insert(t.to_string()) };
+    }
+
+    // Is there an answer whatever this partial_cmp is asked? There is none for a NaN, or if it says `None`.
+    fn always_orders(&self, im: &ImplDef) -> bool {
+        let mut sure = im.generics.is_empty();
+        for f in &im.fns {
             if let Some(b) = &f.body {
                 walk_block(b, &mut |e| match &e.kind {
-                    ExprKind::Method(x, m, _, _) => one = one || m == other && matches!(&x.kind, ExprKind::Path(p) if p.is_self()),
-                    ExprKind::Path(p) => one = one || p.segs.len() > 1 && p.segs[p.segs.len() - 1] == other,
+                    ExprKind::Path(p) => sure = sure && p.segs[p.segs.len() - 1] != "None",
+                    ExprKind::Method(_, m, _, _) => sure = sure && ["cmp", "partial_cmp", "then", "then_with", "reverse", "map", "clone", "len", "as_str"].contains(&m.as_str()),
+                    ExprKind::Try(_) | ExprKind::Macro(_, _) => sure = false,
                     _ => {}
                 });
             }
         }
-        // A derived partial_cmp goes by the fields, whatever a cmp makes of its answer.
-        one = one && !(of == "Ord" && self.cx.derives(t, "PartialOrd"));
-        if one { self.one_order.insert(t.to_string()) } else { self.own_order.insert(t.to_string()) };
+        let own = con_name(&im.self_ty);
+        let by_hand = |n: &str| n != own && self.cx.impls.get("PartialOrd").is_some_and(|l| l.iter().any(|i| i.user && con_name(&i.self_ty) == n));
+        let parts = |x: &Ty| if self.cx.is_user(&con_name(x)) { self.cx.field_types(x) } else { payload(x) };
+        sure && !self.leads_to(&im.self_ty, &parts, &|x| is_float(&con_name(x)) || by_hand(&con_name(x)))
     }
 
     pub fn survey(&mut self, p: &Program) {
@@ -344,7 +385,7 @@ impl Gen {
             self.own_iters = self.own_iters || of == "Iterator" && !is_lib_line(im.line);
             self.own_ways = self.own_ways || (of == "Iterator" || of == "DoubleEndedIterator") && im.fns.iter().any(|f| crate::program::WAYS.contains(&f.name.as_str()));
             if ["Ord", "PartialOrd", "PartialEq", "Clone"].contains(&of.as_str()) && !is_lib_line(im.line) {
-                self.note_order(&con_name(&im.self_ty), &of, &im.fns);
+                self.note_order(p, &con_name(&im.self_ty), &of, &im.fns);
             }
             if im.trait_ty.as_ref().map(|t| con_name(t) == "Drop").unwrap_or(false) {
                 droppers.push(con_name(&im.self_ty));

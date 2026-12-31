@@ -1,0 +1,851 @@
+--- same
+vec == true: eq eq 
+vec != false: eq eq 
+vec < false: pcmp pcmp 
+vec <= true: pcmp pcmp 
+vec > false: pcmp pcmp 
+vec >= true: pcmp pcmp 
+vec partial_cmp Some(Equal): pcmp pcmp 
+vec cmp Equal: cmp pcmp cmp pcmp 
+vec max true: pcmp pcmp eq eq 
+vec min true: pcmp pcmp eq eq 
+slice == true: eq eq 
+slice != false: eq eq 
+slice < false: pcmp pcmp 
+slice <= true: pcmp pcmp 
+slice > false: pcmp pcmp 
+slice >= true: pcmp pcmp 
+slice partial_cmp Some(Equal): pcmp pcmp 
+slice cmp Equal: cmp pcmp cmp pcmp 
+slice max true: pcmp pcmp eq eq 
+slice min true: pcmp pcmp eq eq 
+array == true: eq eq 
+array != false: eq eq 
+array < false: pcmp pcmp 
+array <= true: pcmp pcmp 
+array > false: pcmp pcmp 
+array >= true: pcmp pcmp 
+array partial_cmp Some(Equal): pcmp pcmp 
+array cmp Equal: cmp pcmp cmp pcmp 
+array max true: pcmp pcmp eq eq 
+array min true: pcmp pcmp eq eq 
+vec/array == true: eq eq 
+vec/array != false: eq eq 
+vec/slice == true: eq eq 
+vec/slice != false: eq eq 
+tuple == true: eq eq 
+tuple != false: eq eq 
+tuple < false: pcmp pcmp 
+tuple <= true: pcmp pcmp 
+tuple > false: pcmp pcmp 
+tuple >= true: pcmp pcmp 
+tuple partial_cmp Some(Equal): pcmp pcmp 
+tuple cmp Equal: cmp pcmp cmp pcmp 
+tuple max true: pcmp pcmp eq eq 
+tuple min true: pcmp pcmp eq eq 
+option == true: eq 
+option != false: eq 
+option < false: pcmp 
+option <= true: pcmp 
+option > false: pcmp 
+option >= true: pcmp 
+option partial_cmp Some(Equal): pcmp 
+option cmp Equal: cmp pcmp 
+option max true: pcmp eq 
+option min true: pcmp eq 
+option/none == false: 
+option/none != true: 
+option/none < false: 
+option/none <= false: 
+option/none > true: 
+option/none >= true: 
+option/none partial_cmp Some(Greater): 
+option/none cmp Greater: 
+option/none max true: eq 
+option/none min false: 
+result == true: eq 
+result != false: eq 
+result < false: pcmp 
+result <= true: pcmp 
+result > false: pcmp 
+result >= true: pcmp 
+result partial_cmp Some(Equal): pcmp 
+result cmp Equal: cmp pcmp 
+result max true: pcmp eq 
+result min true: pcmp eq 
+result err == true: eq 
+result err != false: eq 
+result err < false: pcmp 
+result err <= true: pcmp 
+result err > false: pcmp 
+result err >= true: pcmp 
+result err partial_cmp Some(Equal): pcmp 
+result err cmp Equal: cmp pcmp 
+result err max true: pcmp eq 
+result err min true: pcmp eq 
+ref == true: eq 
+ref != false: eq 
+ref < false: pcmp 
+ref <= true: pcmp 
+ref > false: pcmp 
+ref >= true: pcmp 
+ref partial_cmp Some(Equal): pcmp 
+ref cmp Equal: cmp pcmp 
+ref max true: pcmp eq 
+ref min true: pcmp eq 
+box == true: eq 
+box != false: eq 
+box < false: pcmp 
+box <= true: pcmp 
+box > false: pcmp 
+box >= true: pcmp 
+box partial_cmp Some(Equal): pcmp 
+box cmp Equal: cmp pcmp 
+box max true: pcmp eq 
+box min true: pcmp eq 
+rc == true: eq 
+rc != false: eq 
+rc < false: pcmp 
+rc <= true: pcmp 
+rc > false: pcmp 
+rc >= true: pcmp 
+rc partial_cmp Some(Equal): pcmp 
+rc cmp Equal: cmp pcmp 
+rc max true: pcmp eq 
+rc min true: pcmp 
+arc == true: eq 
+arc != false: eq 
+arc < false: pcmp 
+arc <= true: pcmp 
+arc > false: pcmp 
+arc >= true: pcmp 
+arc partial_cmp Some(Equal): pcmp 
+arc cmp Equal: cmp pcmp 
+arc max true: pcmp eq 
+arc min true: pcmp 
+reverse == true: eq 
+reverse != false: eq 
+reverse < false: pcmp 
+reverse <= true: pcmp 
+reverse > false: pcmp 
+reverse >= true: pcmp 
+reverse partial_cmp Some(Equal): pcmp 
+reverse cmp Equal: cmp pcmp 
+reverse max true: pcmp eq 
+reverse min true: pcmp eq 
+cell == true: eq 
+cell != false: eq 
+cell < false: pcmp 
+cell <= true: pcmp 
+cell > false: pcmp 
+cell >= true: pcmp 
+cell partial_cmp Some(Equal): pcmp 
+cell cmp Equal: cmp pcmp 
+cell max true: pcmp eq 
+cell min true: pcmp eq 
+refcell == true: eq 
+refcell != false: eq 
+refcell < false: pcmp 
+refcell <= true: pcmp 
+refcell > false: pcmp 
+refcell >= true: pcmp 
+refcell partial_cmp Some(Equal): pcmp 
+refcell cmp Equal: cmp pcmp 
+refcell max true: pcmp eq 
+refcell min true: pcmp eq 
+list == true: eq eq 
+list != false: eq eq 
+list < false: pcmp pcmp 
+list <= true: pcmp pcmp 
+list > false: pcmp pcmp 
+list >= true: pcmp pcmp 
+list partial_cmp Some(Equal): pcmp pcmp 
+list cmp Equal: cmp pcmp cmp pcmp 
+list max true: pcmp pcmp eq eq 
+list min true: pcmp pcmp eq eq 
+deque == true: eq eq 
+deque != false: eq eq 
+deque < false: pcmp pcmp 
+deque <= true: pcmp pcmp 
+deque > false: pcmp pcmp 
+deque >= true: pcmp pcmp 
+deque partial_cmp Some(Equal): pcmp pcmp 
+deque cmp Equal: cmp pcmp cmp pcmp 
+deque max true: pcmp pcmp eq eq 
+deque min true: pcmp pcmp eq eq 
+deque/vec == true: eq eq 
+deque/vec != false: eq eq 
+btreemap == true: eq eq 
+btreemap != false: eq eq 
+btreemap < false: pcmp pcmp 
+btreemap <= true: pcmp pcmp 
+btreemap > false: pcmp pcmp 
+btreemap >= true: pcmp pcmp 
+btreemap partial_cmp Some(Equal): pcmp pcmp 
+btreemap cmp Equal: cmp pcmp cmp pcmp 
+btreemap max true: pcmp pcmp eq eq 
+btreemap min true: pcmp pcmp eq eq 
+hashmap == true: eq 
+hashmap != false: eq 
+derived == true: eq eq 
+derived != false: eq eq 
+derived < false: cmp pcmp cmp pcmp 
+derived <= true: cmp pcmp cmp pcmp 
+derived > false: cmp pcmp cmp pcmp 
+derived >= true: cmp pcmp cmp pcmp 
+derived partial_cmp Some(Equal): cmp pcmp cmp pcmp 
+derived cmp Equal: cmp pcmp cmp pcmp 
+derived max true: cmp pcmp cmp pcmp eq eq 
+derived min true: cmp pcmp cmp pcmp eq eq 
+enum == true: eq 
+enum != false: eq 
+enum < false: cmp pcmp 
+enum <= true: cmp pcmp 
+enum > false: cmp pcmp 
+enum >= true: cmp pcmp 
+enum partial_cmp Some(Equal): cmp pcmp 
+enum cmp Equal: cmp pcmp 
+enum max true: cmp pcmp eq 
+enum min true: cmp pcmp eq 
+enum2 == true: eq eq 
+enum2 != false: eq eq 
+enum2 < false: cmp pcmp cmp pcmp 
+enum2 <= true: cmp pcmp cmp pcmp 
+enum2 > false: cmp pcmp cmp pcmp 
+enum2 >= true: cmp pcmp cmp pcmp 
+enum2 partial_cmp Some(Equal): cmp pcmp cmp pcmp 
+enum2 cmp Equal: cmp pcmp cmp pcmp 
+enum2 max true: cmp pcmp cmp pcmp eq eq 
+enum2 min true: cmp pcmp cmp pcmp eq eq 
+enum3 == false: 
+enum3 != true: 
+enum3 < false: 
+enum3 <= false: 
+enum3 > true: 
+enum3 >= true: 
+enum3 partial_cmp Some(Greater): 
+enum3 cmp Greater: 
+enum3 max true: 
+enum3 min false: 
+nested == true: eq eq 
+nested != false: eq eq 
+nested < false: cmp pcmp cmp pcmp 
+nested <= true: cmp pcmp cmp pcmp 
+nested > false: cmp pcmp cmp pcmp 
+nested >= true: cmp pcmp cmp pcmp 
+nested partial_cmp Some(Equal): cmp pcmp cmp pcmp 
+nested cmp Equal: cmp pcmp cmp pcmp 
+nested max true: cmp pcmp cmp pcmp eq eq 
+nested min true: cmp pcmp cmp pcmp eq eq 
+nested tuple == true: eq eq 
+nested tuple != false: eq eq 
+nested tuple < false: pcmp pcmp 
+nested tuple <= true: pcmp pcmp 
+nested tuple > false: pcmp pcmp 
+nested tuple >= true: pcmp pcmp 
+nested tuple partial_cmp Some(Equal): pcmp pcmp 
+nested tuple cmp Equal: cmp pcmp cmp pcmp 
+nested tuple max true: pcmp pcmp eq eq 
+nested tuple min true: pcmp pcmp eq eq 
+range == true: eq eq 
+range != false: eq eq 
+range= == true: eq eq 
+range= != false: eq eq 
+bound == true: eq 
+bound != false: eq 
+cow == true: eq 
+cow != false: eq 
+wrapping == true: eq 
+wrapping != false: eq 
+poll == true: eq 
+poll != false: eq 
+control == true: eq 
+control != false: eq 
+mandrop == true: eq 
+mandrop != false: eq 
+once == true: eq 
+once != false: eq 
+--- first
+vec == false: eq 
+vec != true: eq 
+vec < true: pcmp 
+vec <= true: pcmp 
+vec > false: pcmp 
+vec >= false: pcmp 
+vec partial_cmp Some(Less): pcmp 
+vec cmp Less: cmp pcmp 
+vec max false: pcmp eq 
+vec min true: pcmp eq eq 
+slice == false: eq 
+slice != true: eq 
+slice < true: pcmp 
+slice <= true: pcmp 
+slice > false: pcmp 
+slice >= false: pcmp 
+slice partial_cmp Some(Less): pcmp 
+slice cmp Less: cmp pcmp 
+slice max false: pcmp eq 
+slice min true: pcmp eq eq 
+array == false: eq 
+array != true: eq 
+array < true: pcmp 
+array <= true: pcmp 
+array > false: pcmp 
+array >= false: pcmp 
+array partial_cmp Some(Less): pcmp 
+array cmp Less: cmp pcmp 
+array max false: pcmp eq 
+array min true: pcmp eq eq 
+vec/array == false: eq 
+vec/array != true: eq 
+vec/slice == false: eq 
+vec/slice != true: eq 
+tuple == false: eq 
+tuple != true: eq 
+tuple < true: pcmp 
+tuple <= true: pcmp 
+tuple > false: pcmp 
+tuple >= false: pcmp 
+tuple partial_cmp Some(Less): pcmp 
+tuple cmp Less: cmp pcmp 
+tuple max false: pcmp eq 
+tuple min true: pcmp eq eq 
+option == false: eq 
+option != true: eq 
+option < true: pcmp 
+option <= true: pcmp 
+option > false: pcmp 
+option >= false: pcmp 
+option partial_cmp Some(Less): pcmp 
+option cmp Less: cmp pcmp 
+option max false: pcmp eq 
+option min true: pcmp eq 
+option/none == false: 
+option/none != true: 
+option/none < false: 
+option/none <= false: 
+option/none > true: 
+option/none >= true: 
+option/none partial_cmp Some(Greater): 
+option/none cmp Greater: 
+option/none max true: eq 
+option/none min false: 
+result == false: eq 
+result != true: eq 
+result < true: pcmp 
+result <= true: pcmp 
+result > false: pcmp 
+result >= false: pcmp 
+result partial_cmp Some(Less): pcmp 
+result cmp Less: cmp pcmp 
+result max false: pcmp eq 
+result min true: pcmp eq 
+result err == true: eq 
+result err != false: eq 
+result err < false: pcmp 
+result err <= true: pcmp 
+result err > false: pcmp 
+result err >= true: pcmp 
+result err partial_cmp Some(Equal): pcmp 
+result err cmp Equal: cmp pcmp 
+result err max true: pcmp eq 
+result err min true: pcmp eq 
+ref == false: eq 
+ref != true: eq 
+ref < true: pcmp 
+ref <= true: pcmp 
+ref > false: pcmp 
+ref >= false: pcmp 
+ref partial_cmp Some(Less): pcmp 
+ref cmp Less: cmp pcmp 
+ref max false: pcmp eq 
+ref min true: pcmp eq 
+box == false: eq 
+box != true: eq 
+box < true: pcmp 
+box <= true: pcmp 
+box > false: pcmp 
+box >= false: pcmp 
+box partial_cmp Some(Less): pcmp 
+box cmp Less: cmp pcmp 
+box max false: pcmp eq 
+box min true: pcmp eq 
+rc == false: eq 
+rc != true: eq 
+rc < true: pcmp 
+rc <= true: pcmp 
+rc > false: pcmp 
+rc >= false: pcmp 
+rc partial_cmp Some(Less): pcmp 
+rc cmp Less: cmp pcmp 
+rc max false: pcmp eq 
+rc min true: pcmp 
+arc == false: eq 
+arc != true: eq 
+arc < true: pcmp 
+arc <= true: pcmp 
+arc > false: pcmp 
+arc >= false: pcmp 
+arc partial_cmp Some(Less): pcmp 
+arc cmp Less: cmp pcmp 
+arc max false: pcmp eq 
+arc min true: pcmp 
+reverse == false: eq 
+reverse != true: eq 
+reverse < false: pcmp 
+reverse <= false: pcmp 
+reverse > true: pcmp 
+reverse >= true: pcmp 
+reverse partial_cmp Some(Greater): pcmp 
+reverse cmp Greater: cmp pcmp 
+reverse max true: pcmp eq 
+reverse min false: pcmp eq 
+cell == false: eq 
+cell != true: eq 
+cell < true: pcmp 
+cell <= true: pcmp 
+cell > false: pcmp 
+cell >= false: pcmp 
+cell partial_cmp Some(Less): pcmp 
+cell cmp Less: cmp pcmp 
+cell max false: pcmp eq 
+cell min true: pcmp eq 
+refcell == false: eq 
+refcell != true: eq 
+refcell < true: pcmp 
+refcell <= true: pcmp 
+refcell > false: pcmp 
+refcell >= false: pcmp 
+refcell partial_cmp Some(Less): pcmp 
+refcell cmp Less: cmp pcmp 
+refcell max false: pcmp eq 
+refcell min true: pcmp eq 
+list == false: eq 
+list != true: eq 
+list < true: pcmp 
+list <= true: pcmp 
+list > false: pcmp 
+list >= false: pcmp 
+list partial_cmp Some(Less): pcmp 
+list cmp Less: cmp pcmp 
+list max false: pcmp eq 
+list min true: pcmp eq eq 
+deque == false: eq 
+deque != true: eq 
+deque < true: pcmp 
+deque <= true: pcmp 
+deque > false: pcmp 
+deque >= false: pcmp 
+deque partial_cmp Some(Less): pcmp 
+deque cmp Less: cmp pcmp 
+deque max false: pcmp eq 
+deque min true: pcmp eq eq 
+deque/vec == false: eq 
+deque/vec != true: eq 
+btreemap == false: eq 
+btreemap != true: eq 
+btreemap < true: pcmp 
+btreemap <= true: pcmp 
+btreemap > false: pcmp 
+btreemap >= false: pcmp 
+btreemap partial_cmp Some(Less): pcmp 
+btreemap cmp Less: cmp pcmp 
+btreemap max false: pcmp eq 
+btreemap min true: pcmp eq eq 
+hashmap == false: eq 
+hashmap != true: eq 
+derived == false: eq 
+derived != true: eq 
+derived < true: cmp pcmp 
+derived <= true: cmp pcmp 
+derived > false: cmp pcmp 
+derived >= false: cmp pcmp 
+derived partial_cmp Some(Less): cmp pcmp 
+derived cmp Less: cmp pcmp 
+derived max false: cmp pcmp eq 
+derived min true: cmp pcmp eq eq 
+enum == false: eq 
+enum != true: eq 
+enum < true: cmp pcmp 
+enum <= true: cmp pcmp 
+enum > false: cmp pcmp 
+enum >= false: cmp pcmp 
+enum partial_cmp Some(Less): cmp pcmp 
+enum cmp Less: cmp pcmp 
+enum max false: cmp pcmp eq 
+enum min true: cmp pcmp eq 
+enum2 == false: eq 
+enum2 != true: eq 
+enum2 < true: cmp pcmp 
+enum2 <= true: cmp pcmp 
+enum2 > false: cmp pcmp 
+enum2 >= false: cmp pcmp 
+enum2 partial_cmp Some(Less): cmp pcmp 
+enum2 cmp Less: cmp pcmp 
+enum2 max false: cmp pcmp eq 
+enum2 min true: cmp pcmp eq eq 
+enum3 == false: 
+enum3 != true: 
+enum3 < false: 
+enum3 <= false: 
+enum3 > true: 
+enum3 >= true: 
+enum3 partial_cmp Some(Greater): 
+enum3 cmp Greater: 
+enum3 max true: 
+enum3 min false: 
+nested == false: eq 
+nested != true: eq 
+nested < true: cmp pcmp 
+nested <= true: cmp pcmp 
+nested > false: cmp pcmp 
+nested >= false: cmp pcmp 
+nested partial_cmp Some(Less): cmp pcmp 
+nested cmp Less: cmp pcmp 
+nested max false: cmp pcmp eq 
+nested min true: cmp pcmp eq eq 
+nested tuple == false: eq 
+nested tuple != true: eq 
+nested tuple < true: pcmp 
+nested tuple <= true: pcmp 
+nested tuple > false: pcmp 
+nested tuple >= false: pcmp 
+nested tuple partial_cmp Some(Less): pcmp 
+nested tuple cmp Less: cmp pcmp 
+nested tuple max false: pcmp eq 
+nested tuple min true: pcmp eq eq 
+range == false: eq 
+range != true: eq 
+range= == false: eq 
+range= != true: eq 
+bound == false: eq 
+bound != true: eq 
+cow == false: eq 
+cow != true: eq 
+wrapping == false: eq 
+wrapping != true: eq 
+poll == false: eq 
+poll != true: eq 
+control == false: eq 
+control != true: eq 
+mandrop == false: eq 
+mandrop != true: eq 
+once == false: eq 
+once != true: eq 
+--- last
+vec == false: eq eq 
+vec != true: eq eq 
+vec < false: pcmp pcmp 
+vec <= false: pcmp pcmp 
+vec > true: pcmp pcmp 
+vec >= true: pcmp pcmp 
+vec partial_cmp Some(Greater): pcmp pcmp 
+vec cmp Greater: cmp pcmp cmp pcmp 
+vec max true: pcmp pcmp eq eq 
+vec min false: pcmp pcmp eq eq 
+slice == false: eq eq 
+slice != true: eq eq 
+slice < false: pcmp pcmp 
+slice <= false: pcmp pcmp 
+slice > true: pcmp pcmp 
+slice >= true: pcmp pcmp 
+slice partial_cmp Some(Greater): pcmp pcmp 
+slice cmp Greater: cmp pcmp cmp pcmp 
+slice max true: pcmp pcmp eq eq 
+slice min false: pcmp pcmp eq eq 
+array == false: eq eq 
+array != true: eq eq 
+array < false: pcmp pcmp 
+array <= false: pcmp pcmp 
+array > true: pcmp pcmp 
+array >= true: pcmp pcmp 
+array partial_cmp Some(Greater): pcmp pcmp 
+array cmp Greater: cmp pcmp cmp pcmp 
+array max true: pcmp pcmp eq eq 
+array min false: pcmp pcmp eq eq 
+vec/array == false: eq eq 
+vec/array != true: eq eq 
+vec/slice == false: eq eq 
+vec/slice != true: eq eq 
+tuple == false: eq eq 
+tuple != true: eq eq 
+tuple < false: pcmp pcmp 
+tuple <= false: pcmp pcmp 
+tuple > true: pcmp pcmp 
+tuple >= true: pcmp pcmp 
+tuple partial_cmp Some(Greater): pcmp pcmp 
+tuple cmp Greater: cmp pcmp cmp pcmp 
+tuple max true: pcmp pcmp eq eq 
+tuple min false: pcmp pcmp eq eq 
+option == true: eq 
+option != false: eq 
+option < false: pcmp 
+option <= true: pcmp 
+option > false: pcmp 
+option >= true: pcmp 
+option partial_cmp Some(Equal): pcmp 
+option cmp Equal: cmp pcmp 
+option max true: pcmp eq 
+option min true: pcmp eq 
+option/none == false: 
+option/none != true: 
+option/none < false: 
+option/none <= false: 
+option/none > true: 
+option/none >= true: 
+option/none partial_cmp Some(Greater): 
+option/none cmp Greater: 
+option/none max true: eq 
+option/none min false: 
+result == true: eq 
+result != false: eq 
+result < false: pcmp 
+result <= true: pcmp 
+result > false: pcmp 
+result >= true: pcmp 
+result partial_cmp Some(Equal): pcmp 
+result cmp Equal: cmp pcmp 
+result max true: pcmp eq 
+result min true: pcmp eq 
+result err == false: eq 
+result err != true: eq 
+result err < false: pcmp 
+result err <= false: pcmp 
+result err > true: pcmp 
+result err >= true: pcmp 
+result err partial_cmp Some(Greater): pcmp 
+result err cmp Greater: cmp pcmp 
+result err max true: pcmp eq 
+result err min false: pcmp eq 
+ref == true: eq 
+ref != false: eq 
+ref < false: pcmp 
+ref <= true: pcmp 
+ref > false: pcmp 
+ref >= true: pcmp 
+ref partial_cmp Some(Equal): pcmp 
+ref cmp Equal: cmp pcmp 
+ref max true: pcmp eq 
+ref min true: pcmp eq 
+box == true: eq 
+box != false: eq 
+box < false: pcmp 
+box <= true: pcmp 
+box > false: pcmp 
+box >= true: pcmp 
+box partial_cmp Some(Equal): pcmp 
+box cmp Equal: cmp pcmp 
+box max true: pcmp eq 
+box min true: pcmp eq 
+rc == true: eq 
+rc != false: eq 
+rc < false: pcmp 
+rc <= true: pcmp 
+rc > false: pcmp 
+rc >= true: pcmp 
+rc partial_cmp Some(Equal): pcmp 
+rc cmp Equal: cmp pcmp 
+rc max true: pcmp eq 
+rc min true: pcmp 
+arc == true: eq 
+arc != false: eq 
+arc < false: pcmp 
+arc <= true: pcmp 
+arc > false: pcmp 
+arc >= true: pcmp 
+arc partial_cmp Some(Equal): pcmp 
+arc cmp Equal: cmp pcmp 
+arc max true: pcmp eq 
+arc min true: pcmp 
+reverse == true: eq 
+reverse != false: eq 
+reverse < false: pcmp 
+reverse <= true: pcmp 
+reverse > false: pcmp 
+reverse >= true: pcmp 
+reverse partial_cmp Some(Equal): pcmp 
+reverse cmp Equal: cmp pcmp 
+reverse max true: pcmp eq 
+reverse min true: pcmp eq 
+cell == true: eq 
+cell != false: eq 
+cell < false: pcmp 
+cell <= true: pcmp 
+cell > false: pcmp 
+cell >= true: pcmp 
+cell partial_cmp Some(Equal): pcmp 
+cell cmp Equal: cmp pcmp 
+cell max true: pcmp eq 
+cell min true: pcmp eq 
+refcell == true: eq 
+refcell != false: eq 
+refcell < false: pcmp 
+refcell <= true: pcmp 
+refcell > false: pcmp 
+refcell >= true: pcmp 
+refcell partial_cmp Some(Equal): pcmp 
+refcell cmp Equal: cmp pcmp 
+refcell max true: pcmp eq 
+refcell min true: pcmp eq 
+list == false: eq eq 
+list != true: eq eq 
+list < false: pcmp pcmp 
+list <= false: pcmp pcmp 
+list > true: pcmp pcmp 
+list >= true: pcmp pcmp 
+list partial_cmp Some(Greater): pcmp pcmp 
+list cmp Greater: cmp pcmp cmp pcmp 
+list max true: pcmp pcmp eq eq 
+list min false: pcmp pcmp eq eq 
+deque == false: eq eq 
+deque != true: eq eq 
+deque < false: pcmp pcmp 
+deque <= false: pcmp pcmp 
+deque > true: pcmp pcmp 
+deque >= true: pcmp pcmp 
+deque partial_cmp Some(Greater): pcmp pcmp 
+deque cmp Greater: cmp pcmp cmp pcmp 
+deque max true: pcmp pcmp eq eq 
+deque min false: pcmp pcmp eq eq 
+deque/vec == false: eq eq 
+deque/vec != true: eq eq 
+btreemap == false: eq eq 
+btreemap != true: eq eq 
+btreemap < false: pcmp pcmp 
+btreemap <= false: pcmp pcmp 
+btreemap > true: pcmp pcmp 
+btreemap >= true: pcmp pcmp 
+btreemap partial_cmp Some(Greater): pcmp pcmp 
+btreemap cmp Greater: cmp pcmp cmp pcmp 
+btreemap max true: pcmp pcmp eq eq 
+btreemap min false: pcmp pcmp eq eq 
+hashmap == true: eq 
+hashmap != false: eq 
+derived == false: eq eq 
+derived != true: eq eq 
+derived < false: cmp pcmp cmp pcmp 
+derived <= false: cmp pcmp cmp pcmp 
+derived > true: cmp pcmp cmp pcmp 
+derived >= true: cmp pcmp cmp pcmp 
+derived partial_cmp Some(Greater): cmp pcmp cmp pcmp 
+derived cmp Greater: cmp pcmp cmp pcmp 
+derived max true: cmp pcmp cmp pcmp eq eq 
+derived min false: cmp pcmp cmp pcmp eq eq 
+enum == true: eq 
+enum != false: eq 
+enum < false: cmp pcmp 
+enum <= true: cmp pcmp 
+enum > false: cmp pcmp 
+enum >= true: cmp pcmp 
+enum partial_cmp Some(Equal): cmp pcmp 
+enum cmp Equal: cmp pcmp 
+enum max true: cmp pcmp eq 
+enum min true: cmp pcmp eq 
+enum2 == false: eq eq 
+enum2 != true: eq eq 
+enum2 < false: cmp pcmp cmp pcmp 
+enum2 <= false: cmp pcmp cmp pcmp 
+enum2 > true: cmp pcmp cmp pcmp 
+enum2 >= true: cmp pcmp cmp pcmp 
+enum2 partial_cmp Some(Greater): cmp pcmp cmp pcmp 
+enum2 cmp Greater: cmp pcmp cmp pcmp 
+enum2 max true: cmp pcmp cmp pcmp eq eq 
+enum2 min false: cmp pcmp cmp pcmp eq eq 
+enum3 == false: 
+enum3 != true: 
+enum3 < false: 
+enum3 <= false: 
+enum3 > true: 
+enum3 >= true: 
+enum3 partial_cmp Some(Greater): 
+enum3 cmp Greater: 
+enum3 max true: 
+enum3 min false: 
+nested == false: eq eq 
+nested != true: eq eq 
+nested < false: cmp pcmp cmp pcmp 
+nested <= false: cmp pcmp cmp pcmp 
+nested > true: cmp pcmp cmp pcmp 
+nested >= true: cmp pcmp cmp pcmp 
+nested partial_cmp Some(Greater): cmp pcmp cmp pcmp 
+nested cmp Greater: cmp pcmp cmp pcmp 
+nested max true: cmp pcmp cmp pcmp eq eq 
+nested min false: cmp pcmp cmp pcmp eq eq 
+nested tuple == false: eq eq 
+nested tuple != true: eq eq 
+nested tuple < false: pcmp pcmp 
+nested tuple <= false: pcmp pcmp 
+nested tuple > true: pcmp pcmp 
+nested tuple >= true: pcmp pcmp 
+nested tuple partial_cmp Some(Greater): pcmp pcmp 
+nested tuple cmp Greater: cmp pcmp cmp pcmp 
+nested tuple max true: pcmp pcmp eq eq 
+nested tuple min false: pcmp pcmp eq eq 
+range == false: eq eq 
+range != true: eq eq 
+range= == false: eq eq 
+range= != true: eq eq 
+bound == true: eq 
+bound != false: eq 
+cow == true: eq 
+cow != false: eq 
+wrapping == true: eq 
+wrapping != false: eq 
+poll == true: eq 
+poll != false: eq 
+control == true: eq 
+control != false: eq 
+mandrop == true: eq 
+mandrop != false: eq 
+once == true: eq 
+once != false: eq 
+shorter == false: 
+shorter != true: 
+shorter < true: pcmp 
+shorter <= true: pcmp 
+shorter > false: pcmp 
+shorter >= false: pcmp 
+shorter partial_cmp Some(Less): pcmp 
+shorter cmp Less: cmp pcmp 
+shorter max false: pcmp 
+shorter min true: pcmp eq 
+shorter slice == false: 
+shorter slice != true: 
+shorter slice < true: pcmp 
+shorter slice <= true: pcmp 
+shorter slice > false: pcmp 
+shorter slice >= false: pcmp 
+shorter slice partial_cmp Some(Less): pcmp 
+shorter slice cmp Less: cmp pcmp 
+shorter slice max false: pcmp 
+shorter slice min true: pcmp eq 
+shorter deque == false: 
+shorter deque != true: 
+shorter deque < true: pcmp 
+shorter deque <= true: pcmp 
+shorter deque > false: pcmp 
+shorter deque >= false: pcmp 
+shorter deque partial_cmp Some(Less): pcmp 
+shorter deque cmp Less: cmp pcmp 
+shorter deque max false: pcmp 
+shorter deque min true: pcmp eq 
+shorter list == false: 
+shorter list != true: 
+shorter list < true: pcmp 
+shorter list <= true: pcmp 
+shorter list > false: pcmp 
+shorter list >= false: pcmp 
+shorter list partial_cmp Some(Less): pcmp 
+shorter list cmp Less: cmp pcmp 
+shorter list max false: pcmp 
+shorter list min true: pcmp eq 
+shorter btree == false: 
+shorter btree != true: 
+shorter btree < true: pcmp 
+shorter btree <= true: pcmp 
+shorter btree > false: pcmp 
+shorter btree >= false: pcmp 
+shorter btree partial_cmp Some(Less): pcmp 
+shorter btree cmp Less: cmp pcmp 
+shorter btree max false: pcmp 
+shorter btree min true: pcmp eq 

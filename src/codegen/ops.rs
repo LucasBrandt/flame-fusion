@@ -169,6 +169,9 @@ impl Gen {
             let s = format!("{}.{}({})", atom(&self.rv(a)), slot, self.rv(b));
             return if !equal { format!("Rust.holds?({}, :{})", s, op) } else if op == "!=" { format!("!{}", s) } else { s };
         }
+        if let (true, Some(s)) = (equal && self.cx.low, self.eq_in_place(a, b)) {
+            return if op == "!=" { format!("!{}", s) } else { s };
+        }
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
             let mark = self.drop_mark();
@@ -227,15 +230,18 @@ impl Gen {
             return format!("Rust.ordered?({}, :{}, {})", x, op, y);
         }
         if (op == "==" || op == "!=") && self.asks_for_same(&t) && con_name(&strip(&self.ty(b))) == "Rc" {
-            return format!("{}{}.same_or_equal?({})", if op == "!=" { "!" } else { "" }, atom(&x), y);
+            return if differs { format!("{}.differs_from?({})", atom(&x), y) } else { format!("{}{}.same_or_equal?({})", if op == "!=" { "!" } else { "" }, atom(&x), y) };
         }
         if op == "==" || op == "!=" {
             if let Some(eq) = self.items_eq(&t, &self.ty(b)) {
                 return format!("{}Rust.same_items?({}, {}, {})", if op == "!=" { "!" } else { "" }, x, y, eq);
             }
         }
+        if (op == "==" || differs) && self.asks_eq(&t) {
+            return format!("{}Rust.equal_items?({}, {})", if differs { "!" } else { "" }, x, y);
+        }
         if differs {
-            return if con_name(&strip(&t)) == "LinkedList" { format!("!({} == {})", atom(&x), atom(&y)) } else { format!("Rust.ne({}, {})", x, y) };
+            return format!("Rust.ne({}, {})", x, y);
         }
         if (op == "==" || op == "!=" && !self.own_ne.contains(&con_name(&strip(&t)))) && self.nested_float(&t) {
             // Ruby thinks an array holding NaN equals itself.
@@ -404,6 +410,30 @@ impl Gen {
                 let fits = self.cx.discriminants(&from).iter().all(|d| crate::consteval::wrap(*d, &to) == *d);
                 if fits { format!("{}.discr", atom(&s)) } else { format!("{}.discr.as_{}", atom(&s), to) }
             }
+        }
+    }
+
+    // Two enums whose `eq` wants to know where they are.
+    pub(super) fn eq_in_place(&mut self, a: &Expr, b: &Expr) -> Option<String> {
+        let t = self.ty(a);
+        if !self.cx.is_user(&con_name(&t)) || self.kind(&t) != Kind::Value {
+            return None;
+        }
+        let with = strip(&self.ty(b));
+        let c = self.cx.callee(&strip(&t), "eq", &vec![with])?;
+        if !self.may_take_place(&c) {
+            return None;
+        }
+        let (x, y) = (self.where_it_is(a)?, self.where_it_is(b)?);
+        let (it, me) = (free_name("x", &y), free_name("me", &y));
+        Some(format!("Rust.on({}) {{ |{}, {}| {}{}.{}({}, {}) }}", x, it, me, self.sites.plant(), it, self.name_ref(&c), y, me))
+    }
+
+    fn where_it_is(&mut self, e: &Expr) -> Option<String> {
+        match self.exact_ty(e) {
+            Ty::Ref(x) | Ty::RefMut(x) if !matches!(*x, Ty::Ref(_) | Ty::RefMut(_)) => Some(self.expr(e)),
+            Ty::Con(_, _) if self.is_place(e) => Some(format!("{}.cell", self.place(e, false))),
+            _ => None,
         }
     }
 

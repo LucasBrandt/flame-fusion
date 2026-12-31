@@ -1135,13 +1135,24 @@ impl Gen {
         sig.user && sig.self_kind == SelfKind::Shared && sig.recv.is_none() && (sig.trait_name.is_empty() || self.cx.is_user_trait(&sig.trait_name))
     }
 
-    // `self`, handed on by such a method.
+    // `self`, handed on by such a method, or by an `eq`.
     pub fn hand_on_self(&mut self, e: &Expr) {
-        if self.cx.low && self.self_name == "self" && matches!(&e.kind, ExprKind::Path(p) if p.is_self()) && self.wants_self(self.def_sig) {
+        if self.cx.low && self.self_name == "self" && matches!(&e.kind, ExprKind::Path(p) if p.is_self()) && (self.wants_self(self.def_sig) || self.is_eq(self.def_sig)) {
             if matches!(self.own_ty(e), Ty::Ref(t) if self.is_placed(&t) && self.is_bare(&t)) {
                 self.found.want(format!("self {}", self.def_sig));
             }
         }
+    }
+
+    fn is_eq(&self, sig: usize) -> bool {
+        let sig = &self.cx.sigs[sig];
+        sig.user && sig.name == "eq" && sig.trait_name == "PartialEq" && sig.recv.is_none()
+    }
+
+    // `fn eq(&self, other: &Self) -> bool { ptr::eq(self, other) }` for an enum: the runtime calls that with nothing but the enum,
+    // and whoever knows more than that says where it is. See `eq_in_place`.
+    pub fn may_take_place(&self, c: &Callee) -> bool {
+        self.cx.low && self.is_eq(c.sig) && self.found.is_known_for_all(&format!("self {}", c.sig)) && self.kind(&c.self_ty) == Kind::Value
     }
 
     // `self: Box<Self>`, where that is an object of its own.
@@ -2218,7 +2229,10 @@ impl Gen {
         let own = homes.get(&s.name).unwrap_or(&s.name);
         let raw = own.rsplit("::").next().unwrap().trim_start_matches("r#");
         let head = if type_name(&s.name).trim_start_matches("Std::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
-        let head = if self.splits_order(&s.name) { format!("{}\n  include Rust::SplitOrder", head) } else { head };
+        let head = match self.order_of(&s.name) {
+            Some(how) => format!("{}\n  include Rust::{}", head, how),
+            None => head,
+        };
         match written_names(&s.fields) {
             Some(names) => format!("{}\n  debug_names {}", head, names),
             None => head,
@@ -2231,8 +2245,8 @@ impl Gen {
 
     fn enum_head(&mut self, e: &EnumDef) -> String {
         let mut lines = vec![format!("class {} < Rust::Enum", type_name(&e.name))];
-        if self.splits_order(&e.name) {
-            lines.push("  include Rust::SplitOrder".to_string());
+        if let Some(how) = self.order_of(&e.name) {
+            lines.push(format!("  include Rust::{}", how));
         }
         if self.has_shared_clones(&e.name) {
             lines.push("  clones_are_shared".to_string());

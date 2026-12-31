@@ -130,6 +130,16 @@ pub fn parent_dir(path: &str) -> String {
 // What the compiler derives itself.
 pub const DERIVES: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
 
+// The PartialOrd that rustc derives for a type without type parameters asks its Ord, if it knows by then that this is derived, too:
+// in the same `derive` or one before. Any other goes through the fields.
+fn by_cmp(both: bool, generics: &[Generic], derives: &mut Vec<String>) {
+    if both && generics.iter().all(|g| g.const_ty.is_some()) {
+        derives.push(BY_CMP.to_string());
+    }
+}
+
+pub const BY_CMP: &str = "PartialOrd by Ord";
+
 // Names that only matter to a program that cares how values lie in memory.
 const LOW: [&str; 57] = [
     "read_volatile", "write_volatile", "read_unaligned", "write_unaligned",
@@ -1408,7 +1418,11 @@ impl Parser {
         let rb = attrs.text("rb").unwrap_or_default();
         let mut derives: Vec<String> = Vec::new();
         let mut cloned_at = (0, 0);
+        let mut ordered = false;
+        let mut by_ord = false;
         for a in attrs.list.iter().filter(|a| a.name == "derive") {
+            ordered = ordered || a.args.iter().any(|t| t.text == "Ord");
+            by_ord = by_ord || ordered && a.args.iter().any(|t| t.text == "PartialOrd");
             for (i, t) in a.args.iter().enumerate() {
                 if t.kind == T::Ident && a.args[i + 1].text != "::" {
                     if !DERIVES.contains(&t.text.as_str()) {
@@ -1506,6 +1520,7 @@ impl Parser {
             self.eat(";");
             let fields = name_self(fields, &name, &generics);
             self.note_consts(&name, &generics);
+            by_cmp(by_ord, &generics, &mut derives);
             self.prog.structs.push(StructDef { name, generics, shape, fields, derives, cloned_at, repr, is_union });
         } else if self.eat("enum") {
             let name = self.ident();
@@ -1530,6 +1545,7 @@ impl Parser {
                 self.eat(",");
             }
             self.note_consts(&name, &generics);
+            by_cmp(by_ord, &generics, &mut derives);
             self.prog.enums.push(EnumDef { name, generics, variants, derives, cloned_at, repr, open: attrs.has("non_exhaustive") });
         } else if self.eat("impl") {
             self.impl_def(line);
