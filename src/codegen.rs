@@ -45,6 +45,7 @@ use text::*;
 use closures::*;
 pub use calls::*;
 use methods::*;
+use crate::unicode::in_name;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {

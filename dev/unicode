@@ -1,52 +1,21 @@
 #!/usr/bin/env ruby
-# Prints the RECENT and CASES tables of runtime/rust.rb: every character on which one of the
-# supported Rubies and rustc's own Unicode tables disagree. Run it when either gets newer.
-require "tmpdir"
-
-RUBIES = %w[3.4.6 4.0.6]
-FLAGS = { "a" => "is_alphabetic", "n" => "is_numeric", "u" => "is_uppercase", "l" => "is_lowercase" }
-
-RUST = <<~R
-  fn hex(it: impl Iterator<Item = char>) -> String {
-      it.map(|x| format!("{:x}", x as u32)).collect::<Vec<_>>().join(",")
-  }
-  fn main() {
-      for c in '\\0'..=char::MAX {
-          let mut f = String::new();
-          #{FLAGS.map { |k, m| "if c.#{m}() { f.push('#{k}') }" }.join("\n        ")}
-          if format!("{:?}", c).len() > c.len_utf8() + 2 && c != '\\\\' && c != '\\'' { f.push('e') }
-          println!("{:x} -{} {} {}", c as u32, f, hex(c.to_uppercase()), hex(c.to_lowercase()));
-      }
-  }
-R
-
-RUBY = <<~'R'
-  hex = ->(s) { s.codepoints.map { |x| x.to_s(16) }.join(",") }
-  odd = /[\p{Cc}\p{Co}\p{Cf}\p{Cn}\p{White_Space}\p{Grapheme_Extend}\p{Default_Ignorable_Code_Point}&&[^ \u{FF9E}\u{FF9F}]]/
-  tests = { "a" => /[[:alpha:]]/, "n" => /\p{N}/, "u" => /[[:upper:]]/, "l" => /[[:lower:]]/, "e" => odd }
-  [*0..0xD7FF, *0xE000..0x10FFFF].each do |u|
-    c = [u].pack("U")
-    puts "#{u.to_s(16)} -#{tests.filter_map { |k, re| k if c.match?(re) }.join} #{hex[c.upcase]} #{hex[c.downcase]}"
-  end
-R
-
-want, have = Dir.mktmpdir do |dir|
-  Dir.chdir(dir) do
-    File.write("u.rs", RUST)
-    File.write("u.rb", RUBY)
-    system("rustc", "-A", "warnings", "u.rs", exception: true)
-    split = ->(text) { text.lines(chomp: true).map(&:split) }
-    [split[`./u`], RUBIES.map { |v| split[IO.popen({ "ASDF_RUBY_VERSION" => v }, %w[asdf exec ruby u.rb], &:read)] }]
-  end
-end
-
-def runs(list) = list.slice_when { |x, y| y != x + 1 }.map { |r| r.size > 1 ? "#{r[0].to_s(16)}-#{r[-1].to_s(16)}" : r[0].to_s(16) }.join(" ")
-
-differ = want.each_index.select { |i| have.any? { |h| h[i][1] != want[i][1] } }.map { |i| want[i] }
-puts "RECENT = {"
-differ.group_by { |r| r[1][1..] }.each { |f, rs| puts "  #{f.inspect} => #{runs(rs.map { |r| r[0].hex }).inspect}," }
-puts "}"
-{ "up" => 2, "down" => 3 }.each do |name, k|
-  pairs = want.each_index.select { |i| have.any? { |h| h[i][k] != want[i][k] } }.map { |i| [want[i][0].hex, want[i][k].hex] }
-  puts "#{name}: #{pairs.slice_when { |x, y| y[0] != x[0] + 1 || y[1] != x[1] + 1 }.map { |r| "#{r[0][0].to_s(16)}-#{r[-1][0].to_s(16)}>#{r[0][1].to_s(16)}" }.join(" ")}"
-end
+# Writes src/unicode.txt: what the lexer has to know of names that are not ASCII, out of the tables that Ruby has.
+#
+#   dev/unicode          when Ruby has got a new Unicode
+#
+# Four lines, all numbers in hex: what may go on a name besides letters and digits; `a-b:c`, the combining class of
+# everything from a to b; `ab=c`, which two are put together; and `c=ab..`, what is taken apart.
+"\u0301e".unicode_normalize # which loads them
+T = UnicodeNormalize
+hex = ->(c) { c.ord.to_s(16) }
+span = ->(r) { r.size == 1 ? hex[r[0]] : "#{hex[r[0]]}-#{hex[r[-1]]}" }
+all = [*0x80..0xD7FF, *0xE000..0x10FFFF].map { |c| [c].pack("U") }
+more = all.select { |c| c.match?(/\p{XIDC}/) && !c.match?(/\p{Alphabetic}|\p{N}/) }.slice_when { |a, b| b.ord != a.ord + 1 }
+marks = T::CLASS_TABLE.sort_by { |c, _| c.ord }.slice_when { |a, b| b[0].ord != a[0].ord + 1 || a[1] != b[1] }
+lines = [
+  more.map(&span),
+  marks.map { |r| "#{span[r.map(&:first)]}:#{r[0][1].to_s(16)}" },
+  T::COMPOSITION_TABLE.map { |ab, c| "#{ab.chars.map(&hex).join("+")}=#{hex[c]}" },
+  T::DECOMPOSITION_TABLE.map { |c, to| "#{hex[c]}=#{to.chars.map(&hex).join("+")}" },
+]
+File.write(File.expand_path("../src/unicode.txt", __dir__), lines.map { |l| l.join(" ") + "\n" }.join)

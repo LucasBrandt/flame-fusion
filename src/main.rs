@@ -38,6 +38,7 @@ mod tokens;
 mod trim;
 mod typename;
 mod types;
+mod unicode;
 mod widths;
 
 use std::io::IsTerminal;

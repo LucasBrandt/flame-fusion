@@ -16,6 +16,7 @@ use crate::names::*;
 use crate::infer::*;
 use crate::library::is_lib_line;
 use crate::widths::column_after;
+use crate::unicode::in_name;
 
 pub const MARK: char = '\u{10FFFD}';
 // No text of the program's own may contain one of these: see names::escape.
@@ -181,7 +182,7 @@ pub fn call_at(t: &Vec<char>, i: usize) -> bool {
     let before = if i > 0 { t[i - 1] } else { ' ' };
     match t[i] {
         '.' => (after.is_ascii_lowercase() || after == '$' || after == '\u{1}') && before != '.' && before != ' ',
-        '[' => before.is_alphanumeric() || [')', ']', '}', '_'].contains(&before),
+        '[' => in_name(before) || [')', ']', '}'].contains(&before),
         ' ' => (after == '/' || after == '%') && i + 2 < t.len() && t[i + 2] == ' ',
         _ => false,
     }
@@ -232,9 +233,9 @@ fn mark_calls(s: &str, site: &str) -> String {
         let mut last = before.next_back().unwrap_or(' ');
         let mut at = k;
         let starts = match hit {
-            "." if s.ends_with(')') && s[..k].chars().all(|c| c.is_alphanumeric() || "_@.".contains(c)) && s[k + 1..].starts_with('(') => true, // `f.(x)`
+            "." if s.ends_with(')') && s[..k].chars().all(|c| in_name(c) || "@.".contains(c)) && s[k + 1..].starts_with('(') => true, // `f.(x)`
             "." => last != '.' && last != ' ' && s[k + 1..].starts_with(|c: char| c.is_ascii_lowercase() || c == '$' || c == '\u{1}'),
-            "[" => last.is_alphanumeric() || [')', ']', '}', '_'].contains(&last),
+            "[" => in_name(last) || [')', ']', '}'].contains(&last),
             _ if last == ' ' && k > 0 && s[k + 1..].starts_with(' ') => {
                 last = before.next_back().unwrap_or(' ');
                 at = k - 1;

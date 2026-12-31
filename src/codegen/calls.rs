@@ -389,7 +389,7 @@ impl Gen {
         }
         let quoted = s.starts_with('"') && s.ends_with('"') && !s[1..s.len() - 1].contains('"');
         quoted || s.split('.').skip(1).all(|part| {
-            let name = part.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+            let name = part.split(|c: char| !in_name(c)).next().unwrap_or("");
             name == "v" || is_digits(name) || self.cx.structs.values().any(|d| d.fields.iter().any(|f| ident(&f.name) == name))
         })
     }

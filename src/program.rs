@@ -20,6 +20,7 @@ use crate::library::is_lib_line;
 use crate::names::*;
 use crate::places::{plain, FIRST_MARK};
 use crate::prelude::Missing;
+use crate::unicode::in_name;
 
 // See Gen::all_includes. The numbers say which impl it was.
 #[derive(Default)]
@@ -117,7 +118,7 @@ fn unhide(text: &str, names: &Vec<String>) -> String {
             open.pop();
         } else if !quoted && (c.is_alphabetic() || c == '_') {
             let mut end = i;
-            while end < chars.len() && (chars[end].is_alphanumeric() || chars[end] == '_') {
+            while end < chars.len() && in_name(chars[end]) {
                 end += 1;
             }
             let word: String = chars[i..end].iter().collect();
@@ -601,16 +602,16 @@ impl Gen {
         let own_impl = is_own(&c.self_ty) || !is_dyn(&c.self_ty) && (!sig.in_trait || self.cx.borrow_has_its_own(&c.self_ty, &sig.trait_name));
         let of_box = is_own(&strip(&c.self_ty));
         let rname = self.cx.rnames[c.sig].clone();
-        let base = if own_impl && sig.user && rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") {
+        let base = if own_impl && sig.user && rname.ends_with(in_name) && name.starts_with("dyn ") {
             format!("{}_on_{}", rname, if is_own(&c.self_ty) { "box" } else if of_box { "box_ref" } else { "ref" })
-        } else if self.cx.beside_table(c) || self.is_for_all(c) && rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+        } else if self.cx.beside_table(c) || self.is_for_all(c) && rname.ends_with(in_name) {
             format!("{}_on_{}", rname, label(&name)) // in Object, next to those of what is in the box
         } else {
             rname
         };
         let in_cell = if self.cx.low && sig.self_kind != SelfKind::Static { self.cell_types(&self.cx.exact(&c.self_ty)) } else { Vec::new() };
         // Not what a bare number has by that name: both can be asked of a number, see `on_cells`.
-        let base = if in_cell.is_empty() || !sig.user || RUNTIME_TRAITS.contains(&sig.trait_name.as_str()) || !base.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+        let base = if in_cell.is_empty() || !sig.user || RUNTIME_TRAITS.contains(&sig.trait_name.as_str()) || !base.ends_with(in_name) {
             base
         } else {
             let mut at = format!("{}_at", base);

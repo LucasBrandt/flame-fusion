@@ -21,6 +21,7 @@
 // `# names: as_i8, as_u8`. dev/reach checks all of this against Ruby's own parser.
 use std::collections::{HashMap, HashSet};
 use crate::lexer::WORD;
+use crate::unicode::in_name;
 
 // What Ruby's syntax and its own classes call without anybody saying so.
 const HOOKS: &[&str] = &[
@@ -80,10 +81,6 @@ fn line_at(text: &str, at: usize) -> &str {
         Some(n) => &rest[..n],
         None => rest,
     }
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
 }
 
 // The name at the start of this.
@@ -655,7 +652,7 @@ impl<'a> Scan<'a> {
                 list.clear();
             }
             // `::Struct` is not Rust::Struct.
-            let w = if inside && !s[..from - 2].ends_with(|c: char| is_word_char(c) || c == ')') { &s[from - 2..from + w.len()] } else { w };
+            let w = if inside && !s[..from - 2].ends_with(|c: char| in_name(c) || c == ')') { &s[from - 2..from + w.len()] } else { w };
             // `Name::Other`, `Name === x`
             let passing = after == b':' && self.peek(1) == b':' && self.peek(2) != b' ';
             let only = passing || self.asks || after == b' ' && s[self.at..].starts_with(" === ");
@@ -766,7 +763,7 @@ impl<'a> Scan<'a> {
 
     // A name that may be meant either way.
     fn both(&self, w: &str, out: &mut HashSet<String>) {
-        if w.starts_with(|c: char| is_word_char(c)) {
+        if w.starts_with(|c: char| in_name(c)) {
             out.insert(w.to_string());
             out.insert(format!("Rust.{}", w));
         }

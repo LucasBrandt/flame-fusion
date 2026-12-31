@@ -51,6 +51,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/loud.rs`, `src/discards.rs` | Whether a comparison does more than compare; which library functions might throw values away. |
 | `src/names.rs`, `src/typename.rs` | Rust names to Ruby names that collide with nothing; what `type_name` calls things. |
 | `src/lifetimes.rs` | Which lifetimes of a function type or trait object its own `for<..>` binds, for programs that can tell by them which type it is. |
+| `src/unicode.rs` | What a name may be made of, and that `é` is one name in both spellings (NFC). Its tables, `src/unicode.txt`, are written by `dev/unicode`. |
 | `src/trim.rs` | Leaves out what the program cannot reach of all the Ruby below. |
 | `runtime/rust.rb` | The Ruby that the templates of std.rsi call. The other files there come along if a program needs them: |
 | `memory`, `os`, `test` | Raw pointers; files, processes and sockets; the tests of `--test`. |

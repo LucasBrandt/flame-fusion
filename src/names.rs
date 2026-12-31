@@ -2,6 +2,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+use crate::unicode::in_name;
 
 pub fn indent(s: &str) -> String {
     let lines: Vec<String> = s.split('\n').map(|l| if l.is_empty() { String::new() } else { format!("  {}", l) }).collect();
@@ -27,7 +28,7 @@ pub fn is_word(s: &str) -> bool {
 // A name for a block's parameter that `inside`, which goes in the block, does not mean anything by.
 pub fn free_name(name: &str, inside: &str) -> String {
     let mut out = name.to_string();
-    while inside.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == out) {
+    while inside.split(|c: char| !in_name(c)).any(|w| w == out) {
         out.push('_');
     }
     out
@@ -35,7 +36,7 @@ pub fn free_name(name: &str, inside: &str) -> String {
 
 // Is this variable used in here?
 pub fn mentions(text: &str, name: &str) -> bool {
-    text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name)
+    text.split(|c: char| !in_name(c)).any(|w| w == name)
 }
 
 // `return if x` is a modifier in Ruby, not a value.

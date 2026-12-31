@@ -15,6 +15,7 @@ use crate::tokens::tokens_text;
 use crate::typename::Lasting;
 use crate::names::named_field;
 use crate::modules::{group_end, item_at, off_inside, visibility, Modules};
+use crate::unicode::{goes_on, normalized};
 
 // `global_asm!("nop")`: without a label, nobody can get there. At its opening bracket.
 pub fn does_nothing(toks: &[Tok], at: usize) -> bool {
@@ -4947,7 +4948,7 @@ impl Parser {
                 return args[i].clone();
             }
         }
-        let name = raw_name(name); // `{type}` is about `r#type`
+        let name = raw_name(&normalized(name)); // `{type}` is about `r#type`
         let local = if mark > 0 && name != "self" { self.marked(&name, mark) } else { name.clone() };
         let p = self.path_of(vec![name], local);
         self.mk(line, ExprKind::Path(p))
@@ -4968,7 +4969,7 @@ impl Parser {
                 out.push(self.format_name(line, &word, names, args, mark));
                 spec.push('$');
                 word = String::new();
-            } else if c.is_alphanumeric() || c == '_' {
+            } else if goes_on(c) {
                 word.push(c);
             } else {
                 spec.push_str(&word);

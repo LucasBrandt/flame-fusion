@@ -1,6 +1,7 @@
 use crate::ast::die;
 use crate::expand::macro_attrs;
 use crate::modules::{group_end, item_at, visibility};
+use crate::unicode::{goes_on, normalized};
 
 pub const GIVEN: u8 = 1; // a macro matched it as `$i:ident`
 pub const TYPED: u8 = 4; // it begins what a macro matched as `$t:ty`
@@ -80,12 +81,12 @@ pub const JOINED: [&str; 25] = [
     "..=", "...", "<<=", ">>=", "::", "->", "<-", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<", ">>", "..",
 ];
 
-fn is_ident_start(c: char) -> bool {
-    c.is_alphabetic() || c == '_'
+fn spelled(name: &str) -> String {
+    if name.is_ascii() { name.to_string() } else { normalized(name) }
 }
 
-fn is_ident(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+fn is_ident_start(c: char) -> bool {
+    c.is_alphabetic() || c == '_'
 }
 
 // `line` is the number of the first line, in the file that `ast::add_file` numbered.
@@ -250,7 +251,7 @@ impl Lexer<'_> {
                 return &self.src[from..at];
             }
             let c = self.char_here();
-            if !is_ident(c) {
+            if !goes_on(c) {
                 return &self.src[from..at];
             }
             at += c.len_utf8();
@@ -292,7 +293,7 @@ impl Lexer<'_> {
             }
             let (n, line) = (self.toks.len(), self.line);
             if b < 128 && WORD[b as usize] && b > b'9' && b != b'r' && b != b'b' && b != b'c' {
-                let text = self.word().to_string();
+                let text = spelled(self.word());
                 let col = if ascii { from - bol + 1 } else { self.src[bol..from].chars().count() + 1 };
                 if n > 0 {
                     self.toks[n - 1].gap = from > end;
@@ -354,7 +355,7 @@ impl Lexer<'_> {
             self.raw_string();
         } else if c == b'r' && self.peek(1) == b'#' && self.at_word(2) {
             self.pos += 2;
-            let word = self.word().to_string();
+            let word = spelled(self.word());
             self.push(T::Ident, raw_name(&word));
             let last = self.toks.len() - 1;
             self.toks[last].raw = format!("r#{}", word);
@@ -381,7 +382,7 @@ impl Lexer<'_> {
             }
             self.toks[last].suffix = (c as char).to_string();
         } else if c < 128 && WORD[c as usize] && !c.is_ascii_digit() || c >= 128 && self.at_word(0) {
-            let s = self.word().to_string();
+            let s = spelled(self.word());
             self.push(T::Ident, s);
         } else if c == b'/' && self.at_doc() {
             self.doc();
@@ -650,7 +651,7 @@ impl Lexer<'_> {
         if self.peek(0) != b'\\' && self.peek(first) != b'\'' {
             let raw = !self.old && self.peek(0) == b'r' && self.peek(1) == b'#' && self.at_word(2);
             self.pos += if raw { 2 } else { 0 };
-            let s = if raw { raw_name(self.word()) } else { self.word().to_string() };
+            let s = if raw { raw_name(&spelled(self.word())) } else { spelled(self.word()) };
             self.push(T::Life, s);
             return;
         }

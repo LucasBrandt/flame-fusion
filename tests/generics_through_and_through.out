@@ -1,0 +1,14 @@
+3 7 10 pair (("", 0), 0) [10, 10, 10]
+1.5 0 []
+5:u8 "x":&str 1:&i64
+box of cat5 box of cat5 box of cat5 cat5
+12 16
+211 box of box of cat11
+CAT2 box of cat2 WOOF box of animal box of cat2
+42 49 3.5 seven
+6 3 (1+(2+3))
+(1+(2+3))
+Some(5) Some("s") Some([1]) None true
+[0, 3, 6, 9] "ae"
+5!
++5 max3 pow8 c23 <   1><  ab><   c>< 2.5>
