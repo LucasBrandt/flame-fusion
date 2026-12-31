@@ -4,8 +4,8 @@
 # batch 2, crates: 10 of 11 pass, 1 rejected, 0 wrong
 # batch 3, std: 10 of 10 pass, 0 rejected, 0 wrong
 # batch 3, crates: 10 of 10 pass, 0 rejected, 0 wrong
-# batch 4, std: 14 of 20 pass, 6 rejected, 0 wrong
-# batch 4, crates: 17 of 20 pass, 1 rejected, 2 wrong
+# batch 4, std: 18 of 20 pass, 2 rejected, 0 wrong
+# batch 4, crates: 20 of 20 pass, 0 rejected, 0 wrong
 rosetta-24-game-solve            crates not run
 rosetta-a-plus-b                 std    pass
 rosetta-abc-problem              std    pass
@@ -75,18 +75,18 @@ difflib                          std    pass
 httpdate                         std    pass
 fast-hilbert                     std    rejected
 dalvik                           std    pass
-dot                              std    rejected
-monkey                           std    rejected
+dot                              std    pass
+monkey                           std    pass
 rustack                          std    pass
-lichen                           std    rejected
-interavl                         std    rejected
+lichen                           std    pass
+interavl                         std    pass
 fuzzt                            std    rejected
 morse-codec                      std    pass
 xmlparser                        std    pass
 tinyjson                         std    pass
 sorting-rs                       std    pass
 hangeul                          std    pass
-asm6502                          crates wrong
+asm6502                          crates pass
 incr-stats                       crates pass
 serde-bencode                    crates pass
 datalog                          crates pass
@@ -99,10 +99,10 @@ jlox                             crates pass
 brainfuck                        crates pass
 intervals-general                crates pass
 assert-json-diff                 crates pass
-risp                             crates wrong
+risp                             crates pass
 rustyxml                         crates pass
 m3u8                             crates pass
 logru                            crates pass
 puzzle-solver                    crates pass
 path-to-regexp                   crates pass
-dimacs                           crates rejected
+dimacs                           crates pass
