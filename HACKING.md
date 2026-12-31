@@ -69,6 +69,11 @@ The compiler compiles itself, so `src/` may only use Rust that Verneuil supports
 program must always come out the same, so nothing that shows may go by the order of a HashMap. Errors are `die(line, message)`:
 one, then exit. A `line` says which file it is in too: print it with `file_of` and `line_in_file`.
 
+What makes the compiler slow as Ruby, by what it cost in December 2026: a `match` on an enum asks for one class after the other, so
+the variants that come most often stand first (`Path`, `Method`, `Field`, `Str` of expressions, `Con` of types), and before a guard; a
+variable that has to be dropped puts `begin/ensure` around its whole function, so what is decided early is decided in a function
+without one; a `mem::replace` or `take` that is no plain assignment in the Ruby goes through a cell.
+
 ### Compiled once more
 
 Some things only show while compiling, such as that somebody wants the address of an i32, prints an iterator or changes an enum
@@ -612,7 +617,7 @@ its top how it is called.
 | `dev/crates --landing` | The test suites of real crates, all of `dev/crates.list` without the tests in `dev/crates.slow`: 9 of 10. No test may fail that `dev/crates.scores` of main does not list; what the time limit stops counts as nothing. |
 | `dev/breadth/check --landing` | A small program for each of the 150 most downloaded crates that nothing else here covers. What is right on main stays right, and nothing becomes wrong that was rejected. Writes `dev/breadth/scores`. Neither of these two downloads anything; they say NOT RUN too. |
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
-| `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
+| `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. The same commit gives the same within 1 %, whatever else runs; only in the background (`taskpolicy -b`) or in a sandbox it is 1 to 3 % more. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
 | `dev/fuzz` | Random programs, compared with rustc, of 26 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. Whoever runs for more than 60 s of CPU time (rustc's side twice) is counted apart, as `cut short: rustc's program`, `verneuil` or `our program`; the latter two count as a failure. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
