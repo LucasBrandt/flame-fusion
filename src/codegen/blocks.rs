@@ -213,9 +213,12 @@ impl Gen {
 
     // Leaves the innermost scope, dropping what it owns even on early exits and panics.
     pub(super) fn close_scope(&mut self, body: String, in_method: bool) -> String {
-        let mut drops = if self.cuts.is_empty() { Vec::new() } else { self.cuts_here() };
-        let mut scope = self.scopes.pop().unwrap();
         let mut body = body;
+        let mut drops = if self.cuts.is_empty() { Vec::new() } else { self.cuts_here() };
+        if !self.unseen.is_empty() {
+            drops.extend(self.leaks_here(&mut body));
+        }
+        let mut scope = self.scopes.pop().unwrap();
         if !scope.places.is_empty() {
             scope.places.dedup();
             body = format!("{} = nil\n{}", scope.places.join(" = "), body);

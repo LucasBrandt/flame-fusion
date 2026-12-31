@@ -19,6 +19,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::bounds::calm;
 use crate::cuts::Cut;
+use crate::leaks::Leak;
 use crate::bounds::{covers, type_span, Known, Span};
 use crate::facts::FORMATS;
 use crate::findings::{Findings, ELSEWHERE};
@@ -149,6 +150,7 @@ pub struct Gen {
     pub numbered: usize, // the last function whose closures have got their numbers
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
     pub dyn_fns: bool, // see `Program`
+    pub dares: bool, // see there
     pub items: HashSet<usize>, // functions in variables of their very own type: see note_items
     pub def_std: String, // or where in the real std, if it is std's and says so
     pub c_main: String, // how to call main, if it is one for C
@@ -261,6 +263,7 @@ pub struct Gen {
     closure_body: usize, // of the closure that was begun last: what is made for that ends with it, in every edition
     anew: String, // what `Gen::anew` says of the list that is made next
     kept: String, // what `hold` has written that ends with keeping something: `(tmp = x)`
+    unseen: Vec<Leak>, // what rustc takes for empty although it may not be, see src/leaks.rs
     cuts: Vec<Cut>, // the arrays that patterns take apart in this function or closure, see `find_cuts`
     cut_temps: HashMap<usize, String>, // the temporaries among them, for the expressions that they are of
     whole: HashSet<usize>, // the places that are assigned to while what they had is still there
@@ -424,6 +427,7 @@ impl Gen {
         self.prologue = Vec::new();
         self.takes = Vec::new();
         self.cuts.clear();
+        self.unseen.clear();
         self.cut_temps.clear();
         self.whole.clear();
         self.seen_at.clear();
@@ -1089,7 +1093,7 @@ impl Gen {
                 let outer = self.find_cuts(Body::Closure(e));
                 let body = self.block_body(b);
                 let body = self.close_scope(body, false);
-                (self.cuts, self.cut_from) = outer;
+                (self.cuts, self.unseen, self.cut_from) = outer;
                 let body = self.polled_unit(b, body);
                 self.loops = loops;
                 self.rets.pop();

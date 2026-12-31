@@ -1,5 +1,6 @@
 // Patterns, and what goes by them: `match`, `if let`, parameters.
 use super::*;
+use crate::captures::Step;
 
 pub(super) fn has_binds(p: &Pat) -> bool {
     p.has(&|x| matches!(x.kind, PatKind::Bind(_, _, _, _)))
@@ -668,15 +669,23 @@ impl Gen {
 
     // Finds the arrays that patterns take apart in a function or a closure, whose variables are in the scopes from the innermost one on.
     // => those of whatever is around it
-    pub(super) fn find_cuts(&mut self, body: Body) -> (Vec<Cut>, usize) {
+    pub(super) fn find_cuts(&mut self, body: Body) -> (Vec<Cut>, Vec<Leak>, usize) {
         let mut all = Vec::new();
-        if self.destructors && self.cx.slices || self.cx.low && self.cx.renews {
+        let mut leaks = Vec::new();
+        let dares = self.dares && self.destructors;
+        if self.destructors && self.cx.slices || self.cx.low && self.cx.renews || dares {
+            if dares || self.cx.slices {
+                let sig = self.cx.sigs[self.def_sig].clone();
+                self.cx.promise(&sig);
+            }
             let renewed;
-            (all, renewed) = match body {
-                Body::Of(f) => self.cx.cuts_in_fn(f),
-                Body::Closure(e) => self.cx.cuts_in_closure(e),
+            (all, renewed, leaks) = match body {
+                Body::Of(f) => self.cx.cuts_in_fn(f, dares),
+                Body::Closure(e) => self.cx.cuts_in_closure(e, dares),
             };
+            self.cx.given.clear();
             all.retain(|c| self.destructors && self.needs_drop(&self.cx.full(&c.ty)));
+            leaks.retain(|c| self.needs_drop(&self.cx.full(&c.ty)));
             self.whole.extend(renewed.whole);
             self.seen_at.extend(renewed.known);
             if self.cx.low {
@@ -686,27 +695,27 @@ impl Gen {
             }
         }
         let outer = std::mem::replace(&mut self.cut_from, self.scopes.len() - 1);
-        (std::mem::replace(&mut self.cuts, all), outer)
+        (std::mem::replace(&mut self.cuts, all), std::mem::replace(&mut self.unseen, leaks), outer)
     }
 
     // The variable that a cut is about, and the scope that it ends with. (One from outside of a closure ends with that.)
-    fn cut_home(&self, c: &Cut) -> Option<(String, usize)> {
-        if c.root == 0 {
+    fn cut_home(&self, root: usize) -> Option<(String, usize)> {
+        if root == 0 {
             return Some((self.self_name.clone(), self.cut_from));
         }
-        if let Some(tmp) = self.cut_temps.get(&c.root) {
+        if let Some(tmp) = self.cut_temps.get(&root) {
             let at = self.scopes.iter().rposition(|s| s.drops.contains(tmp))?;
             return Some((tmp.clone(), at.max(self.cut_from)));
         }
-        let at = self.scopes.iter().rposition(|s| s.names.iter().any(|n| n.at == c.root))?;
-        let name = self.scopes[at].names.iter().rfind(|n| n.at == c.root)?;
+        let at = self.scopes.iter().rposition(|s| s.names.iter().any(|n| n.at == root))?;
+        let name = self.scopes[at].names.iter().rfind(|n| n.at == root)?;
         Some((name.ruby.clone(), at.max(self.cut_from)))
     }
 
-    // `x&.f&.cut_at(1, 3..4)`: from then on, that array goes in pieces.
-    pub(super) fn cut_text(&mut self, name: &str, c: &Cut) -> String {
+    // The way to a part, for the runtime.
+    fn way_to(&mut self, steps: &[Step]) -> String {
         let mut path = Vec::new();
-        for s in &c.steps {
+        for s in steps {
             if let Some(variant) = s.field.strip_prefix('@') {
                 let of = self.cx.full(&s.of);
                 path.push(self.ctor_name(&of, variant, false));
@@ -718,6 +727,12 @@ impl Gen {
                 path.push(format!(":@{}", ident(&s.field)));
             }
         }
+        path.join(", ")
+    }
+
+    // `x&.f&.cut_at(1, 3..4)`: from then on, that array goes in pieces.
+    pub(super) fn cut_text(&mut self, name: &str, c: &Cut) -> String {
+        let path = self.way_to(&c.steps);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for i in &c.at {
             match runs.last_mut() {
@@ -726,7 +741,7 @@ impl Gen {
             }
         }
         let runs: Vec<String> = runs.into_iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{}..{}", a, b) }).collect();
-        if path.is_empty() { format!("{}&.cut_at({})", name, runs.join(", ")) } else { format!("Rust.cut_part({}, [{}], {})", name, path.join(", "), runs.join(", ")) }
+        if path.is_empty() { format!("{}&.cut_at({})", name, runs.join(", ")) } else { format!("Rust.cut_part({}, [{}], {})", name, path, runs.join(", ")) }
     }
 
     // What to do about arrays at the end of the innermost scope, before anything in it is dropped.
@@ -734,7 +749,7 @@ impl Gen {
         let mut out = Vec::new();
         let cuts = std::mem::take(&mut self.cuts);
         for c in &cuts {
-            let Some((name, _)) = self.cut_home(c).filter(|(_, at)| *at + 1 == self.scopes.len()) else { continue };
+            let Some((name, _)) = self.cut_home(c.root).filter(|(_, at)| *at + 1 == self.scopes.len()) else { continue };
             let cut = self.cut_text(&name, c);
             // (A panic could come from anywhere, and all of them go the same way.)
             out.push(match (c.taken, c.flag.as_str()) {
@@ -748,23 +763,73 @@ impl Gen {
         out
     }
 
+    // The parts that rustc takes for empty by then, and so drops nothing of. This goes ahead of the drops, too. (That a panic is why we are here
+    // shows in `$!`, if it was not that already.)
+    pub(super) fn leaks_here(&mut self, body: &mut String) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut before = String::new();
+        let leaks = std::mem::take(&mut self.unseen);
+        for c in &leaks {
+            // (What a method drops of itself is called `this`.)
+            let Some((name, _)) = self.cut_home(c.root).filter(|(name, at)| *at + 1 == self.scopes.len() && name != "self") else { continue };
+            let leak = format!("{} = Rust.overlook({}, {})", name, name, self.way_to(&c.steps));
+            let same = c.flag.is_empty() && c.ends == c.panics;
+            if !same && before.is_empty() {
+                before = self.temp();
+                *body = format!("{} = $!\n{}", before, body);
+            }
+            out.push(match (c.ends, c.panics, c.flag.as_str()) {
+                (false, false, "") => continue,
+                (true, true, "") => leak,
+                (true, false, "") => format!("{} if $!.equal?({})", leak, before),
+                (false, true, "") => format!("{} unless $!.equal?({})", leak, before),
+                (ends, panics, flag) => format!("{} if $!.equal?({}) ? {}{} : {}", leak, before, if ends { "!" } else { "" }, flag, panics),
+            });
+        }
+        self.unseen = leaks;
+        out
+    }
+
+    // The same for what an assignment drops: the ways to them from there.
+    pub(super) fn leaks_before(&mut self, target: &Expr) -> Vec<String> {
+        let mut out = Vec::new();
+        let leaks = std::mem::take(&mut self.unseen);
+        for c in &leaks {
+            for (_, depth) in c.assigned.iter().filter(|a| a.0 == target.id) {
+                out.push(self.way_to(&c.steps[*depth..]));
+            }
+        }
+        self.unseen = leaks;
+        out
+    }
+
     // This way out, `return` or the like, is one of those that take arrays along in pieces, while the end of the block does not, or the other way
     // around: makes a note of that while running, in front of the value `v`.
     pub(super) fn way_out(&mut self, id: usize, v: &str) -> String {
         let mut notes = String::new();
         let mut cuts = std::mem::take(&mut self.cuts);
         for c in cuts.iter_mut().filter(|c| c.others.contains(&id)) {
-            let Some((_, at)) = self.cut_home(c) else { continue };
-            if c.flag.is_empty() {
-                c.flag = self.temp();
-            }
-            if !self.scopes[at].places.contains(&c.flag) {
-                self.scopes[at].places.push(c.flag.clone());
-            }
-            notes.push_str(&format!("{} = true; ", c.flag));
+            let Some((_, at)) = self.cut_home(c.root) else { continue };
+            notes.push_str(&self.note_way(&mut c.flag, at));
         }
         self.cuts = cuts;
+        let mut leaks = std::mem::take(&mut self.unseen);
+        for c in leaks.iter_mut().filter(|c| c.others.contains(&id)) {
+            let Some((_, at)) = self.cut_home(c.root) else { continue };
+            notes.push_str(&self.note_way(&mut c.flag, at));
+        }
+        self.unseen = leaks;
         if notes.is_empty() { v.to_string() } else { format!("({}{})", notes, or_nil(v.to_string())) }
+    }
+
+    fn note_way(&mut self, flag: &mut String, at: usize) -> String {
+        if flag.is_empty() {
+            *flag = self.temp();
+        }
+        if !self.scopes[at].places.contains(flag) {
+            self.scopes[at].places.push(flag.clone());
+        }
+        format!("{} = true; ", flag)
     }
 
     // Before `target` gets something else, it may be in pieces.
@@ -772,7 +837,7 @@ impl Gen {
         let cuts = std::mem::take(&mut self.cuts);
         let mut out = String::new();
         for c in cuts.iter().filter(|c| c.assigned.contains(&target.id)) {
-            if let Some((name, _)) = self.cut_home(c) {
+            if let Some((name, _)) = self.cut_home(c.root) {
                 out.push_str(&format!("{}; ", self.cut_text(&name, c)));
             }
         }

@@ -9,7 +9,7 @@ use crate::lexer::{lex, raw_name, says_dyn, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::lifetimes::{bound_by, Lives};
-use crate::library::{file_names, library_of, mentions};
+use crate::library::{file_names, is_lib_line, library_of, mentions};
 use crate::macros::{given_as, hidden, is_hidden, may_start, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
@@ -4060,7 +4060,9 @@ impl Parser {
         }
         let mut constant = false;
         if self.is_at(1, "{") {
-            constant = !self.eat("unsafe") && self.eat("const");
+            let dares = self.eat("unsafe");
+            self.prog.dares |= dares && !is_lib_line(line);
+            constant = !dares && self.eat("const");
         }
         if self.is("async") {
             let start = self.pos;

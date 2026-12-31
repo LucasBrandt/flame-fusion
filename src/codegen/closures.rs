@@ -71,7 +71,7 @@ impl Gen {
         self.rets.pop();
         lines.retain(|l| !l.is_empty());
         let text = self.close_scope(lines.join("\n"), false);
-        (self.cuts, self.cut_from) = outer;
+        (self.cuts, self.unseen, self.cut_from) = outer;
         (names, text)
     }
 

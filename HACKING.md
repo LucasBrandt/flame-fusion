@@ -43,6 +43,8 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/bounds.rs` | What numbers can be at a place in a function, from conditions, ranges and types: which sums need no check for overflow, which indices none for being there. |
 | `src/options.rs`, `src/copies.rs` | Options that nobody ever sees whole (`if let Some(x) = m.get(k)`), done without making one; Copy structs that are only read by whoever they are lent to, so that no copy is made. |
 | `src/cuts.rs` | What patterns have taken out of an array by the time it is dropped, whichever way control went. |
+| `src/questions.rs` | What the patterns of a `match` ask, and in which order: rustc's decision tree, for the two around it. |
+| `src/leaks.rs` | What rustc takes for empty where a variable is dropped, though a raw pointer may have filled it: that is not dropped. |
 | `src/captures.rs` | What closures hold, by rustc's rules: for their code, and for programs that ask how large they are. |
 | `src/layout.rs`, `src/memory.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules; pointers, places and bytes, for programs that look at memory. |
 | `src/melt.rs` | Works out what only turns numbers around, through unions and closures, on the finished Ruby of the functions. |
@@ -228,6 +230,16 @@ Names made of types are cut after 120 letters and get a number (`Gen::label`).
   function, or go on with a loop, are one (rustc's elaborate_drop.rs). The pieces are those of all patterns in the function. `src/cuts.rs` follows control through
   the body for that, with the walk that also finds what closures hold; `Gen::cuts_here` writes `x&.cut_at(..)` ahead of the drops, `Gen::way_out` notes
   that somebody left another way. Only functions with a `[a, ..]` in a pattern pay for it, and in low mode those with an `x = ..`.
+- What counts as gone there is what rustc's MIR says: only parts that have something to drop, or are a `T` in a generic function; and what a
+  pattern has ruled out on the way. For that `src/questions.rs` builds the same graph of tests as rustc (`match_candidates`), since in an arm only those
+  tests count that lead to it. A first walk finds out whether anything is moved out of an array; most functions end with that.
+- What a pattern has ruled out: after `if let Some(..) = v { return }` rustc takes the parts of the `Some` that are moved out of
+  somewhere in the function for empty (MaybeInitializedPlaces). In safe programs only the order of an array's pieces shows that. With an `unsafe` block in
+  the program (std's own do not count), somebody may have put something there through a pointer, and it is leaked: `src/leaks.rs` finds out what (`Leak`), in a second walk
+  over functions that lend such a variable, and `Gen::leaks_here` writes `x = Rust.overlook(x, ..)` ahead of the drops. A generic function is judged
+  as rustc does, once for all types (`is_open`). Not followed: a part that only some ways move out and a pointer fills again. There rustc has a flag
+  at run time and leaks it, and we drop it. A panic may come from all that is dropped on the way, too (`Finder::within`, `litters`): one forgotten there loses what is
+  still there, one too many only drops what rustc leaks. `dev/fuzz leaks` after changes there; safe programs must never lose anything by it.
 - A `collect` into a Vec out of a Vec's `into_iter()` puts the new one where the old one is if the items fit (std's in_place_collect.rs). That shows
   if it panics half way: what is left goes after what was collected then, and before it otherwise. `Iter#in_place?` knows, `.fixed`, `.sized(..)` tell it
   about the source and `.anew`, `.fit(..)` about the result (`Gen::whose_room`, `Gen::anew`); sizes are only told to programs in which it matters (`"room"`).
@@ -573,7 +585,7 @@ its top how it is called.
 | `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. If both programs are slower by a quarter at once: does our own source use one of the names in `LOW` (src/parser.rs, `std::ptr::eq`)? Then the compiler comes with the runtime for raw memory. |
 | | *Beyond that* |
 | `dev/ui --accepts` | Does what those 2020 compile to load, too? (`-l`: without asking the network. With a filter, `dev/ui --accepts -l traits/`, it says what fails there and why.) After changes to how constants, statics, types and vtables are written. |
-| `dev/fuzz` | Random programs, compared with rustc, of 22 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 23 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |

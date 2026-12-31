@@ -3330,6 +3330,7 @@ module Rust
       if known
         overwrite(at, x, heap)
       else
+        at.whole! if at.is_a?(Array) && at.broken?
         heap ? move_in(at, x) : renew(at, x)
       end
       at

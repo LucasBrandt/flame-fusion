@@ -1033,7 +1033,14 @@ impl Modules {
                             return found;
                         }
                     } else if target != m && segs.len() == 1 && self.hides_other(target, name) {
+                        // (Two modules may have globs for each other.)
+                        let key = (target, format!("*{}", name), as_mod);
+                        if seen.contains(&key) {
+                            continue;
+                        }
+                        seen.push(key);
                         let found = self.through_globs(target, name, segs, as_mod, seen, None);
+                        seen.pop();
                         if found.is_some() && !self.is_weak(&found) {
                             return found;
                         }

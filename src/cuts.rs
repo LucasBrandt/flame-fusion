@@ -8,25 +8,30 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::captures::*;
 use crate::infer::*;
+use crate::leaks::*;
+use crate::questions::*;
 
-type Part = (usize, Vec<String>); // of the variable whose pattern has this id
+pub type Part = (usize, Vec<String>); // of the variable whose pattern has this id
 pub type Gone = Option<Rc<HashSet<Part>>>; // what may be gone, or None where nobody gets to
 
 #[derive(Default)]
 pub struct Flow {
-    now: Gone,
-    all: Vec<(usize, Vec<Step>)>, // every part that is moved anywhere
-    pub tested: Vec<Part>, // the variants that a pattern has asked for
-    live: Vec<usize>,
+    pub now: Gone,
+    exact: bool, // does it matter what patterns ask?
+    asked: Vec<Vec<Pair>>, // what a pattern asks, while that is all it is about: see src/questions.rs
+    pub live: Vec<usize>,
     ways: Vec<Way>,
-    ends: HashMap<usize, HashSet<Part>>, // when a variable's block came to its end
+    pub ends: HashMap<usize, HashSet<Part>>, // when a variable's block came to its end
     taken: HashMap<usize, HashSet<Part>>, // for something without a name: when the pattern did fit, while `ends` is for when it did not
-    exits: Vec<Exit>,
-    assigned: Vec<(usize, Part, Rc<HashSet<Part>>)>, // before a place got something else
+    pub exits: Vec<Exit>,
+    pub assigned: Vec<(usize, Part, Rc<HashSet<Part>>)>, // before a place got something else
     named: HashSet<usize>, // those that are a variable, and not what one leads to
     pub lent: HashSet<usize>, // the variables that a `&` or a `&raw` is written for
     pub pointed: HashSet<usize>, // those of them with a `&raw`, which may be used for longer than what is in there
     left: Vec<(usize, usize)>, // where those are moved away as a whole, and which
+    pub reached: HashSet<usize>, // the variables with a `&mut`, written or not
+    pub parts: Vec<(usize, Vec<Step>, Ty)>, // what is moved out of variables anywhere, as far as rustc keeps an account of it
+    pub known: Option<Known>, // see src/leaks.rs
 }
 
 // How the places that are assigned to are found. An address stays the same, whatever comes there.
@@ -49,11 +54,11 @@ struct Way {
     again: Gone,
 }
 
-struct Exit {
-    id: usize,
-    to: (usize, bool),
-    over: Vec<usize>, // the variables that end there
-    gone: Rc<HashSet<Part>>,
+pub struct Exit {
+    pub id: usize,
+    pub to: (usize, bool),
+    pub over: Vec<usize>, // the variables that end there
+    pub gone: Rc<HashSet<Part>>,
 }
 
 // An array that patterns take apart.
@@ -75,7 +80,7 @@ pub enum Out<'a> {
     Continue(&'a str),
 }
 
-fn names(steps: &[Step]) -> Vec<String> {
+pub fn names(steps: &[Step]) -> Vec<String> {
     steps.iter().map(|s| s.field.clone()).collect()
 }
 
@@ -125,12 +130,12 @@ impl Flow {
 
     fn finish(self) -> Vec<Cut> {
         // (What only was asked for matters if it is moved somewhere.)
-        let known = |r: usize, p: &[String]| self.all.iter().any(|(root, steps)| *root == r && names(steps).starts_with(p));
+        let known = |r: usize, p: &[String]| self.parts.iter().any(|(root, steps, _)| *root == r && names(steps).starts_with(p));
         let is_gone = |gone: &HashSet<Part>, root: usize, path: &[String]| {
             gone.iter().any(|(r, p)| *r == root && (p.starts_with(path) || path.starts_with(p)) && known(*r, p))
         };
         let mut out: Vec<Cut> = Vec::new();
-        for (root, steps) in &self.all {
+        for (root, steps, _) in &self.parts {
             for (k, s) in steps.iter().enumerate() {
                 let Some(at) = s.field.strip_prefix('[').and_then(|i| i.trim_end_matches(']').parse::<usize>().ok()) else { continue };
                 let same = |c: &Cut| c.root == *root && names(&c.steps) == names(&steps[..k]);
@@ -161,34 +166,50 @@ impl Flow {
 }
 
 impl Cx {
-    pub fn cuts_in_fn(&self, f: &FnDef) -> (Vec<Cut>, Renewed) {
+    // (`leaks`: does the program write through raw pointers?)
+    pub fn cuts_in_fn(&self, f: &FnDef, leaks: bool) -> (Vec<Cut>, Renewed, Vec<Leak>) {
         let mut own = HashSet::from([0]);
         f.params.iter().for_each(|p| collect(&p.pat, &mut own));
         let Some(b) = &f.body else { return Default::default() };
-        self.follow(own, &mut |f| f.block(b))
+        self.follow(own, leaks, &mut |f| f.block(b))
     }
 
     // Those of a closure or an `async` block, with what it has taken along.
-    pub fn cuts_in_closure(&self, e: &Expr) -> (Vec<Cut>, Renewed) {
+    pub fn cuts_in_closure(&self, e: &Expr, leaks: bool) -> (Vec<Cut>, Renewed, Vec<Leak>) {
         let mut own: HashSet<usize> = self.captured(e).into_iter().filter(|c| c.by == Use::Value).map(|c| c.root).collect();
         match &e.kind {
             ExprKind::Closure(params, body, _) => {
                 params.iter().for_each(|p| collect(&p.pat, &mut own));
-                self.follow(own, &mut |f| f.used(body, None))
+                // (An async closure only lends its future what it has: all of that is still there.)
+                let lends = matches!(&body.kind, ExprKind::Async(_, Takes::Params));
+                self.follow(own, leaks && !lends, &mut |f| f.used(body, None))
             }
-            ExprKind::Async(b, _) => self.follow(own, &mut |f| f.block(b)),
+            ExprKind::Async(b, _) => self.follow(own, leaks, &mut |f| f.block(b)),
             _ => Default::default(),
         }
     }
 
-    fn follow(&self, own: HashSet<usize>, body: &mut dyn FnMut(&mut Finder)) -> (Vec<Cut>, Renewed) {
-        let mut f = Finder::new(self);
-        f.flow = Some(Flow { now: Some(Rc::new(HashSet::new())), live: own.into_iter().collect(), ..Flow::default() });
-        body(&mut f);
-        f.leave(0);
-        let Some(flow) = f.flow.take() else { return Default::default() };
+    fn follow(&self, own: HashSet<usize>, leaks: bool, body: &mut dyn FnMut(&mut Finder)) -> (Vec<Cut>, Renewed, Vec<Leak>) {
+        let mut own: Vec<usize> = own.into_iter().collect();
+        own.sort();
+        let mut walk = |exact: bool, known: Option<Known>| {
+            let mut f = Finder::new(self);
+            f.flow = Some(Flow { now: Some(Rc::new(HashSet::new())), live: own.clone(), exact, known, ..Flow::default() });
+            own.iter().for_each(|root| f.there(*root, &[]));
+            body(&mut f);
+            f.leave(0);
+            f.flow.take().unwrap_or_default()
+        };
+        // First only what is moved anywhere: that is quick, and in most functions it is all. (Arms that nobody gets to do not count.)
+        let mut flow = walk(false, None);
+        let mut doubtful = if leaks { flow.doubtful(self) } else { Vec::new() };
+        if !doubtful.is_empty() || flow.parts.iter().any(|(_, steps, _)| steps.iter().any(|s| s.field.starts_with('['))) {
+            flow = walk(true, None);
+            doubtful = if leaks { flow.doubtful(self) } else { Vec::new() };
+        }
+        let leaks = if doubtful.is_empty() { Vec::new() } else { walk(true, Some(Known::of(doubtful))).leaks() };
         let renewed = flow.renewed();
-        (flow.finish(), renewed)
+        (flow.finish(), renewed, leaks)
     }
 }
 
@@ -221,7 +242,9 @@ impl Finder<'_> {
         if let Some(now) = &mut f.now {
             Rc::make_mut(now).insert((p.root, names(&steps)));
         }
-        f.all.push((p.root, steps));
+        let path = names(&steps);
+        self.takes_part(p, false);
+        self.not_there(p.root, &path);
     }
 
     // `&x`, or of a part of it
@@ -263,6 +286,8 @@ impl Finder<'_> {
         let Some(f) = &mut self.flow else { return };
         let mut ids = HashSet::new();
         collect(p, &mut ids);
+        let mut ids: Vec<usize> = ids.into_iter().collect();
+        ids.sort();
         if let Some(now) = &mut f.now {
             lose(now, &|r| ids.contains(r));
             if !full {
@@ -270,38 +295,57 @@ impl Finder<'_> {
             }
         }
         f.live.extend(ids);
-    }
-
-    // A pattern asks for one variant: from there on, nothing is in the others, and nothing in this one if it is not that.
-    pub fn asks(&mut self, p: &Held, variant: &str, all: &[String]) {
-        let Some(f) = &mut self.flow else { return };
-        if p.cut || p.steps.iter().any(|s| s.field == "*") {
-            return;
+        if full {
+            self.filled(p);
         }
-        let of = |v: &str| {
-            let mut path = names(&p.steps);
-            path.push(format!("@{}", v));
-            (p.root, path)
-        };
-        if let Some(now) = &mut f.now {
-            Rc::make_mut(now).extend(all.iter().filter(|v| *v != variant).map(|v| of(v)));
-        }
-        f.tested.push(of(variant));
     }
 
-    // => what the last pattern has asked for
-    pub fn asked(&mut self) -> Vec<Part> {
-        self.flow.as_mut().map(|f| std::mem::take(&mut f.tested)).unwrap_or_default()
-    }
-
-    pub fn mark(&mut self, parts: &[Part]) {
+    // It is not this variant.
+    pub fn empty(&mut self, p: &Held, variant: &str) {
+        let mut path = names(&p.owned());
+        path.push(format!("@{}", variant));
+        self.not_there(p.root, &path);
         if let Some(Some(now)) = self.flow.as_mut().map(|f| &mut f.now) {
-            Rc::make_mut(now).extend(parts.iter().cloned());
+            Rc::make_mut(now).insert((p.root, path));
         }
+    }
+
+    // Is this only about what patterns ask?
+    pub fn trying(&self) -> bool {
+        self.flow.as_ref().is_some_and(|f| !f.asked.is_empty())
+    }
+
+    // Everything that is asked while `run` goes through a pattern.
+    pub fn asked(&mut self, run: &mut dyn FnMut(&mut Self)) -> Vec<Pair> {
+        let Some(f) = &mut self.flow else { return Vec::new() };
+        f.asked.push(Vec::new());
+        run(self);
+        self.flow.as_mut().and_then(|f| f.asked.pop()).unwrap_or_default()
+    }
+
+    pub fn asks(&mut self, pair: Pair) {
+        if let Some(list) = self.flow.as_mut().and_then(|f| f.asked.last_mut()) {
+            list.push(pair);
+        }
+    }
+
+    // How things are in each of several arms, and where no pattern fits.
+    pub fn tries(&mut self, p: &Held, arms: &[(&Pat, bool)]) -> (Vec<Gone>, Gone) {
+        if !self.flow.as_ref().is_some_and(|f| f.exact) {
+            return (arms.iter().map(|_| self.now()).collect(), self.now());
+        }
+        let mut place = p.clone();
+        if p.cut {
+            place.steps.clear();
+            place.cut = false;
+        }
+        let asked = arms.iter().map(|(pat, guard)| (self.asked(&mut |f| f.pattern(&place, pat, None)), *guard, has_names(pat))).collect();
+        self.sorted(p, asked)
     }
 
     // The end of a block.
     pub fn leave(&mut self, depth: usize) {
+        self.drops_from(depth);
         let Some(f) = &mut self.flow else { return };
         let over = f.live.split_off(depth);
         let Some(now) = &mut f.now else { return };
@@ -313,6 +357,13 @@ impl Finder<'_> {
     }
 
     pub fn exit(&mut self, id: usize, to: Out) {
+        if self.knows() {
+            let depth = match &to {
+                Out::Return => Some(0),
+                Out::Break(l) | Out::Continue(l) => self.flow.as_ref().and_then(|f| f.ways.iter().rev().find(|w| if l.is_empty() { w.is_loop } else { w.label == **l })).map(|w| w.depth),
+            };
+            depth.iter().for_each(|d| self.drops_on_the_way(*d));
+        }
         let Some(f) = &mut self.flow else { return };
         let Some(gone) = f.now.clone() else { return };
         let (label, again) = match to {
@@ -365,14 +416,15 @@ impl Finder<'_> {
     pub fn renewed(&mut self, id: usize, p: &Held) {
         let Some(f) = &mut self.flow else { return };
         let Some(now) = &mut f.now else { return };
-        if p.cut || p.steps.iter().any(|s| s.field == "*") {
+        if p.cut || p.behind() || f.known.is_none() && p.steps.iter().any(|s| s.field == "*") {
             return;
         }
-        let path = names(&p.steps);
+        let path = names(&p.owned());
         f.assigned.push((id, (p.root, path.clone()), now.clone()));
         if p.steps.is_empty() {
             f.named.insert(id);
         }
-        Rc::make_mut(now).retain(|(r, to)| *r != p.root || !to.starts_with(&path));
+        Rc::make_mut(now).retain(|(r, to)| *r != p.root || !to.starts_with(&path) || is_sign(to));
+        self.there(p.root, &path);
     }
 }

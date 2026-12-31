@@ -363,6 +363,7 @@ pub struct Program {
     pub any_memory: bool, // there is a `Vec<T, A>`, where A is a type parameter, and it was taken for a Vec<T>
     pub own_memory: bool, // there is an allocator that is not std's
     pub dyn_fns: bool, // is there a `dyn Fn`?
+    pub dares: bool, // is there an `unsafe { .. }`, other than in the library?
     pub allocator: Option<usize>, // the line of a `#[global_allocator]`
     pub global: String, // and its name
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it

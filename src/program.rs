@@ -1184,6 +1184,7 @@ impl Gen {
         self.const_blocks = user.const_blocks.clone();
         self.cx.any_memory = user.any_memory;
         self.dyn_fns = user.dyn_fns;
+        self.dares = user.dares;
         self.asked = !crate::heap::given().is_empty();
         self.cx.asked = self.asked;
         self.find_clashes(user);

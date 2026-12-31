@@ -6891,6 +6891,7 @@ module Rust
     # (`heap`: it is only a pointer to something, and that comes along. See runtime/memory.rb.)
     def overwrite(place, x, heap = false)
       old = keep(place)
+      place.whole! if place.is_a?(Array) && place.broken?
       heap ? move_in(place, x) : place.replace(x)
       drop(old)
       nil
@@ -7200,6 +7201,23 @@ module Rust
 
     # Would nobody notice when these are cloned?
     def quiet?(items) = (x = items.find { |y| !y.nil? }).nil? || x.is_a?(::String) || x.is_a?(::Numeric) || x.is_a?(::Symbol)
+
+    # x without the part that `path` leads to, if there is one: rustc does not know of it, and nobody drops it. Enums may be shared, so what
+    # comes back for one is a copy.
+    def overlook(x, at, *path, copy: false)
+      return x if x.nil?
+      return x.tap { x.v = overlook(x.v, at, *path) } if x.is_a?(Cellular) && x.stands_in?
+      return x.is_a?(at) ? overlook(x, *path, copy: true) : x if at.is_a?(Class)
+      old = at.is_a?(Symbol) ? x.instance_variable_get(at) : x[at]
+      new = path.empty? ? nil : overlook(old, *path)
+      return x if new.equal?(old)
+      x = x.dup if copy
+      if at.is_a?(Symbol) then x.instance_variable_set(at, new)
+      elsif new.nil? then x.move_out(at)
+      else x[at] = new
+      end
+      x
+    end
 
     # drop, for something of which only parts are owned; `parts` mirrors its type.
     # Says that the array in that place of x goes in pieces, if there is one.
@@ -8372,6 +8390,7 @@ class Array
   def move_rest(from, less) = (from...size - less).each { |i| move_out(i) }
   def cut_at(*at) = at.each { |i| [*(0...size).to_a[i]].each { |k| broken_at(k) } }
   def broken? = @broken && !is_a?(Tuple)
+  def whole! = @broken = nil
   # What is left of an array that something was moved out of, in the order in which rustc drops it: the last stretch first.
   def pieces = [-1, *@broken.sort.uniq, size].each_cons(2).to_a.reverse.flat_map { |a, b| a < 0 ? self[0...b] : self[a + 1...b] << self[a] }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None

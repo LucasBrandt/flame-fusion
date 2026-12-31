@@ -1,0 +1,35 @@
+me: in ~a false
+mine: in ~a false
+param: in ~b false
+param some: ~x ~y false
+boxed: in ~a false
+boxed_assign: new in ~c ~d false
+closure: in ~a false
+by_ref_closure: in ~a ~b out false
+closure_mut: in ~z ~b false
+generic: in ~a false
+generic i32: in false
+generic String: in false
+generic_copy: in ~b false
+generic_ref: in ~b false
+generic_tuple: in false
+field: in ~a ~c false
+field2: in ~e ~a ~d ~f false
+unwinding: G[in ~b ] true
+labels: in ~a ~b 1 false
+nonnull: in ~a false
+result: in ~a false
+swapped: in ~c false
+unsized_order t: in ~d ~a ~c false
+unsized_order f: ~c ~d false
+plain: in false
+konst: false
+konst_2: false
+konst_3: false
+konst_4: ~a ~b false
+konst_5: t false
+never: ~a ~b false
+never 1: ~a ~b false
+never_2: ~a ~b false
+plain2: in false
+copied: in ~a false

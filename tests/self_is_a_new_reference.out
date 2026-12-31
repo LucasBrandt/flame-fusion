@@ -1,0 +1,12 @@
+3 3 1 
+2 ~ds ~d ~o 
+1 ~ds ~changed ~o 
+1 ~ds ~d ~o 
+3 ~ds ~changed ~o 
+2 ~ds ~changed ~o 
+called ~h ~in f 2 
+called ~h ~in f 2 
+called ~h2 1 
+~h 4 ~in f 
+~in f ~h 3 ~in f ~h 0 
+~in f ~h new ~new 

@@ -2,12 +2,14 @@
 // is, whatever is not certain is an Err that says why, and then nobody gets a size. For code generation those doubts do not matter:
 // they are about whether it holds a reference or a copy of one.
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use crate::ast::*;
 use crate::cuts::*;
 use crate::infer::*;
 use crate::memory::is_box;
 use crate::names::position;
+use crate::questions::*;
 
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
 pub enum Use {
@@ -49,6 +51,16 @@ impl Held {
             self.ty = self.steps[keep].of.clone();
             self.steps.truncate(keep);
         }
+    }
+
+    // Is it behind a reference, or something else that nothing is moved out of?
+    pub fn behind(&self) -> bool {
+        self.steps.iter().any(|s| s.field == "*" && !is_box(&s.of) && !is_held(&s.of))
+    }
+
+    // A Box is no step.
+    pub fn owned(&self) -> Vec<Step> {
+        self.steps.iter().filter(|s| s.field != "*").cloned().collect()
     }
 }
 
@@ -191,7 +203,7 @@ impl<'a> Finder<'a> {
         self.cx.exact(&self.cx.types[p.id])
     }
 
-    fn ty(&self, e: &Expr) -> Ty {
+    pub fn ty(&self, e: &Expr) -> Ty {
         self.cx.exact(&self.cx.types[e.id])
     }
 
@@ -230,12 +242,18 @@ impl<'a> Finder<'a> {
 
     fn record(&mut self, p: Held, by: Use) {
         if self.flow.is_some() {
-            return if by == Use::Value { self.moved(&p) };
+            match by {
+                _ if self.trying() => {}
+                Use::Value => self.moved(&p),
+                Use::Mut => self.reached(&p),
+                Use::Shared => {}
+            }
+            return;
         }
         self.found.push((p, by));
     }
 
-    fn step(&self, p: &Held, field: &str, ty: Ty) -> Held {
+    pub fn step(&self, p: &Held, field: &str, ty: Ty) -> Held {
         let mut p = p.clone();
         if !p.cut {
             p.steps.push(Step { field: field.to_string(), of: std::mem::replace(&mut p.ty, ty) });
@@ -293,6 +311,7 @@ impl<'a> Finder<'a> {
             }
             ExprKind::Index(x, i) => {
                 self.used(i, None);
+                self.throws();
                 let mut p = self.place(x, by)?;
                 while !p.cut && (matches!(p.ty, Ty::Ref(_) | Ty::RefMut(_)) || is_box(&p.ty)) {
                     p = self.led(p, 1, by)?;
@@ -323,12 +342,14 @@ impl<'a> Finder<'a> {
                 _ if p.cut => return Some(p),
                 Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
                 t if is_box(t) => unmark(t).unwrap_or(t.clone()),
+                Ty::Con(_, args) if self.flow.is_some() && is_held(&p.ty) => args[0].clone(),
                 t if is_con(t, "*ptr") => {
                     self.record(p, Use::Shared);
                     return None;
                 }
                 _ => {
                     self.record(p, if by == Use::Shared { Use::Shared } else { Use::Mut });
+                    self.throws();
                     return None;
                 }
             };
@@ -346,23 +367,29 @@ impl<'a> Finder<'a> {
         for s in &b.stmts {
             match s {
                 Stmt::Let(p, _, Some(x), els) => {
-                    let known = self.depth();
-                    let before = self.tried(x, p);
-                    self.leave(known);
-                    if let Some(b) = els {
-                        let after = self.go_on(before);
-                        self.block(b);
-                        self.join(after);
-                    }
-                    self.declare(p, true);
+                    let kept = matches!(p.kind, PatKind::Bind(_, _, RefKind::Move, None));
+                    self.within(x, kept, &mut |f| {
+                        let known = f.depth();
+                        let before = f.tried(x, p);
+                        f.leave(known);
+                        if let Some(b) = els {
+                            let after = f.go_on(before);
+                            if f.knows() && f.litters(x, kept) {
+                                f.throws();
+                            }
+                            f.block(b);
+                            f.join(after);
+                        }
+                        f.declare(p, true);
+                    });
                 }
                 Stmt::Let(p, _, None, _) => self.declare(p, false),
                 // `x;` moves it, too.
-                Stmt::Expr(x) => self.used(x, None),
+                Stmt::Expr(x) => self.within(x, false, &mut |f| f.used(x, None)),
             }
         }
         if let Some(x) = &b.tail {
-            self.used(x, None);
+            self.within(x, true, &mut |f| f.used(x, None));
         }
         self.leave(depth);
     }
@@ -381,15 +408,13 @@ impl<'a> Finder<'a> {
             }
             Some(whole(x.id, self.ty(x)))
         };
-        let before = self.now();
-        self.asked();
+        let mut no = self.now().filter(|_| !self.always_fits(p));
         if let Some((from, below)) = from.and_then(|f| self.headed(x, f)) {
+            let (mut fits, fails) = self.tries(&from, &[(p, false)]);
+            no = fails;
+            self.go_on(fits.pop().flatten());
             self.pattern(&from, p, below);
         }
-        let asked = self.asked();
-        let after = self.go_on(before);
-        self.mark(&asked);
-        let no = self.go_on(after).filter(|_| !self.always_fits(p));
         if !is_place(x) && self.flow.as_ref().is_some_and(|f| f.splits_at(x.id)) {
             self.splits(x.id, &no);
         }
@@ -397,7 +422,7 @@ impl<'a> Finder<'a> {
     }
 
     // The same for `a && let Some(b) = c`.
-    fn condition(&mut self, c: &Expr) -> Gone {
+    pub fn condition(&mut self, c: &Expr) -> Gone {
         match &c.kind {
             ExprKind::Binary(op, a, b) if op == "&&" => {
                 let first = self.condition(a);
@@ -423,7 +448,7 @@ impl<'a> Finder<'a> {
         }
     }
 
-    fn always_fits(&self, p: &Pat) -> bool {
+    pub fn always_fits(&self, p: &Pat) -> bool {
         let mut t = self.ty_of(p);
         while let Ty::Ref(x) | Ty::RefMut(x) = t {
             t = *x;
@@ -442,45 +467,6 @@ impl<'a> Finder<'a> {
         }
     }
 
-    // Does `a` fit whatever `b` does? (That two patterns do so together is not found out.)
-    fn covers(&self, a: &Pat, b: &Pat) -> bool {
-        let last = |ids: &Vec<String>| ids.last().cloned();
-        let all = |xs: &[Pat], ys: &[Pat]| xs.len() == ys.len() && !ys.iter().chain(xs).any(|p| matches!(p.kind, PatKind::Rest)) && xs.iter().zip(ys).all(|(x, y)| self.covers(x, y));
-        match (&a.kind, &b.kind) {
-            _ if self.always_fits(a) => true,
-            (PatKind::Bind(_, _, _, Some(x)), _) => self.covers(x, b),
-            (_, PatKind::Bind(_, _, _, Some(y))) => self.covers(a, y),
-            (_, PatKind::Or(list)) => list.iter().all(|y| self.covers(a, y)),
-            (PatKind::Or(list), _) => list.iter().any(|x| self.covers(x, b)),
-            (PatKind::Lit(x), PatKind::Lit(y)) => same_value(x, y),
-            (PatKind::Range(x, y, to), PatKind::Range(v, w, up_to)) => {
-                let same = |a: &Option<Box<Expr>>, b: &Option<Box<Expr>>| match (a, b) {
-                    (Some(a), Some(b)) => same_value(a, b),
-                    _ => a.is_none() && b.is_none(),
-                };
-                to == up_to && same(x, v) && same(y, w)
-            }
-            (PatKind::Slice(xs), PatKind::Slice(ys)) => {
-                // An array has as many items as its type says, whatever a `..` stands for.
-                let Ty::Con(name, args) = self.ty_of(b) else { return false };
-                if name != "Array" {
-                    return false;
-                }
-                let (xs, ys) = (in_place(xs, array_len(&args)), in_place(ys, array_len(&args)));
-                xs.iter().zip(&ys).all(|(x, y)| match (x, y) {
-                    (None, _) => true,
-                    (Some(x), None) => self.always_fits(x),
-                    (Some(x), Some(y)) => self.covers(x, y),
-                })
-            }
-            (PatKind::Ref(x), PatKind::Ref(y)) => self.covers(x, y),
-            (PatKind::Tuple(xs), PatKind::Tuple(ys)) => all(xs, ys),
-            (PatKind::TupleStruct(n, xs), PatKind::TupleStruct(m, ys)) => last(n) == last(m) && (xs.iter().all(|x| self.always_fits(x)) || all(xs, ys)),
-            (PatKind::Struct(n, _), PatKind::Struct(m, _)) => last(n) == last(m) && a.parts().iter().all(|x| self.always_fits(x)),
-            _ => false,
-        }
-    }
-
     // One arm after another, each with what is left after the guards before it.
     fn arms(&mut self, x: &Expr, arms: &[Arm]) {
         let from = if is_place(x) { self.place(x, Use::Shared) } else {
@@ -491,32 +477,31 @@ impl<'a> Finder<'a> {
         if !is_place(x) {
             self.stays(x.id);
         }
-        let mut start = self.go_on(None);
+        let mut fits = match &from {
+            Some(p) => self.tries(p, &arms.iter().map(|a| (&a.pat, a.guard.is_some())).collect::<Vec<_>>()).0,
+            None => arms.iter().map(|_| self.now()).collect(),
+        };
         let mut out = None;
-        let mut others: Vec<(usize, Vec<String>)> = Vec::new();
-        let mut seen: Vec<&Pat> = Vec::new();
-        for a in arms {
-            self.go_on(if seen.iter().any(|p| self.covers(p, &a.pat)) { None } else { start.clone() });
+        // What the guards did.
+        let mut done: HashSet<Part> = HashSet::new();
+        for (a, fits) in arms.iter().zip(&mut fits) {
+            if !done.is_empty() {
+                fits.iter_mut().for_each(|now| Rc::make_mut(now).extend(done.iter().cloned()));
+            }
+            self.go_on(fits.take());
             let depth = self.depth();
             self.declare(&a.pat, true);
             if let Some(g) = &a.guard {
-                start = either(start, self.condition(g));
+                let before = self.now();
+                if let (Some(before), Some(no)) = (before, self.ending(g)) {
+                    done.extend(no.iter().filter(|x| !before.contains(*x)).cloned());
+                }
             }
-            self.asked();
             if let Some(p) = &from {
                 self.pattern(p, &a.pat, None);
             }
-            let asked = self.asked();
-            self.mark(&others.iter().filter(|o| !asked.contains(o)).cloned().collect::<Vec<_>>());
-            others.extend(asked);
-            self.used(&a.body, None);
+            self.within(&a.body, true, &mut |f| f.used(&a.body, None));
             self.leave(depth);
-            if a.guard.is_none() {
-                if self.always_fits(&a.pat) {
-                    start = None; // nobody gets any further
-                }
-                seen.push(&a.pat);
-            }
             out = either(out, self.go_on(None));
         }
         self.go_on(out);
@@ -533,16 +518,26 @@ impl<'a> Finder<'a> {
             }
             // (`&raw const x` is one of these, too.)
             ExprKind::Cast(x, to) if is_mark(to, "*ptr") => {
-                if let ExprKind::Ref(_, x) = &x.kind {
-                    self.lends(x, true);
+                match &x.kind {
+                    // (rustc does not rule out that somebody writes through a `&raw const`.)
+                    ExprKind::Ref(_, x) if self.flow.is_some() => {
+                        self.lends(x, true);
+                        self.used(x, Some(Use::Mut));
+                    }
+                    _ => self.used(x, None),
                 }
-                self.used(x, None);
             }
             ExprKind::Try(x) => {
                 self.used(x, None);
+                self.throws();
                 self.exit(x.id, Out::Return);
             }
-            ExprKind::Unary(_, x) | ExprKind::Cast(x, _) => self.used(x, None),
+            ExprKind::Unary(_, x) | ExprKind::Cast(x, _) => {
+                self.used(x, None);
+                if matches!(&e.kind, ExprKind::Unary(op, _) if op == "-" && !matches!(x.kind, ExprKind::Int(_, _) | ExprKind::Float(_)) || self.cx.res.contains_key(&e.id)) {
+                    self.throws();
+                }
+            }
             ExprKind::Binary(op, a, b) if op == "&&" || op == "||" => {
                 self.used(a, None);
                 let short = self.now();
@@ -566,11 +561,25 @@ impl<'a> Finder<'a> {
                 if matches!(p.kind, ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Call(_, _)) {
                     self.unsure("a closure with a destructuring assignment");
                     self.used(x, None);
-                    return self.assigned(p);
+                    self.assigned(p);
+                    return self.throws();
                 }
                 if self.flow.is_some() {
                     self.used(x, None);
-                    return if op == "=" { self.assigned(p) } else { self.used(p, Some(Use::Mut)) };
+                    if op == "=" {
+                        // (If what was there panics when it is dropped, the new one is there by then.)
+                        let full = self.is_full(p);
+                        self.assigned(p);
+                        if full {
+                            self.throws();
+                        }
+                        return;
+                    }
+                    self.used(p, Some(Use::Mut));
+                    if self.may_throw(e) {
+                        self.throws();
+                    }
+                    return;
                 }
                 self.used(p, Some(Use::Mut));
                 self.used(x, None);
@@ -597,13 +606,23 @@ impl<'a> Finder<'a> {
                     made.iter().for_each(|id| self.stays(*id));
                 }
                 let depth = self.depth();
-                let no = self.condition(c);
+                let no = self.ending(c);
+                let before = self.waits_for(c);
                 self.block(then);
                 self.leave(depth);
+                self.ended(c);
+                self.waits_as(before);
                 let yes = self.go_on(no);
                 els.iter().for_each(|x| self.used(x, None));
                 self.join(yes);
                 self.leave(outside);
+            }
+            // (In a `matches!`, which goes on from both.)
+            ExprKind::Let(p, x) if self.flow.is_some() => {
+                let known = self.depth();
+                let no = self.tried(x, p);
+                self.join(no);
+                self.leave(known);
             }
             ExprKind::Let(p, x) => self.matched(x, &[p]),
             ExprKind::Match(x, arms) if self.flow.is_some() => self.arms(x, arms),
@@ -622,21 +641,28 @@ impl<'a> Finder<'a> {
             }),
             ExprKind::While(l, c, b) => self.looped(e.id, l, &mut |f| {
                 let depth = f.depth();
-                let no = f.condition(c);
+                let no = f.ending(c);
+                let before = f.waits_for(c);
                 f.block(b);
                 f.leave(depth);
+                f.ended(c);
+                f.waits_as(before);
                 no
             }),
             ExprKind::For(l, p, x, b) => {
                 self.used(x, None);
+                let before = self.waits_for(x);
                 self.looped(e.id, l, &mut |f| {
                     let depth = f.depth();
+                    f.throws();
                     let no = f.now();
                     f.declare(p, true);
                     f.block(b);
                     f.leave(depth);
                     no
                 });
+                self.ended(x);
+                self.waits_as(before);
             }
             ExprKind::Break(_, x) | ExprKind::Return(x) => {
                 x.iter().for_each(|x| self.used(x, None));
@@ -704,8 +730,27 @@ impl<'a> Finder<'a> {
                 }
             },
         }
+        if self.flow.is_some() && self.may_throw(e) {
+            self.throws();
+        }
         if self.flow.is_some() && matches!(e.kind, ExprKind::Call(_, _) | ExprKind::Method(_, _, _, _) | ExprKind::Macro(_, _)) && self.cx.expr_diverges(e) {
             self.go_on(None);
+        }
+    }
+
+    // Does rustc think that a panic could come out of this, once its parts are there?
+    fn may_throw(&self, e: &Expr) -> bool {
+        let is_number = |x: &Expr| matches!(self.ty(x), Ty::Con(n, _) if is_int(&n));
+        let plain = |x: &Expr| matches!(self.ty(x), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool" || n == "char" || n == "*ptr" || n == "fnptr");
+        match &e.kind {
+            ExprKind::Call(f, _) => self.cx.calls.contains_key(&f.id) || !matches!(&f.kind, ExprKind::Path(p) if p.canon.last().is_some_and(|n| n.starts_with(|c: char| c.is_uppercase()))),
+            ExprKind::Macro(name, _) => name != "matches",
+            ExprKind::Method(_, _, _, _) | ExprKind::Format(_) | ExprKind::Await(_) | ExprKind::For(_, _, _, _) => true,
+            ExprKind::Binary(op, _, _) if op == "&&" || op == "||" => false,
+            ExprKind::Binary(op, a, _) if ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()) => is_number(a) || !plain(a),
+            ExprKind::Binary(_, a, _) => !plain(a),
+            ExprKind::Assign(op, p, _) => ["+=", "-=", "*=", "/=", "%=", "<<=", ">>="].contains(&op.as_str()) && is_number(p) || !plain(p),
+            _ => false,
         }
     }
 
@@ -714,6 +759,13 @@ impl<'a> Finder<'a> {
         let Some(res) = self.cx.res.get(&e.id) else { return self.unsure("a closure with a method nobody looked up") };
         let kind = self.cx.sigs[res.callee.sig].self_kind;
         let depth = res.chain.len() - 1;
+        // `v.n()`, where an impl for `&Vec<T>` has `fn n(self)`: that takes a reference, which is made for it.
+        let has = self.cx.shallow(&res.chain[depth]);
+        let kind = match (kind, &res.recv) {
+            (SelfKind::Value, Ty::Ref(_)) if !matches!(has, Ty::Ref(_) | Ty::RefMut(_)) => SelfKind::Shared,
+            (SelfKind::Value, Ty::RefMut(_)) if !matches!(has, Ty::RefMut(_)) => SelfKind::Mut,
+            _ => kind,
+        };
         let by = match kind {
             SelfKind::Mut => Use::Mut,
             _ => Use::Shared,
@@ -741,6 +793,7 @@ impl<'a> Finder<'a> {
         match &e.kind {
             ExprKind::Tuple(l) | ExprKind::Array(l, _) | ExprKind::Call(_, l) => l.iter().for_each(|x| self.assigned(x)),
             ExprKind::Struct(_, fields, _) => fields.iter().for_each(|f| self.assigned(&f.value)),
+            ExprKind::Unary(op, x) if op == "*" && self.knows() && is_box(&self.ty(x)) => self.assigned(x),
             _ if self.flow.is_some() => {
                 if let Some(at) = self.place(e, Use::Mut) {
                     self.renewed(e.id, &at);
@@ -789,6 +842,7 @@ impl<'a> Finder<'a> {
         }
         let Ty::Con(name, args) = &p.ty.clone() else {
             if !matches!(pat.kind, PatKind::Bind(_, _, _, _) | PatKind::Wild | PatKind::Ref(_) | PatKind::Or(_)) {
+                self.compares(&p, pat);
                 self.record(p, Use::Shared);
                 return;
             }
@@ -819,6 +873,7 @@ impl<'a> Finder<'a> {
                 None => return self.unsure("a closure that matches one of std's enums"),
             },
             PatKind::Slice(items) if self.flow.is_some() && is_con(&p.ty, "Array") => return self.elements(&p, args, items, below),
+            PatKind::Slice(items) if self.trying() => return self.items(&p, &args[0], items, None),
             PatKind::Slice(items) => {
                 p.cut = true;
                 if !is_con(&p.ty, "Array") {
@@ -826,29 +881,29 @@ impl<'a> Finder<'a> {
                 }
                 items.iter().map(|i| (String::new(), args[0].clone(), i)).collect()
             }
-            PatKind::Path(_) if !several => return,
+            PatKind::Path(_) if !several => return if !self.cx.structs.contains_key(name) { self.compares(&p, pat) },
             PatKind::Path(_) => Vec::new(),
-            PatKind::Lit(_) | PatKind::Range(_, _, _) => return self.record(p, Use::Shared),
+            PatKind::Lit(_) | PatKind::Range(_, _, _) => {
+                self.compares(&p, pat);
+                return self.record(p, Use::Shared);
+            }
             _ => return self.bound(&p, pat, below),
         };
         if several {
             self.record(p.clone(), Use::Shared); // which one it is
-            if self.flow.is_some() {
-                let all = match (name.as_str(), self.cx.enums.get(name)) {
-                    (_, Some(e)) => e.variants.iter().filter(|v| !v.fields.is_empty()).map(|v| v.name.clone()).collect(),
-                    ("Option", _) => vec!["Some".to_string()],
-                    ("Result", _) => vec!["Ok".to_string(), "Err".to_string()],
-                    _ => Vec::new(),
-                };
-                match &pat.kind {
-                    PatKind::TupleStruct(ids, _) | PatKind::Struct(ids, _) => self.asks(&p, &last(ids), &all),
-                    PatKind::Path(to) => self.asks(&p, &last(&to.canon), &all),
-                    _ => {}
-                }
-            }
         }
+        let place = p.clone();
         if let (PatKind::TupleStruct(ids, _) | PatKind::Struct(ids, _), true, true) = (&pat.kind, several, self.flow.is_some()) {
             p = self.step(&p, &format!("@{}", last(ids)), p.ty.clone());
+        }
+        if let (true, true, PatKind::TupleStruct(ids, _) | PatKind::Struct(ids, _) | PatKind::Path(Path { canon: ids, .. })) = (several, self.trying(), &pat.kind) {
+            // (It may be the name of a constant, too.)
+            let variant = last(ids);
+            if self.cx.enums.get(name).is_some_and(|e| !e.variants.iter().any(|v| v.name == variant)) {
+                return self.compares(&place, pat);
+            }
+            let inside = self.asked(&mut |f| parts.iter().for_each(|(field, ty, pat)| f.pattern(&f.step(&p, field, ty.clone()), pat, below)));
+            return self.asks(Pair::Ask(place, Case::Variant(variant), inside));
         }
         for (field, ty, pat) in parts {
             let mut part = self.step(&p, &field, ty.clone());
@@ -863,9 +918,73 @@ impl<'a> Finder<'a> {
         }
     }
 
+    // The variants of an enum that have something in them.
+    pub fn variants(&self, t: &Ty) -> Vec<String> {
+        let name = con_name(t);
+        let known: &[&str] = match (name.as_str(), self.cx.enums.get(&name)) {
+            (_, Some(e)) => return e.variants.iter().filter(|v| !v.fields.is_empty()).map(|v| v.name.clone()).collect(),
+            ("Option", _) => &["Some"],
+            ("Result", _) => &["Ok", "Err"],
+            ("Poll", _) => &["Ready"],
+            ("Bound", _) => &["Included", "Excluded"],
+            _ => &[],
+        };
+        known.iter().map(|v| v.to_string()).collect()
+    }
+
+    // What `trying` wants to know of a literal, a constant or a range.
+    fn compares(&mut self, p: &Held, pat: &Pat) {
+        if !self.trying() {
+            return;
+        }
+        let name = con_name(&p.ty);
+        let is_number = is_int(&name) || name == "char";
+        let case = match &pat.kind {
+            PatKind::Range(a, b, to) => {
+                let from = a.as_ref().map_or(Some(i128::MIN), |a| number(a));
+                let last = b.as_ref().map_or(Some(i128::MAX), |b| number(b).map(|n| if *to { n } else { n - 1 }));
+                let side = |x: &Option<Box<Expr>>| x.as_ref().map(|x| text(x)).unwrap_or_default();
+                Case::Range(format!("{}..{}{}", side(a), if *to { "=" } else { "" }, side(b)), from.zip(last))
+            }
+            PatKind::Lit(e) => match &e.kind {
+                ExprKind::Bool(b) => Case::Bool(*b),
+                _ if is_number => Case::Number(number(e).map_or(text(e), |n| n.to_string()), number(e)),
+                _ => Case::Equal(text(e)),
+            },
+            PatKind::Path(to) if is_number => Case::Number(to.canon.join("::"), None),
+            PatKind::Path(to) => Case::Equal(to.canon.join("::")),
+            _ => Case::Equal(format!("?{}", pat.id)),
+        };
+        self.asks(Pair::Ask(p.clone(), case, Vec::new()));
+    }
+
+    // The same for the items of an array, or of a slice. Those after a `..` come last, and backwards.
+    fn items(&mut self, p: &Held, of: &Ty, items: &[Pat], size: Option<usize>) {
+        let is_rest = |x: &Pat| matches!(&x.kind, PatKind::Rest) || matches!(&x.kind, PatKind::Bind(_, _, _, Some(s)) if matches!(s.kind, PatKind::Rest));
+        let rest = items.iter().position(is_rest);
+        let first = rest.unwrap_or(items.len());
+        let inside = self.asked(&mut |f| {
+            for (i, x) in items[..first].iter().enumerate() {
+                f.pattern(&f.step(p, &format!("[{}]", i), of.clone()), x, None);
+            }
+            for (i, x) in items.iter().rev().enumerate().take(items.len() - first).filter(|(_, x)| !is_rest(x)) {
+                let at = size.map_or(format!("[-{}]", i + 1), |n| format!("[{}]", (n - i).max(1) - 1));
+                f.pattern(&f.step(p, &at, of.clone()), x, None);
+            }
+        });
+        if size.is_some() || rest.is_some() && items.len() == 1 {
+            return inside.into_iter().for_each(|x| self.asks(x));
+        }
+        let known = if rest.is_some() { items.len() - 1 } else { items.len() };
+        self.asks(Pair::Ask(p.clone(), Case::Length(known, rest.is_some()), inside));
+    }
+
     // `[a, .., b]` for an array.
     fn elements(&mut self, p: &Held, args: &[Ty], items: &[Pat], below: Option<Use>) {
         let size = array_len(args);
+        if self.trying() {
+            return self.items(p, &args[0], items, Some(size));
+        }
         let mut at = 0;
         for x in items {
             let rest = match &x.kind {
@@ -921,6 +1040,9 @@ impl<'a> Finder<'a> {
                     (_, Some(by)) => by,
                     _ => self.taken(p),
                 };
+                if by == Use::Shared && *kind == RefKind::Move && below.is_none() && self.is_open(pat) {
+                    self.opens(p);
+                }
                 self.record(p.clone(), by);
                 if let Some(x) = sub {
                     self.pattern(p, x, below);
@@ -932,6 +1054,10 @@ impl<'a> Finder<'a> {
                     self.pattern(&under, x, None);
                 }
             }
+            PatKind::Or(list) if self.trying() => {
+                let sides = list.iter().map(|x| (self.asked(&mut |f| f.pattern(p, x, below)), has_names(x))).collect();
+                self.asks(Pair::Or(sides));
+            }
             PatKind::Or(list) => list.iter().for_each(|x| self.pattern(p, x, below)),
             _ => {}
         }
@@ -942,26 +1068,29 @@ fn array_len(args: &[Ty]) -> usize {
     con_name(&args[1]).get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
-// The patterns for each item, None for those that are behind a `..`.
-fn in_place(items: &[Pat], size: usize) -> Vec<Option<&Pat>> {
-    let mut out = Vec::new();
-    for x in items {
-        if matches!(x.kind, PatKind::Rest) || matches!(&x.kind, PatKind::Bind(_, _, _, Some(s)) if matches!(s.kind, PatKind::Rest)) {
-            out.extend((0..(size + 1).saturating_sub(items.len())).map(|_| None));
-        } else {
-            out.push(Some(x));
-        }
-    }
-    out
+// Does a pattern have variables?
+pub fn has_names(p: &Pat) -> bool {
+    p.has(&|p| matches!(p.kind, PatKind::Bind(_, _, _, _)))
 }
 
-// Two literals or constants in patterns, as far as one can see.
-fn same_value(a: &Expr, b: &Expr) -> bool {
-    match (&a.kind, &b.kind) {
-        (ExprKind::Path(p), ExprKind::Path(q)) => p.canon == q.canon,
-        (ExprKind::Unary(x, a), ExprKind::Unary(y, b)) => x == y && same_value(a, b),
-        (ExprKind::Int(x, _), ExprKind::Int(y, _)) => x == y,
-        _ => false,
+// An int or a char in a pattern.
+fn number(e: &Expr) -> Option<i128> {
+    match &e.kind {
+        ExprKind::Int(x, _) => x.parse().ok(),
+        ExprKind::Char(c) => Some(*c as u32 as i128),
+        ExprKind::Unary(op, x) if op == "-" => number(x).map(|n| -n),
+        _ => None,
+    }
+}
+
+fn text(e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Path(p) => p.canon.join("::"),
+        ExprKind::Unary(op, x) => format!("{}{}", op, text(x)),
+        ExprKind::Str(s) => format!("\"{}", s),
+        ExprKind::Float(s) => s.clone(),
+        ExprKind::Int(s, _) => s.clone(),
+        _ => number(e).map_or(format!("?{}", e.id), |n| n.to_string()),
     }
 }
 
@@ -982,7 +1111,7 @@ fn made_for(c: &Expr, out: &mut Vec<usize>) {
     }
 }
 
-fn is_place(e: &Expr) -> bool {
+pub fn is_place(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _)) || matches!(&e.kind, ExprKind::Unary(op, _) if op == "*")
 }
 

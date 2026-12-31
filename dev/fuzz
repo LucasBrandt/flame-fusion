@@ -23,6 +23,7 @@
   dev/fuzz fragments 0 300 which rule of a `macro_rules!` is taken, and where each kind of fragment ends: dev/fuzzers/fragments.py
   dev/fuzz futures 0 300   executors, join and select by hand, futures dropped half way, async closures: dev/fuzzers/futures.py
   dev/fuzz raw 0 300       raw pointers, bytes, unions, transmute, MaybeUninit, lists and arenas by hand: dev/fuzzers/raw.py
+  dev/fuzz leaks 0 300     what gets into a variable through a pointer while rustc takes it for empty: dev/fuzzers/leaks.py
 
 VERNEUIL_FLAGS="--boxes" dev/fuzz places 0 300 passes that on to verneuil: `--low` and `--boxes` make programs ones that look at memory.
 
@@ -482,8 +483,9 @@ from threads import Threads
 from cuts import Cuts
 from refs import Refs
 from fragments import Fragments
+from leaks import Leaks
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "objects": Objects, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones, "threads": Threads, "cuts": Cuts, "refs": Refs, "fragments": Fragments, "leaks": Leaks}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

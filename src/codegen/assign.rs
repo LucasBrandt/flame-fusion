@@ -152,6 +152,7 @@ impl Gen {
         self.mark_written(target);
         // What is in there now may be cut in pieces, what comes is whole.
         let cuts = self.cuts_before(target);
+        let gone = if self.unseen.is_empty() { Vec::new() } else { self.leaks_before(target) };
         let t = self.place_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
@@ -180,6 +181,7 @@ impl Gen {
         } else if drops {
             let v = &if follows && typed.is_empty() { format!("Rust::Mem.follow({}, {}{})", v, old, layout) } else { v.to_string() };
             let old = &if cuts.is_empty() { old.to_string() } else { format!("({}{})", cuts, old) };
+            let old = &gone.iter().fold(old.to_string(), |old, way| format!("Rust.overlook({}, {})", old, way));
             let new = free_name("new", place);
             // Working out the old one may panic, and the new one is still ours then.
             if let Some(tmp) = &waiting {
@@ -199,12 +201,14 @@ impl Gen {
                 }
                 // Where things have addresses, what comes is where the old one was, unless that has gone and lives on somewhere else.
                 if self.cx.low && (self.whole.contains(&target.id) && self.stays_put(&self.exact_ty(target)) || self.seen_at.contains(&target.id) && self.can_stay(&self.exact_ty(target))) {
-                    return self.move_in(&s, v, &t);
+                    let v = self.once_known(&s, v, &cuts, &gone);
+                    return self.move_in(&s, &v, &t);
                 }
                 let seen = self.empty.contains(&target.id) || self.seen_at.contains(&target.id) && is_map(&t);
                 if self.cx.low && seen && self.can_leave(&self.exact_ty(target)) {
                     let new = free_name("new", &s);
                     let more = if is_heap(&t) { ", true" } else { "" };
+                    let v = self.once_known(&s, v, &cuts, &gone);
                     return format!("{} = Rust.put({}, {}{}) {{ |{}| {} = {} }}", s, v, s, more, new, s, new);
                 }
                 format!("{} = {}", s, over(&s, &s))
@@ -353,6 +357,16 @@ impl Gen {
         } else {
             format!("{}.replace({})", atom(place), v)
         }
+    }
+
+    // The value v, and once that is there, what has to be done to the old one in `place` before it is dropped.
+    fn once_known(&mut self, place: &str, v: &str, cuts: &str, gone: &[String]) -> String {
+        if cuts.is_empty() && gone.is_empty() {
+            return v.to_string();
+        }
+        let tmp = self.temp();
+        let leaks: String = gone.iter().map(|way| format!("Rust.overlook({}, {}); ", place, way)).collect();
+        format!("({} = {}; {}{}{})", tmp, v, cuts, leaks, tmp)
     }
 
     // Is a variable of this type an object with what is in it, and not only a pointer to that?
