@@ -38,7 +38,7 @@ MAIN = fixed_source || "src/main.rs"
 puts "!!! commit #{FIXED} is not in this repository (a shallow copy?): this measures the present src/ instead, which grows" if MAIN == "src/main.rs"
 
 # What it may cost, in units of the yardstick. These only go down.
-BUDGET = { "tests/hello.rs" => 1.85, "tests/json.rs" => 1.5, MAIN => 33.8 }
+BUDGET = { "tests/hello.rs" => 1.2, "tests/json.rs" => 1.5, MAIN => 31.5 }
 CPU_BUDGET = { "tests/hello.rs" => 5.2, "tests/json.rs" => 4.2, MAIN => 71 }
 # Seconds per instruction, compared with the yardstick's. On a quiet machine both are 1.7. The best of three on one with
 # three times as much to do as it has fast cores: up to 2.1 for CPU time (fast and slow cores differ), 2.5 for what passes.
