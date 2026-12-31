@@ -500,6 +500,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   import has the narrower one of its own and the thing's; a tuple struct as a value that of its most private field. rustc goes in rounds: what a macro
   writes, or has a derive on it, comes `late`, and who had something else through a glob by then keeps it, unless they can see the late one. Two globs that
   bring two things make the name `name?`, an error for who uses it in that crate (others get the first). Of two traits of one name the first counts.
+  First is what arrives first (`Modules::arrived`), and that also says how far the name is seen: when the import has its turn that is the first on the
+  way, not the last, all in the order they are written; an import of what another import brings waits a round. A module counts as a type here.
   `dev/fuzz seen` after every change there.
 - `Tok.whole` on the first token of what a macro matched as `$e:expr`, `$t:ty` and so on says how many tokens belong
   to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like: what kind of fragment it was is in

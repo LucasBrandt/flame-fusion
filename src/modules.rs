@@ -60,6 +60,9 @@ impl Module {
 pub struct Modules {
     pub list: Vec<Module>,
     pub variants: HashMap<String, Vec<String>>,
+    mod_names: HashSet<String>, // what modules are called
+    renamed: Vec<(String, String)>, // the last name on the path of an import, and what is after its `as`
+    shared: HashSet<String>, // what both a module and a type are called somewhere
     type_names: HashSet<String>, // what types are called, wherever they are
     braced: HashMap<String, Vec<String>>, // those of them that are no functions or constants: `V { x: u8 }`
     scopes: HashMap<String, usize>, // of items that are not seen everywhere, by full name
@@ -112,10 +115,14 @@ struct Named {
     scope: usize,
     order: usize, // of the import that brought it from where it is declared; 0 there
     under: Option<usize>, // the scope of what hides it from all but those who had it before, see `Modules::late`
+    took: Option<String>, // something late, in the place of that trait
 }
 
 // Added to the order of what macros write, and twice to that of imports which have to wait for them.
 const LATE: usize = 1 << 40;
+const ASKED: usize = 1 << 39; // in `Trail::when`: by an import that names it
+const ROUND: usize = 1 << 30; // an import of what another import brings has to wait for that
+const EXACT: usize = 1 << 38; // .. and: whether it was late over there does not matter
 
 // How a path was followed.
 #[derive(Default)]
@@ -125,18 +132,20 @@ struct Trail {
     early: usize, // as if no late imports or modules were there yet in crate n - 1..
     upto: usize,  // .. and of late items only those before that one
     by: usize,    // who asks: crate n - 1
-    done: HashMap<(usize, String, bool), Option<(Found, Vec<usize>)>>, // what has been looked up on the way, with its scopes
-    before: HashMap<(usize, String, bool), Option<(Found, Vec<usize>)>>, // the same as the last round left it, see `Modules::find`
+    done: HashMap<(usize, String, bool), Option<(Found, Vec<usize>, usize)>>, // what has been looked up on the way, with its scopes and `when`
+    before: HashMap<(usize, String, bool), Option<(Found, Vec<usize>, usize)>>, // the same as the last round left it, see `Modules::find`
     cut: bool, // was there a circle?
+    when: usize, // when the last thing found came to be where it was found, see `Modules::arrived`
 }
 
 impl Trail {
     // The same answer as before.
-    fn again(&mut self, known: Option<(Found, Vec<usize>)>) -> Option<Found> {
-        let (found, scopes) = known?;
+    fn again(&mut self, known: Option<(Found, Vec<usize>, usize)>) -> Option<Found> {
+        let (found, scopes, when) = known?;
         for (at, scope) in scopes.iter().enumerate() {
             self.put(at, *scope);
         }
+        self.when = when;
         Some(found)
     }
 
@@ -153,6 +162,11 @@ impl Trail {
 pub enum Found {
     Item(Vec<String>),
     Module(usize),
+}
+
+// How much later than others an import comes whose target arrived at `when`, see `Modules::arrived`.
+fn waited(when: usize) -> usize {
+    if when == 0 || when >= LATE { 0 } else { ((when % EXACT) / ROUND + 1).min(99) * ROUND }
 }
 
 // `r#async` and, in a crate from 2015, `async` are one name.
@@ -412,6 +426,22 @@ impl Modules {
         }
     }
 
+    // Everything that stands in a module is known now.
+    pub fn complete(&mut self) {
+        self.all_declared = true;
+        self.shared = self.mod_names.iter().filter(|name| self.type_names.contains(*name)).cloned().collect();
+        for (last, name) in std::mem::take(&mut self.renamed) {
+            self.share(&last, &name);
+        }
+    }
+
+    // `use some::module as Name;`, and `Name` may be a type elsewhere.
+    fn share(&mut self, last: &String, name: &String) {
+        if self.mod_names.contains(last) {
+            self.shared.insert(name.clone());
+        }
+    }
+
     // The module `name` inside `m`, made if it is new.
     // The module in `m` that is called this.
     pub fn child(&mut self, m: usize, called: &Tok) -> usize {
@@ -426,6 +456,7 @@ impl Modules {
         let (around, said) = (self.said_path(m), self.name_said(called));
         self.list[c].said = if around.is_empty() { said } else { format!("{}::{}", around, said) };
         self.list[m].children.insert(name.to_string(), c);
+        self.mod_names.insert(name.to_string());
         c
     }
 
@@ -789,6 +820,11 @@ impl Modules {
         if is(toks, i, "as") {
             name = plain(&toks[i + 1].text).to_string();
             self.type_names.insert(name.clone());
+            if self.all_declared {
+                self.share(&path[path.len() - 1], &name);
+            } else {
+                self.renamed.push((path[path.len() - 1].clone(), name.clone()));
+            }
             i += 2;
         }
         if name == "_" {
@@ -880,7 +916,7 @@ impl Modules {
         }
         let module = &self.list[m];
         let scope_of = |c: &String| self.scopes.get(c).copied().unwrap_or(0);
-        let mut out: Vec<Named> = module.items.iter().filter(|(_, c)| self.traits.contains(*c)).map(|(name, c)| Named { name: name.clone(), canon: c.clone(), scope: scope_of(c), order: 0, under: None }).collect();
+        let mut out: Vec<Named> = module.items.iter().filter(|(_, c)| self.traits.contains(*c)).map(|(name, c)| Named { name: name.clone(), canon: c.clone(), scope: scope_of(c), order: 0, under: None, took: None }).collect();
         for (name, u) in module.uses.iter().chain(module.other_uses.iter().flat_map(|(name, all)| all.iter().map(move |u| (name, u)))) {
             let mut trail = Trail::default();
             trail.put(0, 0);
@@ -888,34 +924,52 @@ impl Modules {
             let last = &r[r.len() - 1];
             // (`std::ops::Deref` is one that no file declares.)
             if self.reaches(m, trail.scopes[0]) && if r.len() == 1 { self.traits.contains(last) } else { module.krate != self.main + 1 } {
-                out.push(Named { name: name.clone(), canon: last.clone(), scope: u.scope.max(trail.scopes[0]), order: if u.late || self.late.contains_key(last) { 2 * LATE + u.order } else { u.order }, under: None });
+                out.push(Named { name: name.clone(), canon: last.clone(), scope: u.scope.max(trail.scopes[0]), order: if u.late || self.late.contains_key(last) { 2 * LATE + u.order } else { waited(trail.when) + u.order }, under: None, took: None });
             }
         }
+        let mut gone = vec![];
         for g in &module.globs {
             if let Some(target) = self.target(m, g) {
                 let theirs = self.traits_in(target, round);
                 for t in theirs.iter().filter(|t| self.reaches(m, t.scope)) {
                     let near = self.list[target].krate == module.krate;
-                    if t.under.is_some_and(|by| g.late || !near || self.reaches(m, by)) {
-                        continue;
-                    }
                     let mut order = if !near || t.order == 0 { g.order } else { t.order };
                     if let Some(at) = self.late.get(&t.canon).filter(|_| near && t.order == 0) {
                         order = LATE + at;
                     }
+                    let mut old = None;
+                    if t.under.is_some_and(|by| g.late || !near || self.reaches(m, by)) {
+                        gone.push((t.canon.clone(), order, g.scope.max(t.scope)));
+                        continue;
+                    }
                     if g.late {
                         order = order.max(2 * LATE + g.order);
                     } else if let Some(o) = theirs.iter().find(|o| o.under.is_some() && t.under.is_none() && near && o.name == t.name && self.reaches(m, o.scope)) {
-                        order = o.order; // it takes the place of what this import had brought before
+                        old = Some((o.canon.clone(), o.order));
+                    } else if near && t.took.is_some() {
+                        old = t.took.clone().map(|canon| (canon, t.order));
                     }
-                    let mut new = Named { scope: g.scope.max(t.scope), order, under: None, ..t.clone() };
-                    if self.type_names.contains(&t.name) {
+                    if let Some((canon, there)) = &old {
+                        // It takes the place of what this import had brought before, if that was not there already by another one.
+                        let since = |by: &Import, o: usize| if o == 0 { (by.order, 0) } else { (o, if o == by.order { 0 } else { 1 }) };
+                        let mut others = module.globs.iter().filter(|h| h.order != g.order && !h.late).filter_map(|h| Some((h, self.target(m, h)?)));
+                        if others.any(|(h, k)| self.traits_in(k, round).iter().any(|a| a.canon == *canon && self.reaches(m, a.scope) && since(h, a.order) < since(g, *there))) {
+                            order = LATE + self.late.get(&t.canon).copied().unwrap_or(LATE);
+                            old = None;
+                        } else {
+                            order = *there;
+                        }
+                    }
+                    let really = if old.is_some() { LATE + self.late.get(&t.canon).copied().unwrap_or(LATE) } else { order };
+                    let mut new = Named { scope: g.scope.max(t.scope), order, under: None, took: old.map(|(canon, _)| canon), ..t.clone() };
+                    if self.type_names.contains(&t.name) || self.mod_names.contains(&t.name) {
                         // Next to a type of that name the trait still counts in here, but how far it is seen says the first of the two.
-                        new.scope = self.type_before(m, g.order, &t.name).unwrap_or(new.scope);
+                        // (Who may not name the trait does not have it, either.)
+                        new.scope = self.type_before(m, g, order, &t.name).unwrap_or(new.scope).max(scope_of(&t.canon));
                     }
                     if !t.name.starts_with("_ ") {
                         if let Some((by, since)) = self.type_scope(m, &t.name) {
-                            if order >= since {
+                            if really >= since {
                                 continue;
                             }
                             new.under = Some(by);
@@ -926,8 +980,8 @@ impl Modules {
                         same.order = order.min(same.order);
                         continue;
                     }
-                    if new.under.is_none() && !t.name.starts_with("_ ") {
-                        let other = |o: &Named| o.name == t.name && o.canon != t.canon && o.under.is_none();
+                    if !t.name.starts_with("_ ") {
+                        let other = |o: &Named| o.name == t.name && o.canon != t.canon && o.under.is_none() == new.under.is_none();
                         if out.iter().any(|o| other(o) && o.order < order) {
                             continue;
                         }
@@ -946,7 +1000,18 @@ impl Modules {
                     "hash" => &["Hash"],
                     _ => &[],
                 };
-                out.extend(has.iter().map(|t| Named { name: t.to_string(), canon: t.to_string(), scope: g.scope, order: g.order, under: None }));
+                out.extend(has.iter().map(|t| Named { name: t.to_string(), canon: t.to_string(), scope: g.scope, order: g.order, under: None, took: None }));
+            }
+        }
+        // One of two imports that bring the same trait has lost it again to something late. If that was the first it is gone, or else
+        // it is still seen as far as that one made it.
+        for (canon, order, scope) in gone {
+            if let Some(at) = out.iter().position(|o| o.canon == canon && o.order > 0) {
+                if order < out[at].order {
+                    out.remove(at);
+                } else {
+                    out[at].scope = out[at].scope.min(scope);
+                }
             }
         }
         let out = Rc::new(out);
@@ -954,16 +1019,25 @@ impl Modules {
         out
     }
 
-    // The scope of what the glob imports in front of that one bring under that name, if it is no trait.
-    fn type_before(&self, m: usize, order: usize, name: &String) -> Option<usize> {
-        for g in self.list[m].globs.iter().filter(|g| g.order < order && !g.late) {
-            let mut trail = Trail::default();
+    // The scope of the first thing that glob imports bring under that name, if it is no trait and arrives before the trait that
+    // `with` brings.
+    fn type_before(&self, m: usize, with: &Import, since: usize, name: &String) -> Option<usize> {
+        let mut first = since;
+        let mut scope = None;
+        for g in self.list[m].globs.iter().filter(|g| g.order != with.order) {
+            let mut trail = Trail { by: usize::MAX, ..Trail::default() }; // the first, and not a clash
             trail.put(0, 0);
-            if let Some((Found::Item(r), true)) = self.through_glob(m, g, name, &[name.clone()], false, &mut trail) {
-                return if self.traits.contains(&r[r.len() - 1]) || self.values.contains(&r[r.len() - 1]) { None } else { Some(g.scope.max(trail.scopes[0])) };
+            let Some((found, true)) = self.through_glob(m, g, name, &[name.clone()], true, &mut trail) else { continue };
+            let when = self.arrived(&found, self.when(m, g, trail.when));
+            if when < first {
+                first = when;
+                scope = match &found {
+                    Found::Item(r) if self.traits.contains(&r[r.len() - 1]) => None,
+                    _ => Some(g.scope.max(trail.scopes[0])),
+                };
             }
         }
-        None
+        scope
     }
 
     // Does `m` itself declare or import a type, trait or module of that name? This is its scope, and since when: 0 is from the start.
@@ -1071,6 +1145,12 @@ impl Modules {
 
     // A crate by the name `m`'s crate knows it under.
     fn external(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
+        let found = self.elsewhere(m, segs, as_mod, trail);
+        trail.when = 0; // other crates are complete
+        found
+    }
+
+    fn elsewhere(&self, m: usize, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
         let krate = &self.crates[self.list[m].krate];
         // (What is in front of the last name in `use ::name;` is nothing.)
         if let Some(d) = krate.deps.get(segs.first()?) {
@@ -1083,7 +1163,7 @@ impl Modules {
             // `proc_macro::Span` is `std::proc_macro::Span` in here.
             let mut inside = vec!["std".to_string()];
             inside.extend(segs.to_vec());
-            return self.external(m, &inside, as_mod, trail);
+            return self.elsewhere(m, &inside, as_mod, trail);
         }
         if ["Option", "Result"].contains(&segs[0].as_str()) {
             return Some(Found::Item(segs.to_vec())); // `use Option::{None as Done}`: from the prelude
@@ -1108,7 +1188,7 @@ impl Modules {
         if segs.len() > 3 && segs[2].starts_with("hash_") && ["RandomState", "DefaultHasher"].contains(&segs[3].as_str()) {
             let mut moved = vec!["std".to_string(), "hash".to_string()];
             moved.extend(segs[3..].to_vec());
-            return self.external(m, &moved, as_mod, trail);
+            return self.elsewhere(m, &moved, as_mod, trail);
         }
         self.has_arch.set(self.has_arch.get() || segs[1] == "arch");
         let found = self.find(own, &segs[1..], as_mod, trail);
@@ -1252,6 +1332,31 @@ impl Modules {
         }
         let name = &plain(&segs[0]).to_string();
         let through = segs.len() > 1 || as_mod;
+        if !self.shared.is_empty() && (through || !self.want_value.get()) && !(as_mod && segs.len() == 1) && self.shared.contains(name) {
+            // A module hides a type as another type does, whatever is in it.
+            let found = self.find(m, &segs[..1], true, trail);
+            if !through {
+                return match found {
+                    Some(Found::Item(found)) => Some(Found::Item(found)),
+                    _ => self.find_named(m, name, segs, as_mod, trail).filter(|f| self.lacks(f) || !self.is_own(f)),
+                };
+            }
+            if let Some(found) = found.filter(|f| self.is_own(f)) {
+                let (scope, when) = (trail.scopes[0], trail.when);
+                let found = match found {
+                    Found::Module(c) => self.find(c, &segs[1..], as_mod, trail),
+                    Found::Item(one) => Some(Found::Item([one, segs[1..].to_vec()].concat())),
+                };
+                trail.put(segs.len() - 1, scope);
+                trail.when = when;
+                return found;
+            }
+        }
+        self.find_named(m, name, segs, as_mod, trail)
+    }
+
+    fn find_named(&self, m: usize, name: &String, segs: &[String], as_mod: bool, trail: &mut Trail) -> Option<Found> {
+        let through = segs.len() > 1 || as_mod;
         // The same name with something else behind it is no circle: `packed::Searcher` can be a
         // `use crate::packed::api::Searcher`. One that keeps growing is.
         let name_of = segs.join("::");
@@ -1273,7 +1378,7 @@ impl Modules {
             let found = self.find_inner(m, name, segs, as_mod, trail);
             let key = trail.seen.pop().unwrap();
             if far {
-                let known = found.as_ref().map(|f| (f.clone(), trail.scopes.iter().take(segs.len()).copied().collect()));
+                let known = found.as_ref().map(|f| (f.clone(), trail.scopes.iter().take(segs.len()).copied().collect(), trail.when));
                 trail.done.insert(key, known);
             }
             return found;
@@ -1315,6 +1420,9 @@ impl Modules {
                 if !early || !self.list[*c].late {
                     let found = if at == 0 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, trail) };
                     trail.put(at, self.list[*c].scope);
+                    if at == 0 {
+                        trail.when = 0;
+                    }
                     return found;
                 }
             }
@@ -1324,6 +1432,7 @@ impl Modules {
         if value {
             if let Some(c) = module.vals.get(name).filter(|c| !early || self.is_there(c, trail)) {
                 trail.put(at, scope_of(c));
+                trail.when = 0;
                 return Some(Found::Item(vec![c.clone()]));
             }
         }
@@ -1339,6 +1448,7 @@ impl Modules {
                 for k in 0..at + 1 {
                     trail.put(k, scope); // a variant is seen as far as its enum
                 }
+                trail.when = 0;
                 return Some(found);
             }
             second = Some((found, scope));
@@ -1372,6 +1482,7 @@ impl Modules {
                 Some(found) if !inside && self.lacks(&found) => second = second.or(Some((found, scope.max(p.scope)))),
                 Some(found) => {
                     trail.put(at, scope.max(p.scope));
+                    trail.when = if p.late { 2 * LATE + p.order } else { ASKED + waited(trail.when) + p.order };
                     return Some(found);
                 }
                 None if n == 0 && !same && p.path.len() == 1 && !as_mod && p.path[0] != *name && !module.macros.contains_key(name) => {
@@ -1418,15 +1529,21 @@ impl Modules {
         } else if !module.globs.is_empty() {
             found = self.through_globs(m, name, segs, as_mod, trail, &mut second);
         }
-        let (found, scope) = found.or(second)?;
+        let Some((found, scope, when)) = found else {
+            let (found, scope) = second?;
+            trail.put(at, scope);
+            return Some(found);
+        };
         trail.put(at, scope);
+        trail.when = when;
         Some(found)
     }
 
     // What the glob imports of `m` bring under that name, and its scope. `second` is for what will do if there is nothing better.
-    fn through_globs(&self, m: usize, name: &String, segs: &[String], as_mod: bool, trail: &mut Trail, second: &mut Option<(Found, usize)>) -> Option<(Found, usize)> {
+    fn through_globs(&self, m: usize, name: &String, segs: &[String], as_mod: bool, trail: &mut Trail, second: &mut Option<(Found, usize)>) -> Option<(Found, usize, usize)> {
         let at = segs.len() - 1;
-        let mut first: Option<(Found, usize)> = None;
+        let mut first: Option<(Found, usize, usize)> = None;
+        let Some(mut by) = self.list[m].globs.first() else { return None }; // the one that brought it
         for g in &self.list[m].globs {
             if g.late && trail.early == self.list[m].krate + 1 {
                 continue;
@@ -1439,9 +1556,10 @@ impl Modules {
                 }
                 continue;
             }
+            let when = self.when(m, g, trail.when);
             match &mut first {
                 // The same thing may come once more, for more to see: `use a::*; pub use b::*;`.
-                Some((one, seen)) => {
+                Some((one, seen, since)) => {
                     let same = match (&*one, &found) {
                         (Found::Item(a), Found::Item(b)) => a == b,
                         (Found::Module(a), Found::Module(b)) => a == b,
@@ -1449,10 +1567,26 @@ impl Modules {
                     };
                     if same {
                         *seen = scope.min(*seen);
+                        if self.arrived(&found, when) < self.arrived(one, *since) {
+                            *since = when;
+                        }
                     } else if self.is_own(one) && self.is_own(&found) {
+                        // Something late takes the place of what the same import had brought before, if that was the first to bring it.
+                        let (old, new) = (self.place(m, by, name, segs, as_mod, (&*one, *since), trail), self.place(m, g, name, segs, as_mod, (&found, when), trail));
+                        if new.1.as_ref() == Some(&*one) && new.0 < old.0 {
+                            (*one, *seen, *since) = (found, scope, EXACT + new.0.0);
+                            by = g;
+                            continue;
+                        }
+                        if old.1.as_ref() == Some(&found) && old.0 < new.0 {
+                            continue;
+                        }
                         // Two things of one name are an error for whoever sees the first, but another crate gets that.
-                        if self.since(&found) < self.since(one) {
-                            (*one, *seen) = (found, scope);
+                        let was = if old.1.as_ref() == Some(&found) { self.arrived(one, *since) } else { old.0.0 };
+                        let is = if new.1.as_ref() == Some(&*one) { self.arrived(&found, when) } else { new.0.0 };
+                        if is < was {
+                            (*one, *seen, *since) = (found, scope, when);
+                            by = g;
                         }
                         if trail.by == 0 || trail.by == self.list[m].krate + 1 {
                             *one = Found::Item([vec![format!("{}?", name)], segs[1..].to_vec()].concat());
@@ -1460,17 +1594,67 @@ impl Modules {
                         }
                     }
                 }
-                None => first = Some((found, scope)),
+                None => {
+                    first = Some((found, scope, when));
+                    by = g;
+                }
             }
         }
         first
     }
 
-    // Of two things that are late the first is the one that is written first.
-    fn since(&self, found: &Found) -> usize {
-        match found {
-            Found::Module(k) => if self.list[*k].late { 1 } else { 0 },
-            Found::Item(r) => self.late.get(&r[0]).copied().unwrap_or(0),
+    // The same for what the glob import `g` of `m` has brought.
+    fn when(&self, m: usize, g: &Import, there: usize) -> usize {
+        let to = g.leads.get();
+        if g.late {
+            2 * LATE + g.order
+        } else if to > 0 && self.list[to - 1].krate != self.list[m].krate {
+            EXACT + g.order
+        } else if there == 0 {
+            g.order
+        } else {
+            there
+        }
+    }
+
+    // When that arrived in `m`, by the glob import `g`. For something late, if there was something else before by the same import,
+    // that is since when, and what that was. The second number is 0 if it stands where `g` looks.
+    fn place(&self, m: usize, g: &Import, name: &String, segs: &[String], as_mod: bool, what: (&Found, usize), trail: &Trail) -> ((usize, usize), Option<Found>) {
+        let since = |found: &Found, when: usize| {
+            let at = self.arrived(found, when);
+            (at, if at == g.order { 0 } else { 1 })
+        };
+        let now = since(what.0, what.1);
+        if now.0 < LATE || now.0 >= 2 * LATE || g.late || trail.early > 0 {
+            return (now, None);
+        }
+        let mut then = Trail { by: trail.by, seen: trail.seen.clone(), early: self.list[m].krate + 1, upto: now.0 - LATE, ..Trail::default() };
+        then.put(segs.len() - 1, 0);
+        match self.through_glob(m, g, name, segs, as_mod, &mut then) {
+            Some((found, true)) => (since(&found, self.when(m, g, then.when)), Some(found)),
+            _ => (now, None),
+        }
+    }
+
+    // Of several things of one name that glob imports bring the first to arrive says how far that name is seen. All imports are
+    // gone through in order, and what one brings is handed on at once: what counts is the first import on the way, not the last.
+    // Then comes what macros have written, in the order of where it stands, and what imports were still waiting for.
+    fn arrived(&self, found: &Found, when: usize) -> usize {
+        if when >= LATE {
+            return when;
+        }
+        if when & EXACT > 0 {
+            return when - EXACT;
+        }
+        let late = match found {
+            Found::Module(k) => if self.list[*k].late { Some(1) } else { None },
+            Found::Item(r) => self.late.get(&r[0]).copied(),
+        };
+        match (when & ASKED > 0, late) {
+            (true, None) => when - ASKED,
+            (true, _) => LATE + when - ASKED + LATE,
+            (false, None) => when,
+            (false, Some(at)) => LATE + at,
         }
     }
 

@@ -379,7 +379,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
     words(&lib, &mut p.words);
     p.declare_crate(main + 1, Some(lib));
     // The library first: the rest may use its types in constants.
-    p.mods.all_declared = true;
+    p.mods.complete();
     let mut sources = std::mem::take(&mut p.sources);
     sources.rotate_right(1);
     for (k, toks) in sources {

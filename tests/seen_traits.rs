@@ -1,4 +1,4 @@
-// Which trait's function, method or constant it is where several have one of that name: the one imported in that block or module.
+// Which trait's function, method or constant it is where several have one of that name, and which type: the one imported in that block or module.
 #![allow(dead_code, unused_imports, unused_macros, non_snake_case, non_local_definitions)]
 mod i2 {
     mod t { pub trait Tr { fn m(&self) -> i32 { 1 } fn s() -> i32 { 1 } } impl Tr for u8 {} }
@@ -176,8 +176,265 @@ mod v4 {
 mod yf {
     mod nan { use std::num::FpCategory as Fp; pub fn f() { println!("{}", matches!(1f64.classify(), Fp::Normal)); } } fn g() -> std::num::TryFromIntError { panic!() } pub fn main() { nan::f(); let _ = std::num::Wrapping(1); let _: Result<i32, std::num::ParseIntError> = "1".parse(); }
 }
+mod zc {
+
+    struct D {} impl D { pub fn id() -> i32 { 1 } }
+    
+    mod m12 { pub use crate::zc::*; use crate::zc::m21::*; }
+    mod m14 { pub fn a() -> i32 { use crate::zc::m12::*; u8::tell() } }
+    mod m21 { macro_rules! w { () => { pub(crate) trait D { fn tell() -> i32 { 22 } } impl D for u8 {} } } w!(); }
+    pub fn main() { println!("{}", m14::a()); }
+}
+mod zf {
+
+    struct D {} impl D { pub fn id() -> i32 { 1 } }
+    mod m5 { pub mod g {} pub mod m12 { use crate::zf::m19::m21::*; pub use crate::zf::*; } }
+    mod m14 { pub fn a() -> i32 { use crate::zf::m5::m12::*; u8::tell() } }
+    mod m19 { trait C { fn tell() -> i32 { 20 } } impl C for u8 {} 
+    pub mod m21 { macro_rules! w { () => { pub(crate) trait D { fn tell() -> i32 { 22 } } impl D for u8 {} } } w!(); } }
+    pub fn main() { println!("{}", m14::a()); }
+}
+mod zl {
+
+    mod t { macro_rules! w { () => { pub struct D {} impl D { pub fn id() -> i32 { 1 } } } } w!(); }
+    mod m5 { pub mod m12 { pub use crate::zl::t::*; use crate::zl::m19::m21::*; pub fn a() -> i32 { u8::tell() } } pub fn b() -> i32 { use self::m12::*; u8::tell() } }
+    mod m14 { pub fn a() -> i32 { use crate::zl::m5::m12::*; u8::tell() } }
+    mod m19 { trait C { fn tell() -> i32 { 20 } } impl C for u8 {} 
+    pub mod m21 { macro_rules! w { () => {  pub(crate) trait D { fn tell() -> i32 { 22 } } impl D for u8 {} } } w!(); } }
+    pub fn main() { println!("{} {} {}", m14::a(), m5::m12::a(), m5::b()); }
+}
+mod xa {
+
+    pub struct Q; impl Q { pub fn id() -> i32 { 19 } }
+    mod m3 { pub(crate) use crate::xa::m22::m26::*; }
+    mod m7 { #[derive(Clone)] pub enum B { A } impl B { pub fn id() -> i32 { 8 } } }
+    mod g { type B = crate::xa::Q; pub fn a() -> i32 { use crate::xa::m3::*; B::id() } }
+    mod m22 { mod B { } pub mod m26 { pub(crate) use crate::xa::m7::*; pub use crate::xa::m22::*; } }
+    pub fn main() { println!("{}", g::a()); }
+}
+mod xb {
+
+    pub struct Q; impl Q { pub fn id() -> i32 { 19 } }
+    mod m3 { pub(crate) use crate::xb::m22::m26::*; }
+    mod m7 { #[derive(Clone)] pub enum B { A } impl B { pub fn id() -> i32 { 8 } } }
+    mod g { type B = crate::xb::Q; pub fn a() -> i32 { use crate::xb::m3::*; B::id() } }
+    mod m22 { struct B; pub mod m26 { pub(crate) use crate::xb::m7::*; pub use crate::xb::m22::*; } }
+    pub fn main() { println!("{}", g::a()); }
+}
+mod xf {
+
+    #[derive(Clone)] struct D {} impl D { pub fn id() -> i32 { 1 } }
+    use crate::xf::m13::m17::*;
+    mod m4 { use crate::xf::m9::*; pub(crate) use crate::xf::*; }
+    mod m9 { trait C { fn tell() -> i32 { 12 } } impl C for u8 {} pub(super) use crate::xf::m13::*; }
+    mod m13 { pub(crate) trait D { fn tell() -> i32 { 14 } } impl D for u8 {} pub mod m17 { pub use crate::xf::m13::*; } }
+    pub fn main() { println!("{}", { use crate::xf::m4::*; u8::tell() }); }
+}
+mod xi {
+
+    use crate::xi::m24::m30::D as C;
+    mod m13 { pub trait C { fn tell() -> i32 { 14 } } impl C for u8 {} }
+    mod m17 { macro_rules! w { () => { trait C { fn tell() -> i32 { 21 } } impl C for u8 {} } } w!(); pub fn a() -> i32 { use crate::xi::m24::m30::*; u8::tell() } }
+    mod m24 { use crate::xi::m13::*;
+    mod m28 { pub(crate) struct D {} pub use crate::xi::*; pub use crate::xi::m24::*; }
+    pub mod m30 { pub use crate::xi::m24::m28::*; } }
+    pub fn main() { println!("{}", m17::a()); }
+}
+mod xj {
+
+    struct C;
+    mod m13 { pub trait C { fn tell() -> i32 { 14 } } impl C for u8 {} }
+    mod m17 { macro_rules! w { () => { trait C { fn tell() -> i32 { 21 } } impl C for u8 {} } } w!(); pub fn a() -> i32 { use crate::xj::m24::m30::*; u8::tell() } }
+    mod m24 { use crate::xj::m13::*;
+    mod m28 { pub(crate) struct D {} pub use crate::xj::*; pub use crate::xj::m24::*; }
+    pub mod m30 { pub use crate::xj::m24::m28::*; } }
+    pub fn main() { println!("{}", m17::a()); }
+}
+mod xk {
+
+    use crate::xk::m24::m30::D as C;
+    mod m13 { pub trait C { fn tell() -> i32 { 14 } } impl C for u8 {} }
+    mod m17 { macro_rules! w { () => { trait C { fn tell() -> i32 { 21 } } impl C for u8 {} } } w!(); pub fn a() -> i32 { use crate::xk::m24::m30::*; u8::tell() } }
+    mod m24 { use crate::xk::m13::*;
+    mod m28 { pub(crate) struct D {} pub use crate::xk::m24::*; pub use crate::xk::*; }
+    pub mod m30 { pub use crate::xk::m24::m28::*; } }
+    pub fn main() { println!("{}", m17::a()); }
+}
+mod xm {
+
+    use crate::xm::m24::m30::D as C;
+    mod m13 { pub trait C { fn tell() -> i32 { 14 } } impl C for u8 {} }
+    mod m17 {  trait C { fn tell() -> i32 { 21 } } impl C for u8 {}  pub fn a() -> i32 { use crate::xm::m24::m30::*; u8::tell() } }
+    mod m24 { use crate::xm::m13::*;
+    mod m28 { pub(crate) struct D {} pub use crate::xm::*; pub use crate::xm::m24::*; }
+    pub mod m30 { pub use crate::xm::m24::m28::*; } }
+    pub fn main() { println!("{}", m17::a()); }
+}
+mod xnq {
+
+    #[derive(Clone)] struct D {} impl D { pub fn id() -> i32 { 1 } }
+    use crate::xnq::m13::*;
+    mod m4 { use crate::xnq::m9::*; pub(crate) use crate::xnq::*; }
+    mod m9 { trait C { fn tell() -> i32 { 12 } } impl C for u8 {} pub(super) use crate::xnq::m13::*; }
+    mod m13 { pub(crate) trait D { fn tell() -> i32 { 14 } } impl D for u8 {} pub mod m17 { pub use crate::xnq::m13::*; } }
+    mod q { trait O { fn tell() -> i32 { 9 } } impl O for u8 {} pub fn a() -> i32 { use crate::xnq::m4::*; u8::tell() } }
+    pub fn main() { println!("{}", q::a()); }
+}
+mod xo {
+    #[derive(Clone)] struct D {} impl D { pub fn id() -> i32 { 1 } }
+    mod m4 { pub fn who() -> i32 { 4 }
+    pub fn ask_m4() {
+    }
+    }
+    mod m9 { pub fn who() -> i32 { 9 }
+    pub fn B() -> i32 { 10 }
+    trait C { const TOLD: i32 = 12; fn told(&self) -> i32 { 12 } fn tell() -> i32 { 12 } } impl C for u8 {}
+    pub(super) use crate::xo::m13::*;
+    pub(super) use crate::xo::*;
+    pub fn ask_m9() {
+    }
+    }
+    mod m13 { pub fn who() -> i32 { 13 }
+    pub(in crate) trait D { const TOLD: i32 = 14; fn told(&self) -> i32 { 14 } fn tell() -> i32 { 14 } } impl D for u8 {}
+    pub(super) mod m17 { pub fn who() -> i32 { 17 }
+    pub use crate::xo::m13::*;
+    use crate::xo::m9::*;
+    pub fn ask_m13_m17() {
+    }
+    }
+    pub fn ask_m13() { self::m17::ask_m13_m17();
+    }
+    }
+    pub fn ask() { self::m4::ask_m4(); self::m9::ask_m9(); self::m13::ask_m13();
+        println!("35: {}", { let A = -2; { use crate::xo::m13::m17::*; u8::TOLD } });
+    }
+    pub fn main() {
+        ask();
+    }
+}
+mod xp {
+    pub trait C { const TOLD: i32 = 1; fn told(&self) -> i32 { 1 } fn tell() -> i32 { 1 } } impl C for u8 {}
+    mod m4 { pub fn who() -> i32 { 4 }
+    macro_rules! w6 { () => { pub trait C { const TOLD: i32 = 5; fn told(&self) -> i32 { 5 } fn tell() -> i32 { 5 } } impl C for u8 {} } } w6!();
+    pub use crate::xp::m10::m19::*;
+    pub fn ask_m4() {
+    }
+    }
+    pub mod m10 { pub fn who() -> i32 { 10 }
+    pub fn g() -> i32 { 11 }
+    mod m14 { pub fn who() -> i32 { 14 }
+    pub fn ask_m10_m14() {
+    }
+    }
+    pub mod m19 { pub fn who() -> i32 { 19 }
+    pub use crate::xp::*;
+    use crate::xp::m21::m26::*;
+    pub fn ask_m10_m19() {
+        println!("{}", 5u8.told());
+    }
+    }
+    pub fn ask_m10() { self::m14::ask_m10_m14(); self::m19::ask_m10_m19();
+    }
+    }
+    mod m21 { pub fn who() -> i32 { 21 }
+    pub mod m26 { pub fn who() -> i32 { 26 }
+    pub(in crate) use crate::xp::m4::*;
+    pub fn ask_m21_m26() {
+    }
+    }
+    pub fn ask_m21() { self::m26::ask_m21_m26();
+    }
+    }
+    pub fn ask() { self::m4::ask_m4(); self::m10::ask_m10(); self::m21::ask_m21();
+    }
+    pub fn main() {
+        ask();
+    }
+}
+mod xr {
+
+    mod m3 { pub(crate) mod B { } }
+    mod m12 { pub mod f { #[derive(Clone)] pub struct B; impl B { pub fn id() -> i32 { 20 } } pub(crate) use crate::xr::m3::*; } }
+    mod m23 { pub mod f { pub(crate) use crate::xr::m12::f::*; use crate::xr::m3::*; pub fn b() -> i32 { B::id() } } }
+    struct B; impl B { fn id() -> i32 { 9 } }
+    pub fn main() { println!("{}", { use crate::xr::m23::f::*; B::id() }); println!("{}", m23::f::b()); }
+}
+mod xt {
+
+    mod m3 { pub(crate) struct B; }
+    mod m12 { pub mod f { #[derive(Clone)] pub struct B; impl B { pub fn id() -> i32 { 20 } } pub(crate) use crate::xt::m3::*; } }
+    mod m23 { pub mod f { use crate::xt::m3::*; pub(crate) use crate::xt::m12::f::*; pub fn b() -> i32 { B::id() } } }
+    struct B; impl B { fn id() -> i32 { 9 } }
+    pub fn main() { println!("{}", { use crate::xt::m23::f::*; B::id() }); println!("{}", m23::f::b()); }
+}
+mod xu {
+
+    mod m3 { pub(crate) mod B { } }
+    mod m12 { pub mod f { #[derive(Clone)] pub struct B; impl B { pub fn id() -> i32 { 20 } } pub(crate) use crate::xu::m3::*; } }
+    mod m23 { pub mod f { use crate::xu::m3::*; pub(crate) use crate::xu::m12::f::*; pub fn b() -> i32 { B::id() } } }
+    struct B; impl B { fn id() -> i32 { 9 } }
+    pub fn main() { println!("{}", { use crate::xu::m23::f::*; B::id() }); println!("{}", m23::f::b()); }
+}
+mod wf {
+
+    mod m3 { macro_rules! w { () => { pub trait C { fn tell() -> i32 { 6 } } impl C for u8 {} } } w!();
+    pub mod a { use crate::wf::m13::*; pub fn a() -> i32 { use crate::wf::m27::*; u8::tell() } } }
+    mod m13 { macro_rules! w { () => { struct C; } } w!(); pub use crate::wf::m3::*; use crate::wf::m27::g::*; }
+    mod m27 { pub(crate) trait D { fn tell() -> i32 { 28 } } impl D for u8 {} pub mod g { pub trait C { fn tell() -> i32 { 36 } } impl C for u8 {} } }
+    pub fn main() { println!("{}", m3::a::a()); }
+}
+mod wi {
+
+    mod m3 { macro_rules! w { () => { pub trait C { fn tell() -> i32 { 6 } } impl C for u8 {} } } w!();
+    pub mod a { use crate::wi::m13::*; pub fn a() -> i32 { use crate::wi::m27::*; u8::tell() } } }
+    mod m13 { macro_rules! w { () => { struct C; } } w!(); use crate::wi::m27::g::*; pub use crate::wi::m3::*; }
+    mod m27 { pub(crate) trait D { fn tell() -> i32 { 28 } } impl D for u8 {} pub mod g { pub trait C { fn tell() -> i32 { 36 } } impl C for u8 {} } }
+    pub fn main() { println!("{}", m3::a::a()); }
+}
+mod xq {
+    pub trait C { const TOLD: i32 = 1; fn told(&self) -> i32 { 1 } fn tell() -> i32 { 1 } } impl C for u8 {}
+    mod m4 { pub fn who() -> i32 { 4 }
+    macro_rules! w6 { () => { pub trait C { const TOLD: i32 = 5; fn told(&self) -> i32 { 5 } fn tell() -> i32 { 5 } } impl C for u8 {} } } w6!();
+    pub use crate::xq::m10::m19::*;
+    pub(in crate) use crate::xq::m21::m26::*;
+    pub fn ask_m4() {
+    }
+    }
+    pub mod m10 { pub fn who() -> i32 { 10 }
+    pub fn g() -> i32 { 11 }
+    mod m14 { pub fn who() -> i32 { 14 }
+    pub fn ask_m10_m14() {
+    }
+    }
+    pub mod m19 { pub fn who() -> i32 { 19 }
+    pub use crate::xq::*;
+    use crate::xq::m21::m26::*;
+    pub fn ask_m10_m19() {
+        println!("{}", 5u8.told());
+    }
+    }
+    pub fn ask_m10() { self::m14::ask_m10_m14(); self::m19::ask_m10_m19();
+    }
+    }
+    mod m21 { pub fn who() -> i32 { 21 }
+    pub mod m26 { pub fn who() -> i32 { 26 }
+    pub(in crate) use crate::xq::m4::*;
+    pub fn ask_m21_m26() {
+    }
+    }
+    pub fn ask_m21() { self::m26::ask_m21_m26();
+    }
+    }
+    pub fn ask() { self::m4::ask_m4(); self::m10::ask_m10(); self::m21::ask_m21();
+    }
+    pub fn main() {
+        ask();
+    }
+}
 fn main() {
     i2::main(); i3::main(); i4::main(); i5::main(); h1::main(); h2::main(); h3::main(); j1::main();
     k1::main(); k2::main(); k4::main(); k5::main(); k6::main(); k7::main(); k8::main(); v1::main();
-    v3::main(); v4::main(); yf::main();
+    v3::main(); v4::main(); yf::main(); zc::main(); zf::main(); zl::main(); xa::main(); xb::main();
+    xf::main(); xi::main(); xj::main(); xk::main(); xm::main(); xnq::main(); xo::main(); xp::main();
+    xr::main(); xt::main(); xu::main(); wf::main(); wi::main(); xq::main();
 }
