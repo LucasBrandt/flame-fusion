@@ -235,7 +235,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Extend" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) || self.choosy.contains(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "TryInto" || tr == "FromIterator" || tr == "Extend" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) || self.choosy.contains(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -1564,7 +1564,7 @@ impl Cx {
             let several = ids.len() > 1 || ids.len() == 1 && self.std_way(&t, &ids).is_some();
             // `<Json as Format>::write(x)`: nothing is left to choose, and what the parameter is says what x is.
             let settled = p.owner.is_some() && (!p.owner_gens.is_empty() || ids.iter().filter(|i| self.sigs[**i].trait_name == named).count() < 2) && self.known(&t) && self.traits.get(named).is_some_and(|t| t.generics.len() == p.owner_gens.len()) && !p.owner_gens.iter().any(|g| matches!(g, Ty::Con(n, _) if n == "_"));
-            if !settled && (self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) || owner == "RangeBounds") {
+            if !settled && (self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || (last == "from" || last == "try_from") && self.is_user(&owner) || (std_trait && !is_int(&owner)) || owner == "RangeBounds") {
                 let closure = match &args[0].kind {
                     ExprKind::Closure(_, _, _) => true,
                     _ => false,
@@ -1623,6 +1623,9 @@ impl Cx {
         self.wanted = None;
         self.passed = None;
         let sig = self.sigs[i.callee.sig].clone();
+        if let ("try_from", false, Ty::Con(n, a)) = (sig.name.as_str(), sig.user, &i.ret) {
+            i.ret = Ty::Con(n.clone(), vec![a[0].clone(), self.fresh()]); // the error is not known yet
+        }
         self.calls.insert(f.id, i.callee.clone());
         if self.shots && (sig.user || sig.owner == "iter") {
             i.ret = self.kind_by_path(f, None, i.ret); // before it says what is wanted
@@ -1655,7 +1658,9 @@ impl Cx {
             }
             if sig.name == "try_from" && !sig.user && args.len() == 1 {
                 let from = self.types[args[0].id].clone();
-                return self.try_result(from, &i.ret);
+                let made = self.try_result(from, &i.ret);
+                self.unify(&made, &i.ret);
+                return made;
             }
             if sig.name == "from" && !sig.user && args.len() == 1 {
                 let from = self.types[args[0].id].clone();

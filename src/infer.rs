@@ -839,11 +839,7 @@ impl Cx {
             }
             if con_name(to) == con_name(&of) && (has_var(to) || has_var(&of)) {
                 // Everything is also `Into` itself.
-                let other = self.impls.get("From").map(|l| l.iter().any(|i| self.matches(&i.self_ty, to, &mut HashMap::new()) && {
-                    let mut map = HashMap::new();
-                    self.matches(&i.self_ty, to, &mut map) && self.args_fit("From", &i.args, &vec![of.clone()], to, &mut map) && self.bounds_hold(&i.bounds, &map)
-                }));
-                if other != Some(true) {
+                if self.impls_for(to, "From", &vec![of.clone()]).is_empty() {
                     self.unify(&of, to);
                 }
                 return true;
@@ -852,6 +848,19 @@ impl Cx {
         }
         if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
             return true;
+        }
+        let turned = args.first().filter(|to| name == "TryInto" && self.is_user(&con_name(to)) && self.impls_for(&of, &name, &args).is_empty());
+        if let Some(to) = turned {
+            // As for Into, but there are two traits that make it so.
+            let from = vec![of.clone()];
+            let ways = ["From", "TryFrom"].map(|way| self.impls_for(to, way, &from));
+            let (all, more) = (ways[0].len(), ways[1].len());
+            if all + more == 1 {
+                self.adopt(&ways[more][0], to, to, if more == 0 { "From" } else { "TryFrom" }, &from);
+            } else if all + more == 0 && con_name(to) == con_name(&of) {
+                self.unify(&of, to);
+            }
+            return all + more < 2;
         }
         if let ("Borrow", [arg]) = (name.as_str(), &args[..]) {
             // A u8 can only be borrowed as one: `set.get(&0)` of a set of them.
@@ -937,7 +946,7 @@ impl Cx {
             && self.impls.get(name).is_some_and(|l| l.iter().any(|i| matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_)) && self.matches(&i.self_ty, of, &mut HashMap::new())))
     }
 
-    fn impls_for(&self, of: &Ty, name: &str, args: &Vec<Ty>) -> Vec<ImplInfo> {
+    pub fn impls_for(&self, of: &Ty, name: &str, args: &Vec<Ty>) -> Vec<ImplInfo> {
         let mut found = Vec::new();
         for i in self.impls.get(name).unwrap_or(&Vec::new()) {
             let mut map = HashMap::new();

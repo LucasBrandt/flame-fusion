@@ -589,9 +589,18 @@ impl Cx {
         }
     }
 
+    // By an impl of the program's of From or Into. Then that is what its TryFrom does, whatever other `impl TryFrom` there is.
+    pub fn turns_into(&self, from: &Ty, to: &Ty) -> bool {
+        let from = self.resolved(from);
+        !matches!(from, Ty::Var(_)) && (!self.impls_for(to, "From", &vec![from.clone()]).is_empty() || !self.impls_for(&from, "Into", &vec![to.clone()]).is_empty())
+    }
+
     pub(super) fn pick(&self, on: &Ty, ids: &Vec<usize>, args: &Vec<Ty>, line: usize) -> usize {
         if self.sigs[ids[0]].name == "from" && args.len() == 1 && self.is_itself(on, &args[0]) {
             return self.under("Any", "itself")[0];
+        }
+        if self.sigs[ids[0]].name == "try_from" && args.len() == 1 && (self.is_itself(on, &args[0]) || self.turns_into(&args[0], on)) {
+            return self.under("Any", "try_from")[0];
         }
         // `impl PartialOrd<Bytes> for [u8]` does not stop slices from being compared with slices.
         let std = if line != 0 && !args.is_empty() { self.std_way(on, ids) } else { None };

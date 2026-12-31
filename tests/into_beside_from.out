@@ -1,0 +1,8 @@
+Signed { bits: 5 } Signed { bits: 6 } Signed { bits: 2 } Signed { bits: 100 } Signed { bits: 200 }
+Signed { bits: 7 } Signed { bits: 100 } "two 8" 64 Signed { bits: 200 }
+[Signed { bits: 1 }, Signed { bits: 2 }]
+[Signed { bits: 1 }, Signed { bits: 2 }]
+Ok("two 3")
+Ok("two 3") Ok(64)
+Err("number too large to fit in target type")
+Err("number too large to fit in target type")

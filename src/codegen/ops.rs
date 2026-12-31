@@ -504,6 +504,12 @@ impl Gen {
         if show(from) == show(to) {
             return s.to_string();
         }
+        // `impl Into<Signed> for Own`, whatever else there is an `impl From` for.
+        if self.cx.is_user(&con_name(from)) && !self.cx.impls_for(from, "Into", &vec![to.clone()]).is_empty() {
+            if let Some(c) = self.cx.callee_in(from, &con1("Into", to.clone()), "into") {
+                return format!("{}.{}", atom(s), self.name_ref(&c));
+            }
+        }
         if is_own(from) || is_own(to) {
             // Somebody's own `From<X> for Box<Y>`, or from a Box.
             if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
@@ -643,7 +649,7 @@ impl Gen {
         if show(&self.cx.full(from)) == show(&self.cx.full(&to)) {
             return format!("Ok[{}]", s); // everything becomes itself, and nobody can write an impl for that
         }
-        if self.cx.is_user(&name) || self.cx.in_rust(&con_name(from)) {
+        if (self.cx.is_user(&name) || self.cx.in_rust(&con_name(from))) && !self.cx.turns_into(from, &to) {
             if let Some(c) = self.cx.callee(&to, "try_from", &vec![from.clone()]) {
                 let class = self.class_ref(&to);
                 return format!("{}.{}({})", class, self.name_ref(&c), s);

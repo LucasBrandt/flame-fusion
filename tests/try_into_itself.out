@@ -1,0 +1,12 @@
+Some((Signed { bits: 3 }, 8)) None Some((Signed { bits: 14 }, 7)) Some((Signed { bits: 2 }, 5))
+12 12 5 0
+Count { bits: 4 } 7 8
+Count { bits: 4 } 7 8
+Count { bits: 3 } 7 8
+Ok(())
+Count { bits: 2 } 3 2
+Count { bits: 2 } 3 2
+Err("conv")
+Count { bits: 20 } 300 4294967295
+Count { bits: 20 } 300 4294967295
+Err("3 bits of 4294967295")
