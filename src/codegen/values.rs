@@ -554,6 +554,9 @@ impl Gen {
         if let Some(t) = pinned.filter(|t| !is_dyn(t)).filter(|t| unnamed(t) != *t || is_mark(t, "closure") || is_mark(t, "fnitem")) {
             return self.object(&s, &t, &con("dyn Any"));
         }
+        if have == want {
+            return s;
+        }
         if is_con(&want, "Iter") && !self.std_args.contains(&e.id) && !payload(&want).get(1).is_some_and(|x| is_con(x, "boxed")) {
             self.refuse_unseen(&have, "impl Iterator", e.line); // it goes behind an `impl Iterator`
         }
