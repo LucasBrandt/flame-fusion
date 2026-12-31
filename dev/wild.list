@@ -151,6 +151,13 @@
 #   So two spare ones. bibtex: doi2bib, bibelot (network), bibtex-formatter (too long). assembler: capsule-identity (a crate few know), asm6502,
 #     fox32asm, ggbasm (too long)
 # kmeansn gets the first command of its README, with the file of that name in examples/.
+#
+# The first score, on 2026-12-30 with Verneuil as it was at 22a358dc and nothing fixed: std 10 of 10 right; crates 7 of 10 right, 3 rejected; none
+# wrong, none refused while running. Every step of it ran in the sandbox. The three:
+#   gempost              rejected  the macro crate pest_derive 2.7.6: unsupported item starting with `*`, in pest_generator
+#   sunrise              rejected  macro `relative_eq!` is not supported (of the crate approx)
+#   csv2bibtex           rejected  expected identifier, found `)`, in biblatex 0.6.1
+# Next to native: connect-mnk 64 s for 9 s; all others at most 1.2 s, starting up included.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8

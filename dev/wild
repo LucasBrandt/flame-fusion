@@ -8,7 +8,7 @@
 # After the downloads, which run nothing, each step has a sandbox of its own, without any network (tests/sandbox.rb): cargo's build,
 # Verneuil's, which runs macros and build scripts, and every run of a program, which may write in its package and in a directory for
 # temporary files. Still, the list is of programs that somebody has read, so a repository that is not exactly at that commit, or was
-# changed since, is refused. Not part of dev/land; dev/wild.scores has the last score of all of them.
+# changed since, is refused. Not part of dev/land; dev/wild.scores has the last score of each.
 require_relative "../tests/sandbox"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
@@ -175,12 +175,19 @@ if $PROGRAM_NAME == __FILE__
   names = ARGV.empty? ? list.keys : ARGV
   names.map { |n| list.fetch(n)["repo"] }.uniq.each { |repo| source(repo, list.values.find { |i| i["repo"] == repo }["commit"]) }
   mine = names.map { |n| Thread.new { [n, *Slots.hold { check(n, list[n]) }] } }.map(&:value)
-  lines = mine.map do |name, how, why, said|
+  mine.each do |name, how, why, said|
     puts format("%-32s %-6s %-8s %s", name, list[name]["kind"] || "std", how, why.gsub(%r{/\S*/(?=\w)}, ""))[0, 260]
     puts said.lines.first(25).map { |l| "    #{l[0, 240]}" } if verbose
-    format("%-32s %-6s %s", name, list[name]["kind"] || "std", how)
   end
-  total = mine.group_by { |n, *| "#{"batch #{list[n]["batch"]}, " if list[n]["batch"]}#{list[n]["kind"] || "std"}" }.map { |kind, all| "#{kind}: #{all.count { |a| a[1] == "pass" }} of #{all.size} pass, #{all.count { |a| a[1] == "rejected" }} rejected, #{all.count { |a| a[1] == "wrong" }} wrong#{", #{all.count { |a| a[1] == "not run" }} NOT RUN" if all.any? { |a| a[1] == "not run" }}" }
-  puts total
-  File.write(File.join(__dir__, "wild.scores"), [*total.map { |t| "# #{t}" }, *lines].join("\n") + "\n") if ARGV.empty?
+  total = lambda do |all|
+    all.group_by { |n, *| "#{"batch #{list[n]["batch"]}, " if list[n]["batch"]}#{list[n]["kind"] || "std"}" }.map do |kind, some|
+      count = ->(how) { some.count { |s| s[1] == how } }
+      "#{kind}: #{count["pass"]} of #{some.size} pass, #{count["rejected"]} rejected, #{count["wrong"]} wrong#{", #{count["not run"]} NOT RUN" if count["not run"] > 0}"
+    end
+  end
+  puts total[mine]
+  scores = File.join(__dir__, "wild.scores")
+  known = File.readlines(scores, chomp: true).grep_v(/^#/).to_h { |l| l.split(" ", 3).values_at(0, 2) }.merge(mine.to_h { |name, how, *| [name, how] })
+  all = list.keys.filter_map { |name| [name, known[name]] if known[name] }
+  File.write(scores, [*total[all].map { |t| "# #{t}" }, *all.map { |name, how| format("%-32s %-6s %s", name, list[name]["kind"] || "std", how) }].join("\n") + "\n")
 end
