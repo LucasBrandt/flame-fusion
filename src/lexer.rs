@@ -8,7 +8,8 @@ pub const TYPED: usize = 4; // it begins what a macro matched as `$t:ty`
 pub const JOINT: usize = 2; // as a `$t:tt` it had an operator right behind it, which procedural macros see wherever it is now
 pub const HIDDEN: usize = 8; // ... or something else
 pub const KIND: usize = 16; // times the number of what kind of fragment it begins: see macros::KINDS
-pub const BLANK: usize = 256; // an empty `$v:vis` came before it: this for each of them
+pub const ENDS: usize = 256; // another fragment that began with the same token as the one it is in ends with it: this for each of them
+pub const BLANK: usize = 4096; // an empty `$v:vis` came before it: this for each of them
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {
@@ -43,6 +44,11 @@ impl Tok {
     // How many empty `$v:vis` came before it?
     pub fn blanks(&self) -> usize {
         self.past / BLANK
+    }
+
+    // How many fragments that `whole` says nothing of end with it?
+    pub fn ends(&self) -> usize {
+        self.past % BLANK / ENDS
     }
 }
 
@@ -346,7 +352,7 @@ impl Lexer<'_> {
                         t.col = col; // the rest of a doc comment
                     }
                 }
-                end = self.pos;
+                end = if self.toks[n].suffix == "///" { 0 } else { self.pos }; // a doc comment has a gap after it, `/** a */b` too
             }
             if self.line > line {
                 if let Some(k) = self.src[from..self.pos].rfind('\n') {

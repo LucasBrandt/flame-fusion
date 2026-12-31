@@ -476,8 +476,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   macros get to see (`macros::EXACT`).
   Known to differ from rustc: the later characters of `+=` and friends have the span of the first;
   `to_string` of a stream nobody touched writes doc comments as `#[doc = ..]`; `{:?}` of a Span makes up
-  its byte range; the None group of a `$v:vis` that begins an item is lost when
-  one `macro_rules!` passes that item to the next as `$i:item`.
+  its byte range.
 - A module in a function (`mod a { .. }`, `#[path = ".."] mod b;`) is walked, and its file read, only when the parser comes to its block and the macros on it
   have run (`Parser::block_items`): macros see `mod b;`. `look_ahead` has read those files once before, since what they mention of std and other crates
   has to be there before anything is parsed. Where a module's files are is a `Place`, whose number the `{` of a walked module carries as its suffix.
@@ -485,6 +484,10 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - `Tok.whole` on the first token of what a macro matched as `$e:expr`, `$t:ty` and so on says how many tokens belong
   to it. Another macro sees all of them as one, and never as the `1` or `i32` that they look like: what kind of fragment it was is in
   `Tok.past` (`macros::KINDS`), and `may_be_given` says which kinds can start which.
+  Of several fragments that begin with the same token `whole` is the longest; where the others end is in `Tok.past` too (`Tok::ends`).
+- Of an expression or statement with attributes rustc keeps tokens that nobody wrote: `#[allow(a)] x` as a `$s:stmt` is `#[allow(a)] #[allow(a)] x` to
+  `stringify!` and to procedural macros, and `#[a] x` in front of a comma is `#[a] x,`. `Parser::echo` has the rules, all of them found by trying.
+- A `$s:stmt` is a statement of its own, with a semicolon after it or without: `Parser::block` puts one there.
 - Which rule of a `macro_rules!` is taken: a fragment that cannot start at a token (`may_start`, rustc's lists) leaves the turn to the next rule; one that
   can has to parse, or that is an error in rustc. While fragments are measured (`Parser::dry`) the parser takes what rustc's parser takes, whether or not it
   means anything (`a + b` and `Some(u8)` are types), and makes nothing of it: `past_path`, `past_path_expr`. `dev/fuzz fragments` after every change there.

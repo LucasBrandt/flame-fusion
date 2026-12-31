@@ -1,0 +1,28 @@
+pub fn f() {}   ||   << << pub >> fn f ( ) { } >> 
+pub(crate) fn f() {}   ||   << << pub ( crate ) >> fn f ( ) { } >> 
+#[a] pub struct S;   ||   << # [ a ] << pub >> struct S ; >> 
+#[a] x,   ||   << # [ a ] x , >> 
+#[a] m!();   ||   << # [ a ] m ! ( ) ; >> 
+#[allow(b)] #[allow(b)] 1   ||   << # [ allow ( b ) ] # [ allow ( b ) ] 1 >> 
+#[allow(b)] x + 1   ||   << # [ allow ( b ) ] x + 1 >> 
+#[allow(b)] #[allow(b)] #[allow(b)] #[allow(b)] 1   ||   << # [ allow ( b ) ] # [ allow ( b ) ] # [ allow ( b ) ] # [ allow ( b ) ] 1 >> 
+#[z] #[allow(b)] #[allow(b)] #[allow(b)] #[allow(b)] 1   ||   << # [ z ] # [ allow ( b ) ] # [ allow ( b ) ] # [ allow ( b ) ] # [ allow ( b ) ] 1 >> 
+1   ||   << 1 >> 
+#[z] 1   ||   << # [ z ] 1 >> 
+a::b (b)   ||   << << a :_ : b >> ( b ) >> 
+a (b)   ||   << << a >> ( b ) >> 
+a::b   ||   << a :_ : b >> 
+a::b (b)   ||   << << a :_ : b >> ( b ) >> 
+a::b (b)   ||   << << a :_ : b >> ( b ) >> 
+a::b (b)   ||   << << a :_ : b >> ( b ) >> 
+a + b.b   ||   << << a + b >> . b >> 
+1.b   ||   << << 1 >> . b >> 
+#[z] a + b   ||   << # [ z ] a + b >> 
+#[z] 1   ||   << # [ z ] 1 >> 
+a + b   ||   << a + b >> 
+1   ||   << 1 >> 
+a + b   ||   << a + b >> 
+1   ||   << 1 >> 
+#[a] 1   ||   << # [ a ] 1 >> 
+a + b (b) (c)   ||   << << a + b >> ( b ) ( c ) >> 
+a (b) (c)   ||   << << a >> ( b ) ( c ) >> 

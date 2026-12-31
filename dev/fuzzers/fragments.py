@@ -1,7 +1,7 @@
 """Which rule of a `macro_rules!` is taken: fragments of every kind, whole, cut short, with anything after them, or passed on by another macro.
 
-Each line prints which rule it was, what the fragment took and which tokens it left. White space is not compared, and neither is what
-rustc makes of an attribute on an expression, whose text has the `;` or `,` after it in rustc.
+Each line prints which rule it was, what the fragment took and which tokens it left. White space counts, but a new line is as good as a
+blank: where rustc breaks a line that got too long is not what this is about.
 """
 import random
 
@@ -57,7 +57,12 @@ class Fragments:
                    lambda: f"fn({s.many(lambda: s.c('', 'x : ', '_: ') + t(), 2)})" + s.c("", " -> " + t()), lambda: "dyn " + s.bounds(d - 1), lambda: "impl " + s.bounds(d - 1), lambda: "for<'a> fn(&'a u8)", lambda: 'unsafe extern "C" fn()',
                    lambda: f"< {t()} as {s.path(d - 1)}" + s.c(" >::Item", ">::Item<u8>", " > :: Item") + s.c("", s.args(1)), lambda: f"<{t()}>::X", lambda: "m!(a)", lambda: s.path(d) + " + " + s.bounds(d - 1), lambda: "'a + " + s.bounds(d - 1))()
 
+    def attrs(s):
+        one = lambda: s.c("#[a]", "#[a]", "#[allow(b)]", "#[allow(b)]", "#[inline]", "#[cfg_attr(b, c)]", "#[rustfmt::skip]", "#[doc = \"d\"]", "/** d */", "#[cfg(b)]", "#[test]", "# [b = 1]")
+        return " ".join(one() for _ in range(s.c(1, 1, 1, 2))) + s.c(" ", " ", "")
+
     def expr(s, d):
+        if d > 0 and s.yes(.08): return s.attrs() + s.expr(d - 1)
         if d <= 0: return s.c("a", "1", "1.0", '"s"', "'c'", "true", "self", "x", "S", "a::b", "-1", "()", "2u8")
         e = lambda: s.expr(d - 1)
         op = [" + ", "-", " * ", " && ", "||", " == ", " < ", " > ", "<<", ">>", " | ", "&", " .. ", "..", "..=", " = ", " += ", " >>= "]
@@ -76,19 +81,19 @@ class Fragments:
     def pat(s, d): return s.c("", "", "", "| ") + " | ".join(s.pat_one(d) for _ in range(s.c(1, 1, 2, 3)))
 
     def stmt(s, d):
-        let = lambda: s.c("", "", "#[a] ") + "let " + s.pat(d - 1) + s.c("", " : " + s.ty(d - 1)) + s.c("", " = " + s.expr(d - 1), " = a else { return }")
-        return s.c(lambda: s.expr(d), lambda: s.expr(d), let, let, lambda: s.item(d), lambda: s.expr(1) + " ;", lambda: ";")()
+        let = lambda: s.c("", "", s.attrs()) + "let " + s.pat(d - 1) + s.c("", " : " + s.ty(d - 1)) + s.c("", " = " + s.expr(d - 1), " = a else { return }")
+        return s.c(lambda: s.expr(d), lambda: s.expr(d), let, let, lambda: s.item(d), lambda: s.expr(1) + " ;", lambda: ";", lambda: s.attrs() + s.expr(d))()
 
     def item(s, d):
         gen = lambda: s.c("", "", "<T>", f"<'a, T: {s.bounds(1)}>", "<const N: usize>", "<T = u8>")
         where = lambda: s.c("", "", "", f" where T: {s.bounds(1)}", f" where {s.ty(1)} : {s.bounds(1)},")
-        lead = s.c("", "", "", "pub ", "pub(crate) ", "#[a] ", "pub (in a::b) ")
+        lead = s.c("", "", "", "pub ", "pub(crate) ", s.attrs(), "pub (in a::b) ")
         return lead + s.c(lambda: s.c("", "const ", "unsafe ", "async ", 'extern "C" ', "const unsafe ") + f"fn f{gen()}({s.many(lambda: s.pat_one(0) + ' : ' + s.ty(1), 2)}){s.c('', ' -> ' + s.ty(1))}{where()} {{ }}", lambda: f"struct S{gen()}" + s.c(" ;", " { }", " { x : u8 }", " ( u8 ) ;", "(pub u8, (u8,));"),
                           lambda: "enum E { A , B(u8), C = 3 }", lambda: f"const X : {s.ty(1)} = {s.expr(1)} ;", lambda: "static mut X : u8 = 1;", lambda: f"type A{gen()} = {s.ty(1)} ;", lambda: f"impl{gen()} {s.path(1)}{s.c('', ' for ' + s.ty(1))}{where()} {{ }}",
                           lambda: s.c("", "unsafe ") + f"trait X{gen()}{s.c('', ' : ' + s.bounds(1))}{where()} {{ }}", lambda: "mod a" + s.c(" ;", " { }"), lambda: "use a::{b, c as d, e::*} ;", lambda: "extern crate a ;", lambda: 'extern "C" { fn f(); }', lambda: "union U { x : u8 }", lambda: "const _ : () = { } ;")()
 
     def fragment(s, kind, d):
-        if kind in ("expr", "expr_2021"): return s.expr(d)
+        if kind in ("expr", "expr_2021"): return s.c("", "", "", "", s.attrs()) + s.expr(d)
         if kind == "pat_param": return s.pat_one(d)
         if kind in ("ty", "path", "pat", "stmt"): return getattr(s, kind)(d)
         if kind == "item": return s.c(s.item(d), s.item(d), "m! { }", "m!( ) ;", "macro_rules! x { () => {} }")
@@ -104,7 +109,7 @@ class Fragments:
         kind = s.c(*KINDS[:7], *KINDS)
         if s.yes(.35): # from one macro to the next
             of = s.c(*KINDS)
-            lead, more = s.c("", "", "", "- ", "& ", "a :: "), " ".join(s.c(*TOKENS) for _ in range(s.c(0, 0, 0, 1, 1, 2, 3)))
+            lead, more = s.c("", "", "", "- ", "& ", "a :: ", s.attrs()), " ".join(s.c(*TOKENS) for _ in range(s.c(0, 0, 0, 1, 1, 2, 3)))
             return f"{{ macro_rules! w {{ ($x:{of}) => {{ m_{kind}!({lead}$x {more}) }} }} w!({s.fragment(of, s.c(0, 1, 1, 2))}) }}"
         out = s.fragment(kind if s.yes(.88) else s.c(*KINDS), s.c(1, 2, 2))
         if s.yes(.75): out += "".join(s.c(" ", " ", "") + s.c(*TOKENS) for _ in range(s.c(1, 1, 1, 2, 3)))
@@ -112,4 +117,4 @@ class Fragments:
 
     def prog(s):
         lines = "".join(f'    println!("{i} {{}}", show({s.call()}));\n' for i in range(80))
-        return f"// edition: {s.edition}\n#![allow(warnings)]\n" + "".join(map(rules, KINDS)) + "fn show(s: &str) -> String { s.split_whitespace().collect() }\nfn main() {\n" + lines + "}\n"
+        return f"// edition: {s.edition}\n#![allow(warnings)]\n" + "".join(map(rules, KINDS)) + "fn show(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(\" \") }\nfn main() {\n" + lines + "}\n"

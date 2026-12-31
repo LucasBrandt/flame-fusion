@@ -5,12 +5,12 @@ use crate::ast::*;
 use crate::expand::{place_of, Place};
 use crate::infer::{is_con, is_fine, is_unit, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
-use crate::lexer::{lex, raw_name, says_dyn, Tok, T};
+use crate::lexer::{lex, raw_name, says_dyn, Tok, KIND, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::lifetimes::{bound_by, Lives};
 use crate::library::{file_names, is_lib_line, library_of, mentions};
-use crate::macros::{given_as, hidden, is_hidden, may_start, Body, MacroDef, Pattern, Proc};
+use crate::macros::{given_as, hidden, is_hidden, may_start, punct, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
 use crate::typename::Lasting;
@@ -1235,7 +1235,7 @@ impl Parser {
         self.toks[self.pos].line
     }
 
-    fn is(&self, s: &str) -> bool {
+    pub fn is(&self, s: &str) -> bool {
         let t = &self.toks[self.pos];
         t.text == s && (t.kind == T::Punct || t.kind == T::Ident)
     }
@@ -2455,6 +2455,8 @@ impl Parser {
             }
             if self.at_lt(0) {
                 self.generic_args();
+            } else if self.is("(") && self.is_at(1, "..") && self.is_at(2, ")") {
+                self.pos += 3; // `T::f(..)`, the type of what the f gives back
             } else if self.is("(") && !is_hidden(&self.toks[self.pos]) {
                 self.fn_ty();
             }
@@ -2478,7 +2480,7 @@ impl Parser {
         }
     }
 
-    fn past_name(&mut self) {
+    pub fn past_name(&mut self) {
         let mut more = !self.eat_given(&["path"]) && !self.eat("_");
         if more {
             self.eat("::");
@@ -2513,9 +2515,18 @@ impl Parser {
     }
 
     // One that no `+` can belong to: behind an `as`, `&`, `*` or `->`.
+    // What comes after `as` or `->` has no `+` that is not in brackets.
+    fn ty_of_cast(&mut self) -> Ty {
+        if self.dry && self.kind() == T::Life && given_as(&self.toks[self.pos]) != "ty" {
+            self.pos += 1;
+            return unit();
+        }
+        self.ty_alone()
+    }
+
     pub fn ty_alone(&mut self) -> Ty {
         let start = self.pos;
-        if self.dry && self.kind() == T::Life {
+        if self.dry && self.kind() == T::Life && given_as(&self.toks[start]) != "ty" {
             self.bounds(); // `'a + Tr`
             return unit();
         }
@@ -2681,7 +2692,7 @@ impl Parser {
             return self.ty_alone();
         }
         if self.eat("&") {
-            if self.kind() == T::Life {
+            if self.kind() == T::Life && given_as(&self.toks[self.pos]) != "ty" {
                 self.pos += 1;
             }
             if self.eat("mut") {
@@ -2931,7 +2942,7 @@ impl Parser {
             }
             self.eat(",");
         }
-        let ret = if self.eat("->") { self.ty_alone() } else { unit() };
+        let ret = if self.eat("->") { self.ty_of_cast() } else { unit() };
         self.lives.more = more;
         Ty::Fn(ps, Box::new(ret))
     }
@@ -2989,7 +3000,7 @@ impl Parser {
 
     fn pat_ends(&self) -> bool {
         if self.dry {
-            return !self.may_begin("range");
+            return !self.may_begin("range") || self.is("const") && !self.is_at(1, "{");
         }
         // What a macro is given ends without any of these.
         self.toks[self.pos].text.is_empty() || ["=>", ")", "]", "}", ",", "if", "|", "=", ":"].iter().any(|s| self.is(s))
@@ -3016,6 +3027,9 @@ impl Parser {
         if self.dry && self.eat_given(&["expr", "number", "literal", "path"]) {
             return self.pat_after(line, given);
         }
+        if self.dry && self.eat("!") {
+            return self.mkpat(line, PatKind::Wild);
+        }
         if self.is("&&") {
             self.split(self.pos, 1);
             self.pos += 1;
@@ -3023,7 +3037,9 @@ impl Parser {
             return self.mkpat(line, PatKind::Ref(Box::new(inner)));
         }
         if self.eat("&") {
-            self.eat("mut");
+            if given_as(&self.toks[self.pos]) != "pat" {
+                self.eat("mut");
+            }
             let inner = self.pat_one();
             return self.mkpat(line, PatKind::Ref(Box::new(inner)));
         }
@@ -3093,6 +3109,10 @@ impl Parser {
                 gens = self.generic_args();
                 continue;
             }
+            if self.dry && self.is("(") {
+                self.fn_ty(); // `A::(u8)`
+                continue;
+            }
             let s = self.ident();
             segs.push(s);
         }
@@ -3101,6 +3121,9 @@ impl Parser {
                 self.pat_one();
             }
             return self.mkpat(line, PatKind::Wild);
+        }
+        if self.dry && self.is("!") {
+            return self.pat_after(line, true); // `a::b!(c)`
         }
         let canon = if self.is("{") { self.canon(&segs) } else { self.canon_value(&segs) };
         if self.eat("(") {
@@ -3205,6 +3228,18 @@ impl Parser {
             if self.eat(";") {
                 loose = false;
                 continue;
+            }
+            if self.toks[self.pos].past >= KIND && given_as(&self.toks[self.pos]) == "stmt" {
+                // A `$s:stmt` is over where it is over, with a semicolon or without.
+                let end = self.given_end(self.pos);
+                if self.dry {
+                    self.pos = end;
+                    continue;
+                }
+                if !self.is_at(end - self.pos, ";") && !self.is_at(end - self.pos, "}") {
+                    let line = self.line();
+                    self.toks.insert(end, punct(";", line));
+                }
             }
             if self.is("#") {
                 let here = self.pos;
@@ -3332,10 +3367,13 @@ impl Parser {
     }
 
     // At an expression that ends with its last brace, where a statement or a match arm can?
-    fn at_blocky(&self) -> bool {
+    pub fn at_blocky(&self) -> bool {
         let mut at = self.pos;
         while self.toks[at].text == "(" && self.toks[at].suffix == "~" {
             at += 1; // `$e`, which was given an `if`
+            while self.toks[at].text == "#" && self.toks[at + 1].text == "[" {
+                at = group_end(&self.toks, at + 1);
+            }
         }
         match self.toks[at].text.as_str() {
             "if" | "match" | "while" | "loop" | "for" | "{" | "unsafe" => true,
@@ -3358,23 +3396,30 @@ impl Parser {
         !is(end, ".") && !is(end, "?")
     }
 
+    // Steps over the `$e:expr` here. Is it an `if`, a `loop` or so, and nothing else?
+    fn given_block(&mut self) -> bool {
+        let start = self.pos;
+        self.eat_given(&["expr"]);
+        let end = std::mem::replace(&mut self.pos, start);
+        while self.is("(") && is_hidden(&self.toks[self.pos]) {
+            self.pos += 1;
+        }
+        let inside = self.pos;
+        let past = std::mem::replace(&mut self.toks[inside].past, 0);
+        self.attrs();
+        let e = self.primary();
+        self.toks[inside].past = past;
+        let only = block_like(&e) && (self.pos == end || is_hidden(&self.toks[self.pos]));
+        self.pos = end;
+        only
+    }
+
     pub fn stmt_expr(&mut self) -> Expr {
         self.stmt_at = self.pos;
         if self.dry && self.at_blocky() && given_as(&self.toks[self.pos]) == "expr" {
             // Is there more to it than an `if` or `loop`? Then it is an operand here.
-            let start = self.pos;
-            self.eat_given(&["expr"]);
-            let end = std::mem::replace(&mut self.pos, start);
-            while self.is("(") && is_hidden(&self.toks[self.pos]) {
-                self.pos += 1;
-            }
-            let inside = self.pos;
-            let past = std::mem::replace(&mut self.toks[inside].past, 0);
-            let e = self.primary();
-            self.toks[inside].past = past;
-            let only = self.pos == end || is_hidden(&self.toks[self.pos]);
-            self.pos = end;
-            if only && !self.is(".") && !self.is("?") {
+            let e = self.mk(self.line(), ExprKind::Tuple(Vec::new()));
+            if self.given_block() && !self.is(".") && !self.is("?") {
                 return e;
             }
             let p = self.postfix(e);
@@ -3400,13 +3445,19 @@ impl Parser {
     pub fn expr(&mut self) -> Expr {
         let line = self.line();
         let first = self.here();
+        let top = self.dry && self.pos == self.stmt_at;
         if first == ".." || first == "..=" {
             let incl = first == "..=";
             self.pos += 1;
-            let hi = self.range_end();
+            let hi = self.range_end(top);
             return self.mk(line, ExprKind::Range(None, hi, incl));
         }
         let lhs = self.binary(1);
+        if top && (self.is("..") || self.is("..=")) {
+            self.pos += 1;
+            self.range_end(true);
+            return lhs;
+        }
         self.expr_from(line, lhs)
     }
 
@@ -3421,7 +3472,7 @@ impl Parser {
             if t.text == ".." || t.text == "..=" {
                 let incl = t.text == "..=";
                 self.pos += 1;
-                let hi = self.range_end();
+                let hi = self.range_end(false);
                 return self.mk(line, ExprKind::Range(Some(boxed(lhs)), hi, incl));
             }
             let op = t.text.clone();
@@ -3482,7 +3533,8 @@ impl Parser {
         self.mkpat(line, kind)
     }
 
-    fn range_end(&mut self) -> Option<Box<Expr>> {
+    // `top`: the range is a statement, and that one is over after `a..{ b }`.
+    fn range_end(&mut self, top: bool) -> Option<Box<Expr>> {
         if self.dry && !self.may_begin("any") {
             return None;
         }
@@ -3490,10 +3542,24 @@ impl Parser {
         if stop || (self.is("{") && self.no_struct) {
             return None;
         }
+        if top {
+            self.stmt_at = self.pos;
+        }
+        if top && self.at_blocky() {
+            let e = self.primary();
+            if !self.is(".") && !self.is("?") {
+                return Some(boxed(e));
+            }
+            let e = self.postfix(e);
+            return Some(boxed(self.binary_rest(e, 1)));
+        }
         Some(boxed(self.binary(1)))
     }
 
     fn binary(&mut self, min: usize) -> Expr {
+        if self.dry && (self.is("..") || self.is("..=")) {
+            return self.expr(); // no operator goes on from there: `a..(..) + 1`
+        }
         let lhs = self.unary();
         self.binary_rest(lhs, min)
     }
@@ -3505,7 +3571,7 @@ impl Parser {
             if t.kind == T::Ident && t.text == "as" {
                 let line = self.line();
                 self.pos += 1;
-                let t = self.ty_alone();
+                let t = self.ty_of_cast();
                 lhs = self.mk(line, ExprKind::Cast(boxed(lhs), t));
                 continue;
             }
@@ -3533,7 +3599,7 @@ impl Parser {
         let mut e = self.prefixed();
         while self.is("as") {
             self.pos += 1;
-            let t = self.ty_alone();
+            let t = self.ty_of_cast();
             e = self.mk(line, ExprKind::Cast(boxed(e), t));
         }
         e
@@ -3566,7 +3632,7 @@ impl Parser {
         }
     }
 
-    fn prefixed(&mut self) -> Expr {
+    pub fn prefixed(&mut self) -> Expr {
         let at = self.pos;
         let e = self.prefixed_expr();
         if !self.prog.places.contains_key(&e.id) {
@@ -3618,7 +3684,14 @@ impl Parser {
     fn primary_after(&mut self) -> Expr {
         let at = self.pos;
         // To rustc's parser `!if a { b } [c]` is over at the brace where a statement starts, and in no other place.
-        let starts = self.dry && self.stmt_at < at && self.toks[at].text != "(" && self.toks[self.stmt_at..at].iter().all(|t| ["!", "-", "*", "&", "&&", "mut", "raw", "const"].contains(&t.text.as_str()));
+        let starts = self.dry && self.stmt_at < at && (self.toks[at].text != "(" || is_hidden(&self.toks[at])) && self.toks[self.stmt_at..at].iter().all(|t| ["!", "-", "*", "&", "&&", "mut", "raw", "const"].contains(&t.text.as_str()));
+        if starts && (given_as(&self.toks[at]) == "block" || given_as(&self.toks[at]) == "expr" && self.at_blocky() && self.given_block()) {
+            self.pos = self.given_end(at);
+            if self.is("(") || self.is("[") {
+                return self.mk(self.line(), ExprKind::Tuple(Vec::new()));
+            }
+        }
+        self.pos = at;
         let e = self.primary();
         if starts && block_like(&e) && (self.is("(") || self.is("[")) {
             return e;
@@ -3831,7 +3904,13 @@ impl Parser {
                     continue;
                 }
                 let mut gens = Vec::new();
-                if self.eat("::") {
+                if self.dry && self.is("::") && !self.at_lt(1) {
+                    if !self.is_at(1, "(") {
+                        return self.mk(line, ExprKind::Field(boxed(e), name)); // over in front of it
+                    }
+                    self.pos += 1;
+                    self.fn_ty();
+                } else if self.eat("::") {
                     gens = self.generic_args();
                 }
                 if self.eat("(") {
@@ -3949,7 +4028,7 @@ impl Parser {
         e
     }
 
-    fn primary(&mut self) -> Expr {
+    pub fn primary(&mut self) -> Expr {
         let line = self.line();
         if self.dry && self.eat_given(&["expr", "number", "literal", "block"]) {
             return self.mk(line, ExprKind::Tuple(Vec::new()));
@@ -4042,10 +4121,11 @@ impl Parser {
         }
         if self.is("(") {
             let start = (self.toks[self.pos].line, self.toks[self.pos].col);
+            let given = is_hidden(&self.toks[self.pos]); // the comma of an `$e:expr` says nothing, see Parser::echo
             self.pos += 1;
             let mut items = self.args(")");
             // What a `#[cfg]` took out still made it a tuple.
-            let comma = self.toks[self.pos - 2].text == "," || self.skipped > 0;
+            let comma = self.toks[self.pos - 2].text == "," && !given || self.skipped > 0;
             if items.len() == 1 && !comma {
                 // Parentheses that nobody wrote are nowhere.
                 if start.1 > 0 {
@@ -4144,6 +4224,9 @@ impl Parser {
                 }
                 let pat = self.pat();
                 let guard = if self.eat("if") { Some(self.expr()) } else { None };
+                if self.dry && (self.eat(",") || self.is("}")) {
+                    continue; // rustc's parser takes `match x { ! }`, and any other pattern there
+                }
                 self.expect("=>");
                 let body = self.stmt_expr();
                 self.eat(",");
@@ -4183,7 +4266,7 @@ impl Parser {
             return self.mk(line, ExprKind::Continue(target));
         }
         if self.eat("return") {
-            let v = self.jump_value();
+            let v = if self.is("{") { Some(boxed(self.expr())) } else { self.jump_value() }; // also in `while return {} {}`
             return self.mk(line, ExprKind::Return(v));
         }
         if self.eat("true") {
@@ -4299,6 +4382,12 @@ impl Parser {
                     of = n;
                     owner_gens = args;
                 }
+            }
+            if self.dry {
+                self.expect_gt();
+                self.expect("::");
+                self.past_name();
+                return self.mk(line, ExprKind::Tuple(Vec::new()));
             }
             self.expect_gt();
             self.expect("::");

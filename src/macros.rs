@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::ast::die;
 use crate::bridge::ProcKind;
-use crate::lexer::{Tok, BLANK, GIVEN, HIDDEN, JOINT, KIND, TYPED, T};
+use crate::lexer::{Tok, BLANK, ENDS, GIVEN, HIDDEN, JOINT, KIND, TYPED, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 use crate::tokens::text_of;
@@ -92,6 +92,16 @@ struct Part {
     apart: bool, // whatever came after it, there is a gap now
     marked: bool, // see Tok.whole
     given: usize, // GIVEN, TYPED or nothing, and BLANK
+    echo: Echo,
+}
+
+// See Parser::echo.
+#[derive(Clone, Copy, Debug, Default)]
+struct Echo {
+    from: usize, // the attributes that are there twice
+    to: usize,
+    more: bool, // the token after it belongs to it
+    flat: usize, // another fragment there is none any more, now that it has attributes; and they are lost on a `;`
 }
 
 // A fragment of several tokens that has to stay one operand, or one type, where it lands.
@@ -114,12 +124,12 @@ struct Match {
 const KINDS: [&str; 11] = ["expr", "ty", "path", "pat", "stmt", "item", "block", "meta", "vis", "number", "literal"];
 
 pub fn given_as(t: &Tok) -> &str {
-    let n = t.past % BLANK / KIND;
+    let n = t.past % ENDS / KIND;
     if n == 0 { "" } else { KINDS[n - 1] }
 }
 
 fn has_kind(t: &Tok) -> bool {
-    t.past % BLANK >= KIND
+    t.past % ENDS >= KIND
 }
 
 fn as_given(kind: &str) -> usize {
@@ -216,6 +226,28 @@ pub fn may_start(kind: &str, t: &Tok, edition: usize) -> bool {
 pub fn caller(name: &Tok, bang: &Tok) -> Tok {
     let from = if bang.mark == name.mark { name } else { bang };
     Tok { line: from.line, col: from.col, ..name.clone() }
+}
+
+// The attributes that are rustc's own, apart from those that begin with `rustc_`. (`derive`, `test` and `cfg_attr` are something else.)
+const KNOWN: [&str; 87] = [
+    "allow", "allow_internal_unsafe", "allow_internal_unstable", "automatically_derived", "cfg", "cfi_encoding", "cold", "collapse_debuginfo",
+    "compiler_builtins", "const_continue", "coroutine", "coverage", "crate_name", "crate_type", "custom_mir", "debugger_visualizer",
+    "default_lib_allocator", "deny", "deprecated", "doc", "expect", "export_name", "export_stable", "feature", "ffi_const", "ffi_pure", "forbid",
+    "force_target_feature", "fundamental", "ignore", "inline", "instruction_set", "instrument_fn", "lang", "link", "link_name", "link_ordinal",
+    "link_section", "linkage", "loop_match", "macro_escape", "macro_export", "macro_use", "marker", "may_dangle", "move_size_limit",
+    "must_not_suspend", "must_use", "naked", "needs_allocator", "needs_panic_runtime", "no_builtins", "no_core", "no_implicit_prelude", "no_link",
+    "no_main", "no_mangle", "no_std", "non_exhaustive", "optimize", "panic_handler", "panic_runtime", "patchable_function_entry", "path",
+    "pattern_complexity_limit", "pin_v2", "prelude_import", "proc_macro", "proc_macro_attribute", "proc_macro_derive", "profiler_runtime",
+    "recursion_limit", "reexport_test_harness_main", "register_tool", "repr", "sanitize", "should_panic", "stable", "target_feature", "thread_local",
+    "track_caller", "type_length_limit", "unstable", "unstable_feature_bound", "used", "warn", "windows_subsystem",
+];
+
+// Does rustc keep no tokens because of the attribute that begins so?
+fn is_known(name: &Tok, rest: &[Tok]) -> bool {
+    if name.text == "unsafe" && is(&rest[0], "(") {
+        return is_known(&rest[1], &rest[2..]);
+    }
+    !is(&rest[0], "::") && (KNOWN.contains(&name.text.as_str()) || name.text.starts_with("rustc_"))
 }
 
 // Whose words something is: rustc's `SyntaxContext`, and what `Span::to` makes of two of them. A program with crates of several
@@ -670,8 +702,16 @@ impl Parser {
                     } else {
                         0
                     };
+                    let echo = if marked && is(&self.toks[at], "#") {
+                        self.echo(kind, at, end)
+                    } else if kind == "literal" && is_hidden(&self.toks[at]) && is(&self.toks[at + 1], "#") {
+                        self.echo(kind, at + 1, end)
+                    } else {
+                        Echo::default()
+                    };
+                    let (tight, last) = if echo.more { (!self.toks[end].gap && joins(&self.toks[end + 1]), end + 1) } else { (tight, end) };
                     let given = past + as_given(if kind.starts_with("expr") && self.is_number(at, end) { "number" } else { kind });
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given });
+                    vars[*slot] = Bound::One(Part { from: if echo.flat > 0 && is(&self.toks[echo.flat], ";") { echo.flat } else { at }, end: last, whole, tight, apart: kind != "tt", marked, given, echo });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -721,8 +761,99 @@ impl Parser {
         Some(Match { end: at, vars })
     }
 
+    // Past the attributes at `at`, but not those of another fragment that comes after them.
+    fn own_attrs(&self, at: usize) -> usize {
+        let mut k = at;
+        while is(&self.toks[k], "#") && (k == at || !has_kind(&self.toks[k])) && is(&self.toks[k + 1], "[") {
+            k = group_end(&self.toks, k + 1);
+        }
+        k
+    }
+
+    // rustc keeps the tokens of an expression that has attributes, and at times others than it was written with: `stringify!` and
+    // procedural macros get to see those. If it knows all of the attributes, what a `$s:stmt` was given has them twice, and if not, the
+    // comma or semicolon after it belongs to it. Neither if they are those of a part: `#[a] x + 1`.
+    fn echo(&mut self, kind: &str, at: usize, end: usize) -> Echo {
+        let none = Echo::default();
+        let stmt = kind == "stmt";
+        if !stmt && kind != "literal" && !kind.starts_with("expr") || given_as(&self.toks[at]) == "item" {
+            return none;
+        }
+        let k = self.own_attrs(at);
+        let mut known = true;
+        let mut i = at;
+        while i < k {
+            known = known && is_known(&self.toks[i + 2], &self.toks[i + 3..]);
+            i = group_end(&self.toks, i + 1);
+        }
+        if kind == "literal" {
+            return if known { Echo { from: at, to: k, ..none } } else { none }; // it was an `$e:expr`
+        }
+        if stmt && given_as(&self.toks[at]) == "stmt" {
+            let out = self.echo_inside(at);
+            return Echo { more: false, ..out };
+        }
+        if stmt && given_as(&self.toks[k]) == "stmt" {
+            let out = if is(&self.toks[k], "#") { self.echo_inside(k) } else { none };
+            return Echo { flat: k, ..out };
+        }
+        if ["expr", "number", "item"].contains(&given_as(&self.toks[k])) && self.given_end(k) == end {
+            return Echo { flat: k, ..none }; // its tokens are kept already
+        }
+        if stmt && (is(&self.toks[k], ";") || self.toks[k].text == "let" || item_at(&self.toks, visibility(&self.toks, k).1).is_some()) {
+            return none;
+        }
+        let t = &self.toks[k];
+        let path = stmt && if has_kind(t) { given_as(t) == "path" } else { (t.kind == T::Ident || is(t, "::")) && may_start("path", t, self.mods.edition_of(t)) };
+        self.pos = k;
+        self.stmt_at = if stmt { k } else { usize::MAX };
+        let mut call = false;
+        if path {
+            self.eat("::");
+            self.past_name();
+            call = is(&self.toks[self.pos], "!");
+        }
+        self.pos = k;
+        if stmt && self.at_blocky() && given_as(&self.toks[k]) == "" {
+            self.primary();
+            if self.is(".") || self.is("?") {
+                self.pos = k;
+                self.prefixed();
+            }
+        } else if !(path && self.ends_with_braces()) {
+            self.prefixed();
+        } else if group_end(&self.toks, self.toks[k..].iter().position(|t| is(t, "{")).map_or(k, |n| k + n)) == end {
+            self.pos = end;
+        }
+        if self.pos < end {
+            return none;
+        }
+        let next = &self.toks[end];
+        if known {
+            return if stmt { Echo { from: at, to: k, ..none } } else { none };
+        }
+        Echo { more: if path { call && is(next, ";") } else { is(next, ",") || stmt && is(next, ";") }, ..none }
+    }
+
+    // The same for the `$s:stmt` at `at`, which is over where it is over, whatever comes next.
+    fn echo_inside(&mut self, at: usize) -> Echo {
+        let end = self.given_end(at);
+        let rest = self.toks.split_off(end);
+        self.toks.push(Tok::default());
+        self.toks[at].past -= as_given("stmt");
+        let out = self.echo("stmt", at, end);
+        self.toks[at].past += as_given("stmt");
+        self.toks.truncate(end);
+        self.toks.extend(rest);
+        out
+    }
+
     // Is this expression a literal and nothing else?
     fn is_number(&self, from: usize, end: usize) -> bool {
+        let mut from = from;
+        while is(&self.toks[from], "#") && !has_kind(&self.toks[from]) {
+            from = group_end(&self.toks, from + 1);
+        }
         let t = &self.toks[from];
         if has_kind(&t) {
             return ["number", "literal"].contains(&given_as(t)) && self.given_end(from) == end;
@@ -772,7 +903,7 @@ impl Parser {
     }
 
     // Past what a macro matched.
-    fn given_end(&self, at: usize) -> usize {
+    pub fn given_end(&self, at: usize) -> usize {
         let t = &self.toks[at];
         if t.whole > 0 {
             at + t.whole
@@ -847,6 +978,9 @@ impl Parser {
                     return None;
                 }
                 let next = &self.toks[at + 1];
+                if is_hidden(next) && ["number", "literal"].contains(&given_as(next)) && !is(&self.toks[self.given_end(at + 1) - 3], "-") {
+                    return Some(self.given_end(at + 1)); // `#[a] 1`
+                }
                 if !matches!(next.kind, T::Int | T::Float | T::Str | T::Char) && next.text != "true" && next.text != "false" {
                     die(t.line, &format!("expected a literal, found `{}`", next.text));
                 }
@@ -940,7 +1074,10 @@ impl Parser {
                 if self.eat(";") {
                     return Some(at + 1); // an empty one
                 }
-                self.attrs();
+                self.pos = self.own_attrs(at);
+                if ["item", "stmt"].contains(&given_as(&self.toks[self.pos])) {
+                    return Some(self.given_end(self.pos));
+                }
                 if let Some(it) = item_at(&self.toks, visibility(&self.toks, self.pos).1) {
                     return Some(it.end);
                 }
@@ -1196,12 +1333,13 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     _ => None,
                 };
                 // A procedural macro gets to see every fragment as a group.
-                let shown = dollar.suffix == EXACT && part.whole != Whole::Single && whole != Some(("(", ")"));
+                let one = part.end > part.from && input[part.from].suffix == "~" && input[part.from].text == "(" && group_end(input, part.from) == part.end;
+                let shown = dollar.suffix == EXACT && part.whole != Whole::Single && whole != Some(("(", ")")) && !one;
                 if shown {
                     out.push(shown_only("(", from.line));
                 }
                 // (Another macro may have had it before, and put it in brackets.)
-                let had = part.end > part.from && whole == Some(("(", ")")) && input[part.from].suffix == "~" && input[part.from].text == "(" && group_end(input, part.from) == part.end;
+                let had = one && whole == Some(("(", ")"));
                 let whole = whole.filter(|_| !had);
                 if let Some((open, _)) = whole {
                     out.push(hidden(open, from.line));
@@ -1214,14 +1352,36 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                         out[last].past |= if part.tight { JOINT } else { HIDDEN };
                     }
                     out[last].gap = out[last].gap || part.apart;
+                    if part.echo.flat > 0 {
+                        let at = first + part.echo.flat - part.from;
+                        if is_hidden(&out[at]) && group_end(out, at) == out.len() {
+                            out.pop();
+                            out.remove(at);
+                            out.last_mut().unwrap().gap = true;
+                        }
+                        out[at].whole = 0;
+                    }
+                    if part.echo.to > 0 {
+                        let mut again = input[part.echo.from..part.echo.to].to_vec();
+                        again[0].past %= KIND;
+                        again[0].whole = 0;
+                        let at = first + part.echo.from - part.from;
+                        out[at].whole = 0;
+                        out.splice(at..at, again);
+                    }
                     let mut past = out[first].past % BLANK;
                     if part.marked {
-                        out[first].whole = part.end - part.from;
-                        past %= KIND;
+                        let (had, len) = (out[first].whole, out.len() - first);
+                        out[first].whole = len;
+                        past = past / ENDS * ENDS + past % KIND;
+                        if 0 < had && had < len {
+                            out[first + had - 1].past += ENDS;
+                            past += if had == 1 { ENDS } else { 0 };
+                        }
                     }
                     out[first].past = past | part.given;
                     if whole.is_some() {
-                        out[first - 1].past = part.given % BLANK / KIND * KIND;
+                        out[first - 1].past = part.given % ENDS / KIND * KIND;
                     }
                 } else {
                     blanks.push(first);

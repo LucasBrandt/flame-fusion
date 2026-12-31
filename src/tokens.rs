@@ -1,11 +1,16 @@
 // stringify!: tokens back to text, spaced and wrapped the way rustc's pretty printer does it.
-use crate::lexer::{says_dyn, Tok, BLANK, GIVEN, T};
+use crate::lexer::{says_dyn, Tok, BLANK, ENDS, GIVEN, T};
 use crate::modules::group_end;
 
-pub const KEYWORDS: [&str; 33] = [
+pub const KEYWORDS: [&str; 34] = [
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "for", "if", "impl",
     "in", "let", "loop", "match", "mod", "move", "mut", "ref", "return", "self", "static", "struct", "super", "trait",
-    "true", "type", "unsafe", "use", "while",
+    "true", "type", "unsafe", "use", "where", "while",
+];
+
+// Those that are mostly of no use. (`fn (`, `pub (` and `Self (` get no space, and are in neither list.)
+const MORE_KEYWORDS: [&str; 15] = [
+    "false", "_", "abstract", "become", "box", "do", "final", "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
 ];
 
 pub enum Node {
@@ -22,14 +27,26 @@ pub fn tokens_text(toks: &Vec<Tok>, blanks: usize) -> String {
     let is_shown = |t: &&Tok| !t.suffix.starts_with('~');
     let mut shown: Vec<Tok> = Vec::new();
     let mut before = 0;
+    let mut starts: Vec<usize> = Vec::new(); // how long the fragments are that begin here
+    let mut ends: Vec<usize> = Vec::new(); // where those end that are not the first of these
     for (i, t) in toks.iter().enumerate() {
         before += t.blanks();
+        if t.whole > 0 {
+            starts.push(if t.whole > 1 { toks[i..toks.len().min(i + t.whole)].iter().filter(is_shown).count() } else { 1 });
+        }
         if !is_shown(&t) {
+            if let (true, Some(last)) = (t.ends() > 0, shown.last_mut()) {
+                last.past += t.ends() * ENDS;
+            }
             continue;
         }
-        let whole = if t.whole > 1 { toks[i..toks.len().min(i + t.whole)].iter().filter(is_shown).count() } else { t.whole };
+        let whole = starts.first().copied().unwrap_or(0);
+        ends.extend(starts.drain(..).skip(1).filter(|n| *n < whole).map(|n| shown.len() + n - 1));
         shown.push(Tok { whole, past: t.past % BLANK + before * BLANK, ..t.clone() });
         before = 0;
+    }
+    for at in ends {
+        shown[at].past += ENDS;
     }
     crate::pretty::tokens(&nodes(&shown, before + blanks))
 }
@@ -88,6 +105,7 @@ fn nodes(toks: &Vec<Tok>, blanks: usize) -> Vec<Node> {
             let mut inside = toks[i..i + t.whole].to_vec();
             inside[0].whole = 0;
             inside[0].past %= BLANK;
+            inside[t.whole - 1].past %= ENDS;
             out.push(Node::Fragment(nodes(&inside, 0)));
             i + t.whole
         } else if is(t, "(") || is(t, "[") || is(t, "{") {
@@ -109,6 +127,11 @@ fn nodes(toks: &Vec<Tok>, blanks: usize) -> Vec<Node> {
             }
             i + 1
         };
+        // This is where another one ends that began with the first token there is here.
+        for _ in 0..toks[i - 1].ends() {
+            out = vec![Node::Fragment(out)];
+            fragment = true;
+        }
     }
 }
 
@@ -134,10 +157,10 @@ pub fn spaced(a: &Tok, b: &Tok) -> bool {
     if is(b, ",") || is(b, ";") || is(b, ".") {
         return a.kind == T::Punct && ![")", "]", "}"].contains(&a.text.as_str());
     }
-    if a.kind == T::Ident && is(b, "(") {
-        return a.past & GIVEN > 0 || KEYWORDS.contains(&a.text.as_str());
+    if a.kind == T::Ident && (is(b, "(") || is(b, "!")) {
+        return a.past & GIVEN > 0 || a.raw.is_empty() && (KEYWORDS.contains(&a.text.as_str()) || MORE_KEYWORDS.contains(&a.text.as_str()));
     }
-    !(a.kind == T::Ident && is(b, "!") && a.past & GIVEN == 0 || is(a, "$") && b.kind == T::Ident || is(a, "#") && is(b, "["))
+    !( is(a, "$") && b.kind == T::Ident || is(a, "#") && is(b, "["))
 }
 
 // ---- expressions, as rustc's pretty printer writes them: what `assert!` says did not hold ----

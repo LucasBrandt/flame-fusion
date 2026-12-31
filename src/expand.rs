@@ -8,7 +8,7 @@ use crate::ast::{add_file, die, file_path, note_text, read_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, older_word, Tok, BLANK, GIVEN, T};
-use crate::macros::{caller, punct, settle, shown_only, whole_operand, EXACT};
+use crate::macros::{caller, is_hidden, punct, settle, shown_only, whole_operand, EXACT};
 use crate::modules::{group_end, item_at, off_inside, visibility};
 use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
@@ -220,12 +220,29 @@ fn configured(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> Vec<Tok> {
     out
 }
 
+// Where those end that `Tok.ends` counts and that began at `at`, the longest first.
+fn shorter(toks: &[Tok], at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let end = toks.len().min(at + toks[at].whole);
+    let mut i = at;
+    while i < end {
+        i = if i > at && toks[i].whole > 0 { i + toks[i].whole } else { i + 1 };
+        if i < end {
+            out.extend((0..toks[i - 1].ends()).map(|_| i));
+        }
+    }
+    out.reverse();
+    out
+}
+
 // What a macro was given as `$t:ty` or so is a group, also if it came by way of other macros, and a `$v:vis` that was nothing is one with
 // nothing in it. `end`: so many of those are at the end.
 fn grouped(toks: Vec<Tok>, end: usize) -> Vec<Tok> {
     let mut out: Vec<Tok> = Vec::new();
     let mut open: Vec<usize> = Vec::new(); // where those that are not over yet end
     let empty = |line: usize| [shown_only("(", line), Tok { past: BLANK, ..shown_only(")", line) }];
+    let lengths: Vec<usize> = (0..toks.len()).map(|i| if toks[i].whole > 0 && is_hidden(&toks[i]) { group_end(&toks, i) - i } else { 0 }).collect();
+    let more: Vec<Vec<usize>> = if toks.iter().any(|t| t.ends() > 0) { (0..toks.len()).map(|i| shorter(&toks, i)).collect() } else { Vec::new() };
     for (i, t) in toks.into_iter().enumerate() {
         while open.last() == Some(&i) {
             open.pop();
@@ -238,9 +255,14 @@ fn grouped(toks: Vec<Tok>, end: usize) -> Vec<Tok> {
             out.splice(at..at, empty(t.line));
         }
         let whole = if t.kind == T::Life && t.past & GIVEN > 0 { 1 } else { t.whole };
-        if whole > 0 && !had && !t.suffix.starts_with('~') {
+        // (Its own brackets do if there is no more to it.)
+        if whole > 0 && !had && whole != lengths[i] {
             out.push(shown_only("(", t.line));
             open.push(i + whole);
+        }
+        for end in more.get(i).into_iter().flatten() {
+            out.push(shown_only("(", t.line));
+            open.push(*end);
         }
         out.push(Tok { past: t.past % BLANK + itself as usize * BLANK, ..t });
     }

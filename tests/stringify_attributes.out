@@ -1,0 +1,24 @@
+["#[a] x, ## 1", "#[a] f(1), ## 1", "#[a] x + 1 ## 1", "#[allow(b)] x ## 1", "#[a] x", "#[rustfmt::skip] [1, 2], ## 1", "#[inline] #[a] -1, ## 1"]
+["#[a] x ## 1", "#[a] m!(); ## 1", "#[a] m! { a }; ## 1", "#[a] { x }; ## 1", "#[a] let y = 1 ## 1", "#[a] x.f() ## 1", "#[a] (x).f(); ## 1", "#[a] fn f() {}"]
+["#[allow(b)] #[allow(b)] x", "#[allow(b)] x + 1", "#[allow(b)] #[allow(b)] m!()", "#[allow(b)] #[allow(b)] 1 ## 1", "#[allow(b)] let y = 1", "#[derive(b)] 1; ## 1", "#[doc = r\" d \"] #[doc = r\" d \"] x"]
+["a::b (b)", "- a::b (b)", "a::b (b)", "a::b (b)", "a::b", "#[z] a::b (b), ## 1"]
+["a (b)", "- a (b)", "a (b)", "a (b)", "a", "#[z] a (b), ## 1"]
+["a + b (b)", "a + b.b", "#[z] a + b", "#[z] a + b ## 1", "#[z] a + b (b), ## 1", "#[allow(z)] a + b", "a + b"]
+["1 (b)", "1.b", "#[z] 1", "#[z] 1 ## 1", "#[z] 1 (b), ## 1", "#[allow(z)] 1", "1"]
+["#[allow(b)] #[allow(b)] #[allow(b)] #[allow(b)] 1", "#[z] #[allow(b)] #[allow(b)] #[allow(b)] #[allow(b)] 1", "#[allow(z)] #[allow(b)] #[allow(b)] #[allow(b)] #[allow(b)] 1", "none"]
+["x + 1", "#[z] x + 1", "#[allow(z)] x + 1", "none"]
+[";", ";", ";", "none"]
+["m!();", "#[z] m!();", "m!(); ## "]
+["#[inline] fn f() {}", "#[z] #[inline] fn f() {}", "#[inline] fn f() {} ## "]
+["1", "- 1", "1"]
+["#[inline] #[inline] 2u8", "- #[inline] 2u8", "#[inline] 2u8"]
+["false (a)", "if ! (x) {}", "#[doc = r\" d \"] x", "a::B! (c)", "<T as X>::C", "none", "none", "none", "none", "none", "x.f::<a>()"]
+g(1)
+g(2)
+g(2)
+over
+g(4)
+g(4)
+4 8
+f(3, 1)
+4
