@@ -294,8 +294,9 @@ impl Modules {
     }
 
     // The module `name` inside `m`, made if it is new.
-    pub fn child(&mut self, m: usize, name: &str) -> usize {
-        let name = plain(name);
+    // The module in `m` that is called this.
+    pub fn child(&mut self, m: usize, called: &Tok) -> usize {
+        let name = plain(&called.text);
         if let Some(c) = self.list[m].children.get(name) {
             return *c;
         }
@@ -303,6 +304,8 @@ impl Modules {
         let path = if path.is_empty() { name.to_string() } else { format!("{}::{}", path, name) };
         self.changes(m);
         let c = self.add(m, false, &path);
+        let (around, said) = (self.said_path(m), self.name_said(called));
+        self.list[c].said = if around.is_empty() { said } else { format!("{}::{}", around, said) };
         self.list[m].children.insert(name.to_string(), c);
         c
     }
@@ -432,7 +435,7 @@ impl Modules {
         let name = plain(&toks[it.name].text).to_string();
         match it.kind.as_str() {
             "mod" => {
-                let child = self.child(m, &name);
+                let child = self.child(m, &toks[it.name]);
                 if is(toks, it.name + 1, "{") {
                     self.scan(toks, it.name + 2, it.end - 1, child);
                 }

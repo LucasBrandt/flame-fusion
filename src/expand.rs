@@ -862,9 +862,7 @@ impl Parser {
                 "mod" => {
                     let name = toks[it.name].text.clone();
                     let saved = self.cur;
-                    self.cur = self.mods.child(saved, &name);
-                    let (around, said) = (self.mods.said_path(saved), self.mods.name_said(&toks[it.name]));
-                    self.mods.list[self.cur].said = if around.is_empty() { said } else { format!("{}::{}", around, said) };
+                    self.cur = self.mods.child(saved, &toks[it.name]);
                     let for_miri = attrs.for_miri || self.mods.list[saved].for_miri;
                     self.mods.list[self.cur].for_miri |= for_miri; // (all of this may be walked again, and then no cfg is left)
                     self.mods.list[saved].vis.insert(name.clone(), vis);
@@ -1030,7 +1028,7 @@ impl Parser {
                 }
                 "use" => self.lift_used(toks, it.name, it.end),
                 "mod" if is(toks, it.name + 1, "{") => {
-                    let (mark, inside) = (self.macro_log.len(), self.mods.child(self.cur, &toks[it.name].text));
+                    let (mark, inside) = (self.macro_log.len(), self.mods.child(self.cur, &toks[it.name]));
                     let outer = std::mem::replace(&mut self.cur, inside);
                     self.lift_in_block(toks, it.name + 2, it.end - 1);
                     self.cur = outer;

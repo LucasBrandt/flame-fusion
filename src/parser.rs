@@ -1612,12 +1612,13 @@ impl Parser {
                 self.pos += 1;
             }
         } else if self.eat("mod") {
-            let name = self.ident();
+            let named = self.toks[self.pos].clone();
+            self.ident();
             let place = place_of(&self.toks[self.pos]).unwrap_or(self.place);
             let place = std::mem::replace(&mut self.place, place);
             self.expect("{");
             let saved = self.cur;
-            self.cur = self.mods.child(saved, &name);
+            self.cur = self.mods.child(saved, &named);
             let mark = self.macro_log.len();
             if self.kind() == T::Eof {
                 // Its items follow, in pieces of their own.
