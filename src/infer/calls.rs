@@ -789,6 +789,9 @@ impl Cx {
         let mut map = HashMap::new();
         if !at.in_trait {
             self.matches(&at.self_ty, owner, &mut map);
+            at.trait_args.iter().zip(&at.asked).for_each(|(a, is)| {
+                self.matches(a, is, &mut map);
+            });
             if at.bounds.iter().any(|g| !map.contains_key(&g.name)) {
                 self.settle_map(&at.bounds, &mut map); // `impl<F: Fn() -> T, T> Route for F`
             }
@@ -845,6 +848,13 @@ impl Cx {
             }
         }
         let mut best = best.cloned()?;
+        let more = |g: &Generic| !within(&best.self_ty, &g.name) && best.trait_args.iter().any(|a| within(a, &g.name));
+        if !best.in_trait && !args.is_empty() && best.bounds.iter().any(more) {
+            let mut map = HashMap::new();
+            self.matches(&best.self_ty, owner, &mut map);
+            self.args_fit(&best.trait_name, &best.trait_args, &args, owner, &mut map);
+            best.asked = best.trait_args.iter().map(|a| subst(a, &map)).collect();
+        }
         if best.in_trait && !best.bounds.is_empty() {
             // What the trait's own parameters are, the impl says.
             for i in self.impls.get(&best.trait_name).unwrap_or(&Vec::new()) {

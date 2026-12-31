@@ -596,7 +596,7 @@ impl Cx {
             // `T::VALUE` with a `T: MultipleOf<Second, u32>`
             let by = room.known.iter().find(|(t, b)| *t == owner && self.has_const(&con_name(b), name)).map(|k| k.1.clone());
             let written = &p.canon[p.canon.len() - 2];
-            let by = by.or(if p.owner.is_some() && self.has_const(written, name) { Some(Ty::Con(written.clone(), p.owner_gens.clone())) } else { None });
+            let by = by.or(if p.owner.is_some() && self.has_const(written, name) { Some(self.lower_in(&Ty::Con(written.clone(), p.owner_gens.clone()), room.env)) } else { None });
             match &self.shallow(&owner) {
                 _ if by.is_some() => {}
                 Ty::Param(_) | Ty::Proj(_, _, _) => return Err(Stop::Unknown),
@@ -619,8 +619,8 @@ impl Cx {
                 let v = self.const_vals.get(&at.key).ok_or(if at.in_trait { Stop::Unknown } else { Stop::Clever(e.line) })?;
                 // Once for each type: `T::NUM + 1` asks the types within the type, and whoever asks about one asks about the next.
                 // (Not if it has a closure in it, or a future: how large one is may come out later.)
-                let settled = !self.reading && !matches!(v.kind, ExprKind::Int(_, _)) && is_closed(&owner) && !has_inside(&owner, &|x| is_mark(x, "closure") || is_mark(x, "Future"));
-                let question = if settled { format!("{}|{}{}", at.key, show(&owner), if at.in_trait { at.trait_args.iter().map(|a| format!("|{}", show(a))).collect() } else { String::new() }) } else { String::new() };
+                let settled = !self.reading && at.asked.iter().all(is_closed) && !matches!(v.kind, ExprKind::Int(_, _)) && is_closed(&owner) && !has_inside(&owner, &|x| is_mark(x, "closure") || is_mark(x, "Future"));
+                let question = if settled { format!("{}|{}{}", at.key, show(&owner), at.for_whom()) } else { String::new() };
                 if let (true, Some(v)) = (settled, self.worked_out.borrow().get(&question)) {
                     return Ok(v.clone());
                 }

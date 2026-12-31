@@ -272,7 +272,7 @@ impl Gen {
                 let key = format!("{}::{}", t.name, c.name);
                 self.cx.consts.insert(key.clone(), ty);
                 if let Some(v) = &c.value {
-                    let at = ConstAt { key: key.clone(), trait_name: t.name.clone(), trait_args: Vec::new(), self_ty: unit(), bounds: self.cx.lower_bounds(&t.generics, true), in_trait: true };
+                    let at = ConstAt { key: key.clone(), trait_name: t.name.clone(), trait_args: Vec::new(), asked: Vec::new(), self_ty: unit(), bounds: self.cx.lower_bounds(&t.generics, true), in_trait: true };
                     self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
                     self.cx.const_vals.insert(key, v.clone());
                 }
@@ -338,7 +338,7 @@ impl Gen {
                 n += 1;
             }
             self.cx.consts.insert(key.clone(), ty);
-            let at = ConstAt { key: key.clone(), trait_name: trait_name.clone(), trait_args: targs.clone(), self_ty: self_ty.clone(), bounds: self.cx.lower_bounds(&im.generics, true), in_trait: false };
+            let at = ConstAt { key: key.clone(), trait_name: trait_name.clone(), trait_args: targs.clone(), asked: Vec::new(), self_ty: self_ty.clone(), bounds: self.cx.lower_bounds(&im.generics, true), in_trait: false };
             self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
             if let Some(v) = &c.value {
                 self.cx.const_vals.insert(key, v.clone());
@@ -1379,10 +1379,8 @@ impl Gen {
         if let Some((at, t)) = &owner {
             let plain = con_name(t);
             id = format!("{}|{}", key, show(t));
-            if at.in_trait {
-                // `impl Tr<4> for S` and `impl Tr<5> for S` can each leave it to the trait.
-                id.push_str(&at.trait_args.iter().map(|a| format!("|{}", show(a))).collect::<String>());
-            }
+            // `impl Tr<4> for S` and `impl Tr<5> for S` can each leave it to the trait.
+            id.push_str(&at.for_whom());
             name = format!("{}_{}", self.label(&show(t)).to_uppercase(), last);
             if self.cx.is_user(&plain) && !is_own(t) {
                 self.class_ref(t);

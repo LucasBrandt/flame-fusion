@@ -79,9 +79,17 @@ pub struct ConstAt {
     pub key: String,
     pub trait_name: String,
     pub trait_args: Vec<Ty>,
+    pub asked: Vec<Ty>, // what those are this time, if the type alone does not say it: `impl<T> Kernel<T> for Add`
     pub self_ty: Ty,
     pub bounds: Vec<Generic>,
     pub in_trait: bool, // a default
+}
+
+impl ConstAt {
+    // For which arguments of its trait it is, to tell it from the others of that type.
+    pub fn for_whom(&self) -> String {
+        (if self.in_trait { &self.trait_args } else { &self.asked }).iter().map(|a| format!("|{}", show(a))).collect()
+    }
 }
 
 #[derive(Clone, Debug)]
