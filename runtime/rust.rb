@@ -1031,6 +1031,9 @@ module Rust
     include Cellular
     attr_reader :cell
 
+    # A cell with the guard in it, if this is not one already: what a `&mut` to one is.
+    def self.placed(x) = x.is_a?(Guard) ? Temp.new(x) : x
+
     # `from`: the one that this was made of, by `map`.
     def initialize(cell, from = nil, &release) = (@cell, @from, @release = cell, from, release)
     def v = @cell.v

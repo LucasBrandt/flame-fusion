@@ -1632,7 +1632,7 @@ impl Gen {
         if direct {
             return x.to_string();
         }
-        let x = &if v.is_guard { format!("Rust::Cell.temp({})", x) } else { x.to_string() };
+        let x = &if v.is_guard { format!("Rust::Guard.placed({})", x) } else { x.to_string() };
         let mut parts = Vec::new();
         for s in &v.slots {
             parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, s.how));
