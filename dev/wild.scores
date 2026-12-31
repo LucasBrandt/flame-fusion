@@ -1,7 +1,7 @@
 # crates: 5 of 6 pass, 0 rejected, 0 wrong, 1 NOT RUN
 # std: 14 of 14 pass, 0 rejected, 0 wrong
 # batch 2, std: 9 of 9 pass, 0 rejected, 0 wrong
-# batch 2, crates: 9 of 11 pass, 1 rejected, 0 wrong, 1 NOT RUN
+# batch 2, crates: 10 of 11 pass, 1 rejected, 0 wrong
 # batch 3, std: 10 of 10 pass, 0 rejected, 0 wrong
 # batch 3, crates: 10 of 10 pass, 0 rejected, 0 wrong
 rosetta-24-game-solve            crates not run
@@ -35,7 +35,7 @@ compress-lz77                    std    pass
 tree-mem-sort                    std    pass
 asciimath                        crates pass
 mr-regex                         crates pass
-mazegen                          crates not run
+mazegen                          crates pass
 lambda-rlci                      crates rejected
 microsat                         crates pass
 csv2html                         crates pass
