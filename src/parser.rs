@@ -3003,6 +3003,14 @@ impl Parser {
                     continue;
                 }
             }
+            // `$e;` where e was a call of a macro: that is one like any other.
+            if self.is("(") && is_hidden(&self.toks[self.pos]) {
+                let close = group_end(&self.toks, self.pos) - 1;
+                if self.toks[close + 1].text == ";" && self.macro_at(self.pos + 1).is_some_and(|(_, at)| group_end(&self.toks, at + 1) == close) {
+                    self.toks.remove(close);
+                    self.toks.remove(self.pos);
+                }
+            }
             if let Some((id, at)) = self.macro_at(self.pos) {
                 // In statement position a macro may leave several statements behind.
                 let after = group_end(&self.toks, at + 1);
@@ -4457,7 +4465,12 @@ impl Parser {
                 self.pos -= 1;
                 self.splice(end, body, true);
                 self.no_struct = saved;
-                return self.primary();
+                // Only the first expression of the file counts.
+                let left = self.toks.len() - group_end(&self.toks, self.pos);
+                self.pos += 1;
+                let e = self.expr();
+                self.pos = self.toks.len() - left;
+                return e;
             }
             "cfg_select" => {
                 self.pos -= 1;
