@@ -4050,11 +4050,8 @@ impl Parser {
             return e;
         }
         if kind == T::Float {
-            let single = self.toks[self.pos].suffix == "f32";
-            let mut text = self.advance();
-            if single {
-                text.push_str("f32");
-            }
+            let suffix = self.toks[self.pos].suffix.clone();
+            let text = self.advance() + &suffix;
             return self.mk(line, ExprKind::Float(text));
         }
         if kind == T::Str {

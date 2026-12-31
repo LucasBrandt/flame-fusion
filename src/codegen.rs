@@ -931,7 +931,7 @@ impl Gen {
                 _ => ruby_number(text),
             },
             ExprKind::Float(text) => {
-                let text = ruby_number(&text.replace("f32", ""));
+                let text = ruby_number(text.trim_end_matches("f32").trim_end_matches("f64"));
                 let s = if text.contains('.') { text.clone() } else { text.replace("e", ".0e") };
                 if con_name(&self.ty(e)) != "f32" {
                     return s;

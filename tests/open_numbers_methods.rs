@@ -19,6 +19,7 @@ fn main() {
     let known: i32 = 7;
     println!("{} {}", known.pow(2), known.count_ones());
     println!("{}", 9.0.sqrt());
+    println!("{} {} {}", 16f64.sqrt(), 2.25_f64.sqrt(), 1e4f64.sqrt());
     let f: f64 = 9.0;
     println!("{}", f.sqrt());
     let later = 4;

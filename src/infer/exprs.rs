@@ -64,7 +64,7 @@ impl Cx {
         let want = if self.want.is_some() { self.want.take() } else { None };
         match &e.kind {
             ExprKind::Int(_, suffix) => if suffix.is_empty() { self.fresh_kind('i') } else { con(suffix) },
-            ExprKind::Float(s) => if s.ends_with("f32") { con("f32") } else { self.fresh_kind('f') },
+            ExprKind::Float(s) => ["f32", "f64"].iter().find(|n| s.ends_with(**n)).map(|n| con(n)).unwrap_or_else(|| self.fresh_kind('f')),
             ExprKind::Str(_) => ref_to(con("str")),
             ExprKind::Char(_) => con("char"),
             ExprKind::Bool(_) => con("bool"),
