@@ -827,7 +827,7 @@ impl Cx {
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
             if named == "Ord" {
-                let of = if p.owner.is_some() { Some(ty.clone()) } else { args.first().cloned() }.map(|t| self.own(&t));
+                let of = if p.owner.is_some() { Some(ty.clone()) } else { args.first().cloned() }.map(|t| self.own(&self.resolved(&t)));
                 if let Some(t) = of.filter(|t| self.orders_by_lt(t, &last)) {
                     return self.inst(self.under("Any", &last)[0], Some(t), &p.gens);
                 }

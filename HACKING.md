@@ -636,7 +636,6 @@ Each with a program that shows it. Take one out when it is fixed.
   are there when the table grows: 1 + 3 for the 4th key, 1 + 7 for the 8th, 1 + 14 for the 15th. Here `insert` takes 2 (3 if the key is there),
   `entry(k).or_insert(..)` 4 or 5, `clone` one for each key (std: none), and Ruby's table hashes all of them again at the 9th key instead. A HashSet
   asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
-- `iter.reduce(Ord::max)` on references to a type with a `max` of its own calls that, in rustc the `max` of references, which goes by `<`.
 - Three or more empty `$v:vis` in a row leave other spaces in `stringify!`.
 - A RefCell that `iter().cloned()`, `vec![x; n]`, `resize`, `clone_from` and other functions of std that clone in passing find mutably borrowed
   blames whoever called them, not the line in std (`clone_place` knows those of `clone`, `to_vec`, `extend_from_slice` and `Option::cloned`).
