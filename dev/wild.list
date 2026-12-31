@@ -4,9 +4,9 @@
 #   dir                     a package; or, for a file on its own, `lib` or `main` (put in place of that of `dir`, if both)
 #                           and `edition`
 #   bin                     which binary, if there are several or it is not called what the name here is
-#   tests                   run its tests instead of `main`: lib, main or the name of a file in tests/
+#   tests                   run its tests instead of `main`: lib, main or the name of a file in tests/ (`tests/lib` for one that is called like that)
 #   args, stdin, stdin_file what the program gets; it runs in its package
-#   batch: 2, batch: 3      chosen by the second or the third rule, below
+#   batch: 2, 3 or 4        chosen by the second, third or fourth rule, below
 #   kind: crates            uses crates.io; the rest is std only. dev/wild.locks has versions that were on this machine already,
 #                           read by many, instead of the old ones some of the repositories name
 #
@@ -158,6 +158,12 @@
 #   sunrise              rejected  macro `relative_eq!` is not supported (of the crate approx)
 #   csv2bibtex           rejected  expected identifier, found `)`, in biblatex 0.6.1
 # Next to native: connect-mnk 64 s for 9 s; all others at most 1.2 s, starting up included.
+#
+# The fourth batch, `batch: 4`: forty, twenty std and twenty with crates (the owner of this machine said yes on 2026-12-31). Chosen by numbers only (a licence, the
+# size, the number of tests, which crates), then read, all of each, before it came in here. One is left out only if it is harmful, says something else each time or
+# does not build natively, and the next spare one of that kind takes its place. What is run: a main with input that shows what it does, else the tests,
+# lib if there are any there, or the file in tests/ that has clearly more of them.
+#   morse-codec: its other tests read the keyboard. risp: its main prints a HashMap. datalog: a test of its own ends in panic!() on purpose, so exit 101 is right.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
@@ -587,6 +593,307 @@ test-assembler:
   batch: 3
   repo: luser/rust-test-assembler
   commit: a8e1a2883a46f137301343ad32ccc9da7467b089
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+ct-codecs:
+  batch: 4
+  repo: jedisct1/rust-ct-codecs
+  commit: dccc0295332fcb84ca6214b4d8e806463041903d
+  licence: MIT
+  dir: .
+  tests: lib
+bencode:
+  batch: 4
+  repo: DrBrad/BencodeRust
+  commit: 2ce8c78794d91e1a1b876b269e0766444e2f885a
+  licence: MIT
+  dir: .
+  tests: lib
+calculator:
+  batch: 4
+  repo: pmalmgren/rust-calculator
+  commit: 43d5f57220044a361749cfbf36d409a70544bce3
+  licence: MIT
+  dir: .
+  stdin: "1 + 2 * 3\n(1 + 2) * 3\n2 ^ 3 ^ 2\n-2 ^ 2\n10 - 4 - 3\n100 / 7 / 2\n-(3 + 4) * 2\n2 * -3\n7 / -2\n2 ^ -3\n3 ^ 100\n(1 + 2\n1 +\n)\n2 $ 3\n12 34\n\n9223372036854775807 - 1\nquit\n"
+bdays:
+  batch: 4
+  repo: felipenoris/bdays
+  commit: 656f2014cee6a8285d51eaec2e797ede048dac0d
+  licence: MIT
+  dir: .
+  tests: lib
+rsc8:
+  batch: 4
+  repo: jerryshell/rsc8
+  commit: c3cec7468926b4366ce34f35fdecc28007286822
+  licence: MIT
+  dir: rsc8_core
+  tests: lib
+difflib:
+  batch: 4
+  repo: DimaKudosh/difflib
+  commit: f035fb8e656f27119e23eca9d5b996df14f3885e
+  licence: MIT
+  dir: .
+  tests: tests
+httpdate:
+  batch: 4
+  repo: pyfisch/httpdate
+  commit: 6b44e51cc14940487fca0a12b86efab6ff082f88
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+fast-hilbert:
+  batch: 4
+  repo: becheran/fast-hilbert
+  commit: e48bd241a603d927722dc5dab4a4f53c2c653634
+  licence: MIT
+  dir: .
+  tests: lib
+dalvik:
+  batch: 4
+  repo: MarginResearch/dalvik
+  commit: ce2081c3da2399af432027a59cfe04a62c207dd6
+  licence: Apache-2.0
+  dir: dalvik
+  tests: lib
+dot:
+  batch: 4
+  repo: przygienda/dot-rust
+  commit: 3cff172faee7151105df3b425b4b1f49c5ef8788
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+monkey:
+  batch: 4
+  repo: hatashiro/monkey-rs
+  commit: 2e1370ec9c2fb3711b02e79c4db086864359c892
+  licence: MIT
+  dir: core
+  tests: lib
+rustack:
+  batch: 4
+  repo: msakuta/rustack
+  commit: d30ad97af5af851b9627c34eaf7449fcf3524557
+  licence: MIT
+  dir: .
+  args: ["scripts/fibonacci.txt"]
+lichen:
+  batch: 4
+  repo: viperscape/lichen
+  commit: a12d2d7f8f93ab5d968229af18dfd21a14409967
+  licence: Apache-2.0
+  dir: .
+  tests: unit
+interavl:
+  batch: 4
+  repo: domodwyer/interavl
+  commit: 3032d86be1d1d438073aaa5d988f1c5d5153cb11
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+fuzzt:
+  batch: 4
+  repo: luizvbo/fuzzt
+  commit: e5af243e1fa319bfbec60f689808d344f8778fd8
+  licence: MIT
+  dir: .
+  tests: lib
+morse-codec:
+  batch: 4
+  repo: burumdev/morse-codec
+  commit: b78a65ae2084a045d4e2f8faf1ab4caab9073b70
+  licence: MIT
+  dir: .
+  tests: test-decoding-programmatic
+xmlparser:
+  batch: 4
+  repo: RazrFalcon/xmlparser
+  commit: 2b30c1d29b34f201253196826ef701f9d5af4182
+  licence: Apache-2.0
+  dir: .
+  tests: integration
+tinyjson:
+  batch: 4
+  repo: rhysd/tinyjson
+  commit: 2311a07955cca199c73e84ae95b811994767c923
+  licence: MIT
+  dir: .
+  tests: value
+opis:
+  batch: 4
+  repo: stelar-labs/opis-rs
+  commit: 41a16b189ca9ea424ed6fdff3c2b9e838df4c2d9
+  licence: MIT
+  dir: .
+  tests: lib
+hangeul:
+  batch: 4
+  repo: zaeleus/hangeul
+  commit: 8e234f9ad0133b9e1d548b76582ff9a0070acf1c
+  licence: MIT
+  dir: .
+  args: ["볼빨간사춘기 여보세요 MOMOLAND - 뿜뿜! 독립문, 신라면 한라산 좋다 놓고 읽다 값이 앉아 닭 삶 ㅋㅋ 같이 굳이 해돋이 압류 십리"]
+asm6502:
+  batch: 4
+  repo: bgourlie/asm6502
+  commit: df914023841faeb162c8548db39303158abdfdd5
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+levenshtein-automata:
+  batch: 4
+  repo: quickwit-oss/levenshtein-automata
+  commit: 54fc3b82ed148817f73cc2430d6214aa7b5742ba
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+serde-bencode:
+  batch: 4
+  repo: toby/serde-bencode
+  commit: 8a6983a36d80e58e9dbadce985759773c969fb56
+  licence: MIT
+  dir: .
+  tests: tests
+  kind: crates
+datalog:
+  batch: 4
+  repo: seancribbs/datalog-rust
+  commit: 8d0e764db1a8c55e029ef09bafba0f7296a5a331
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+date-time:
+  batch: 4
+  repo: notquiteamonad/date_time
+  commit: a04fe4b43d1c3c186d0ff3c2ff158eb5e7583548
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+prettydiff:
+  batch: 4
+  repo: oli-obk/prettydiff
+  commit: a8c261d98d4bcbb5c832c925ad1b7dc0b1d23629
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+prometheus-parse:
+  batch: 4
+  repo: djc/prometheus-parse
+  commit: 3f9cd20dc2afba6dd87f8957127b48866e645316
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+eetf:
+  batch: 4
+  repo: sile/eetf
+  commit: f02fb45475b5fa1655d91b52750632a575843546
+  licence: MIT
+  dir: .
+  tests: tests/lib
+  kind: crates
+pointy:
+  batch: 4
+  repo: DougLau/pointy
+  commit: 1e18bf455e606586276b989e2b81ecc9c7959597
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+jlox:
+  batch: 4
+  repo: LukeMathWalker/jlox-rs
+  commit: 9f212f06d397e7594d08cf8d40e02f4615164aee
+  licence: MIT
+  dir: .
+  stdin: "print \"hello \" + \"lox\";\nvar a = 1; var b = 2.5; print a + b * 2 - 3 / 4;\nprint (1 + 2) * -3;\nprint !true == false;\nprint 1 < 2; print 2 <= 2; print 3 > 4;\nfun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }\nprint fib(12);\nfun counter() { var i = 0; fun next() { i = i + 1; return i; } return next; }\nvar c = counter(); c(); c(); print c();\nprint counter; print clock;\nfor (var i = 0; i < 4; i = i + 1) { if (i == 2) print \"two\"; else print i; }\nvar n = 3; while (n > 0) { print n; n = n - 1; }\nprint nil or \"left\"; print 0 and \"right\"; print nil and 1;\n{ var a = \"inner\"; print a; }\nprint a;\nprint undefined_name;\nprint \"a\" - 1;\n\"text\"();\nfib(1, 2);\nvar = 3;\nprint 1 +;\nprint \"never closed;\nprint 0.1 + 0.2; print 1e3; print 100000000000000000000; print 1 / 0;\n#\nprint \"still here\";\n"
+  kind: crates
+brainfuck:
+  batch: 4
+  repo: sunjay/brainfuck
+  commit: 1a7e6127ec581fc53cf0a1b659952d8d8a6cd30d
+  licence: MIT
+  dir: .
+  bin: brainfuck
+  args: ["--debug","examples/hello-world.bf"]
+  kind: crates
+intervals-general:
+  batch: 4
+  repo: electronjoe/intervals-general
+  commit: 92a165702ef75e3596db34abcc422b4a43f9d082
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+assert-json-diff:
+  batch: 4
+  repo: davidpdrsn/assert-json-diff
+  commit: e0f0f88bbf921455de63725d1b4d194099bd332f
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+risp:
+  batch: 4
+  repo: shybyte/risp
+  commit: c15f0171e14e38dd710f34c59bad950f10479998
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+rustyxml:
+  batch: 4
+  repo: Florob/RustyXML
+  commit: d0450dbbf5dbd78598d07a40d94ba4b225dd2b99
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+m3u8:
+  batch: 4
+  repo: rutgersc/m3u8-rs
+  commit: 8df664c7574a4a1b283e6d8543622c5e9842604c
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+logru:
+  batch: 4
+  repo: fatho/logru
+  commit: e1092d81acf376afcb708d94c6632eb628928b67
+  licence: Apache-2.0
+  dir: .
+  tests: lib
+  kind: crates
+puzzle-solver:
+  batch: 4
+  repo: wangds/puzzle-solver
+  commit: ee6bf20aba1a7bb1e517ee8bcbde0af68b4a8abc
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+path-to-regexp:
+  batch: 4
+  repo: ArekMiszcz/path-to-regexp-rust
+  commit: 6025b15f185b4079466cd6bf6fc3bec873adbe7d
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+dimacs:
+  batch: 4
+  repo: Robbepop/dimacs-parser
+  commit: 194ad262de63e22c1185054ba59e95bc41c6151f
   licence: MIT
   dir: .
   tests: lib

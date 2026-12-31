@@ -65,7 +65,7 @@ def package(name, it)
   %w[lib main].each { |f| FileUtils.cp(File.join(from, it[f]), File.join(to, "src", "#{f}.rs")) if it[f] }
   toml = File.join(to, "Cargo.toml")
   File.write(toml, "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\nedition = \"#{it["edition"]}\"\n") unless it["dir"]
-  File.write(toml, "\n[workspace]\n", mode: "a")
+  File.write(toml, "\n[workspace]\n", mode: "a") unless File.read(toml).match?(/^\[workspace\]/) # (whose members are in its own directory)
   raise "a build script" if File.exist?(File.join(to, "build.rs"))
   lock = File.join(LOCKS, "#{name}.lock")
   FileUtils.cp(lock, File.join(to, "Cargo.lock")) if File.exist?(lock)
@@ -78,7 +78,7 @@ def files(dir)
   Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).map { |f| [f, File.join(dir, f)] }.filter_map { |f, at| File.symlink?(at) ? [f, "-> #{File.readlink(at)}"] : File.file?(at) ? [f, File.binread(at)] : nil }.to_h
 end
 
-def target(it) = { nil => it["bin"] ? ["--bin", it["bin"]] : [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t] }
+def target(it) = { nil => it["bin"] ? ["--bin", it["bin"]] : [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t.delete_prefix("tests/")] }
 
 # Runs a command that may write only to these places, and in a new directory for its temporary files.
 def locked(*writes, env: {}, **opts)
