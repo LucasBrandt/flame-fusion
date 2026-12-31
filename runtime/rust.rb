@@ -5335,6 +5335,8 @@ module Rust
     end
 
     def adopt = ::Thread.current.thread_variable_set(:rust, self)
+    # What std has left of it when C ends the thread.
+    def nameless = ThreadHandle.new(nil, @id)
     def id = ThreadId.new(@id)
     def name = @label ? Some[@label] : None
     def deep_dup = self

@@ -1,7 +1,5 @@
-# 300 of 307 pass, 4 rejected, 2 refused while running, 1 wrong of rust-1.101.0
+# 302 of 307 pass, 2 rejected, 2 refused while running, 1 wrong of rust-1.101.0
 adjacent-allocs.rs wrong: exit 101: thread 'main' panicked at pass/adjacent-allocs.rs:16:5: | never saw adjacent stack variables? | note: run with `RUST_BACKTRACE=1` 
-box-custom-alloc-aliasing.rs reject: error: what works with any allocator is not supported in a program that gives a Vec or Box one of its own
-box-custom-alloc.rs reject: error: what works with any allocator is not supported in a program that gives a Vec or Box one of its own
 intrinsics/type-id.rs refuse: exit 1: /target/miri-tests/intrinsics_type-id.rs.rb:in 'Rust::Type#unknown': cannot look at the bytes of `TypeId`: it depends on internals V
 issues/issue-miri-1050-2.rs refuse: exit 1: /target/miri-tests/issues_issue-miri-1050-2.rs.rb:in 'Rust::Ptr#nowhere!': dangling pointer dereference (Rust::Unsupported) | from /
 shims/ctor.rs reject: error: of several functions that run before `main`, or something else in their place, the linker decides what runs when

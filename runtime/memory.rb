@@ -2803,6 +2803,7 @@ module Rust
       ROUNDS.times do
         set = values.select { |k, p| KEYS[k] && !p.is_null }.sort_by(&:first)
         break if set.empty?
+        ThreadHandle.current.nameless.adopt
         set.each do |k, _|
           p = values.delete(k) or next
           KEYS[k]&.call(p)
