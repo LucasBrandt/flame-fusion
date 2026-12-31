@@ -430,8 +430,21 @@ impl Gen {
     }
 
     fn where_it_is(&mut self, e: &Expr) -> Option<String> {
-        match self.exact_ty(e) {
-            Ty::Ref(x) | Ty::RefMut(x) if !matches!(*x, Ty::Ref(_) | Ty::RefMut(_)) => Some(self.expr(e)),
+        let t = self.exact_ty(e);
+        if is_held(&peel(&t)) {
+            // A Box that is an object of its own is the place of what is in it.
+            let mut s = self.hold(e);
+            let mut at = self.own_ty(e);
+            while let Ty::Ref(x) | Ty::RefMut(x) = &at {
+                let next = *x.clone();
+                s = self.step(s, &at);
+                at = next;
+            }
+            return Some(s).filter(|_| is_held(&at) && !is_held(&payload(&at)[0]));
+        }
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) if con_name(&x) == "Box" || matches!(*x, Ty::Ref(_) | Ty::RefMut(_)) => None,
+            Ty::Ref(_) | Ty::RefMut(_) => Some(self.expr(e)),
             Ty::Con(_, _) if self.is_place(e) => Some(format!("{}.cell", self.place(e, false))),
             _ => None,
         }
