@@ -80,6 +80,7 @@ impl Cx {
                 let t = match self.box_from(p) {
                     Some(there) => {
                         let (made, t) = (self.owner_ty(p), self.path(e, &there));
+                        self.unsized_vars.extend(unmark(&made));
                         let f = if is_mark(&t, "fnitem") { peel_one(&t) } else { t.clone() };
                         if let Ty::Fn(_, r) = &f {
                             self.unify(r, &made);

@@ -429,13 +429,18 @@ impl Cx {
     }
 
     // `let r: &dyn Shape = &x;`, where nobody knows yet what x is: something that has a size, and not a `dyn Shape`. So that waits. (rustc's
-    // coerce_unsized does the same for a type that has to be Sized. Of any other it says that it is the trait object: `settle_object`.)
+    // coerce_unsized does the same for a type that has to be Sized. Of any other it says that it is the trait object: `unsized_vars` are such,
+    // and `settle_object` finds the rest.)
     pub(super) fn unify_as(&mut self, want: &Ty, have: &Ty) {
         // (An `Iter` that is wanted itself is anything that can be iterated over; one behind something is a `dyn Iterator`.)
         let vague = matches!(self.root(want), Ty::Con(n, _) if n == "Iter" || n == "Future");
         self.as_object = !vague;
         self.unify(want, have);
         self.as_object = false;
+    }
+
+    fn waits_as(&self, v: usize, t: &Ty) -> bool {
+        self.kinds[v] == 'a' && self.is_unsized_object(t) && !self.unsized_vars.iter().any(|x| matches!(self.root(x), Ty::Var(x) if *x == v))
     }
 
     fn is_unsized_object(&self, t: &Ty) -> bool {
@@ -493,7 +498,7 @@ impl Cx {
             }
             (Ty::Var(x), _) => self.bind_var(*x, &tb),
             (_, Ty::Var(y)) => {
-                if self.as_object && self.kinds[*y] == 'a' && self.is_unsized_object(&ta) { self.objects.push((*y, ta)) } else { self.bind_var(*y, &ta) }
+                if self.as_object && self.waits_as(*y, &ta) { self.objects.push((*y, ta)) } else { self.bind_var(*y, &ta) }
             }
             _ if unmark(&a).is_some() || unmark(&b).is_some() => {
                 match (&a, &b) {

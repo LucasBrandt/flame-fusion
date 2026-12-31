@@ -392,6 +392,7 @@ impl Cx {
         std::mem::swap(&mut self.froms, &mut other.froms);
         std::mem::swap(&mut self.turned, &mut other.turned);
         std::mem::swap(&mut self.objects, &mut other.objects);
+        std::mem::swap(&mut self.unsized_vars, &mut other.unsized_vars);
         std::mem::swap(&mut self.want, &mut other.want);
         std::mem::swap(&mut self.expect, &mut other.expect);
         std::mem::swap(&mut self.res, &mut other.res);
@@ -1335,6 +1336,7 @@ impl Cx {
                         self.done.insert(args[0].id);
                     }
                 }
+                self.unsized_vars.extend(unmark(&made));
                 self.want = Some(made.clone());
                 let t = self.method(e, &args[0], "into", &Vec::new(), &Vec::new());
                 self.want = None;

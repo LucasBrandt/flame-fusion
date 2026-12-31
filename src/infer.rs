@@ -256,6 +256,7 @@ pub struct Cx {
     looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
     froms: Vec<(usize, Vec<usize>, Ty)>, // see `number_froms`: the path, the impls, the number
     objects: Vec<(usize, Ty)>, // variables that something is to become a trait object of, and which: see `unify_as`
+    unsized_vars: Vec<Ty>, // those that may be a trait object themselves: the T of a `Box<T>` that `Box::from` makes
     as_object: bool, // is what is being unified one thing becoming another?
     turned: Vec<(usize, Vec<usize>, Ty, Ty)>, // calls of `into` that several impls of the program could be: the call, the impls, on what, what it gives
     casts: Vec<(Ty, Ty)>, // what `p as *const _` leads from and to
@@ -385,6 +386,7 @@ impl Cx {
         self.froms = Vec::new();
         self.turned = Vec::new();
         self.objects = Vec::new();
+        self.unsized_vars = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();

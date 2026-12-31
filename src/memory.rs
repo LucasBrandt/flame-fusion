@@ -36,7 +36,8 @@ impl Gen {
 
     // Do references to this type have to be cells, because somebody compares or prints addresses?
     pub fn is_placed(&self, t: &Ty) -> bool {
-        self.cx.low && self.kind(t) == Kind::Value && self.found.is_known(&show(&peel(t)))
+        // (A `&Box<dyn Tr>` is the object in the Box, even if a `&mut` to one is a cell: see `replaceable`.)
+        self.cx.low && self.kind(t) == Kind::Value && self.found.is_known(&show(&peel(t))) && !is_boxed_dyn(t)
     }
 
     // Says so. The compiler starts over with this known.
