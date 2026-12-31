@@ -1,0 +1,106 @@
+{ let mut a = c(1); a.clone_from(&busy()) }: HERE:0:82
+{ let mut a = v(); a.clone_from(&v()) }: alloc/src/slice.rs:838:16
+{ let mut a: Vec<C> = vec![]; a.clone_from(&v()) }: core/src/ops/function.rs:166:5
+{ let mut a = vec![c(1)]; a.clone_from(&v()) }: core/src/ops/function.rs:166:5
+{ let mut a = vec![c(1), c(1), c(1)]; a.clone_from(&v()) }: alloc/src/slice.rs:838:16
+{ let mut a = Some(c(1)); a.clone_from(&Some(busy())) }: core/src/option.rs:2288:42
+{ let mut a = None; a.clone_from(&Some(busy())) }: core/src/option.rs:2280:31
+{ let mut a = Some(v()); a.clone_from(&Some(v())) }: alloc/src/slice.rs:838:16
+{ let mut a: Option<Vec<C>> = None; a.clone_from(&Some(v())) }: alloc/src/slice.rs:432:38
+{ let mut a = Box::new(c(1)); a.clone_from(&Box::new(busy())) }: alloc/src/boxed.rs:2262:18
+{ let mut a: Box<[C]> = vec![].into(); a.clone_from(&v().into()) }: alloc/src/slice.rs:432:38
+{ let mut a: Box<[C]> = vec![c(1), c(2)].into(); a.clone_from(&v().into()) }: alloc/src/boxed.rs:2294:18
+{ let mut a = [c(1), c(2)]; a.clone_from(&[c(1), busy()]) }: core/src/array/mod.rs:464:14
+{ let mut a = (c(1), 2); a.clone_from(&(busy(), 2)) }: core/src/clone.rs:236:5
+{ let mut a = VecDeque::from(vec![c(1)]); a.clone_from(&v().into()) }: core/src/ops/function.rs:166:5
+{ let mut a = VecDeque::from(vec![c(1), c(1), c(1)]); a.clone_from(&v().into()) }: core/src/ops/function.rs:166:5
+{ let mut a = LinkedList::from([c(1)]); a.clone_from(&v().into_iter().collect()) }: core/src/ops/function.rs:166:5
+{ let mut a = LinkedList::from([c(1), c(1), c(1)]); a.clone_from(&v().into_iter().collect()) }: alloc/src/collections/linked_list.rs:2303:18
+{ let mut a = HashMap::from([(1, c(1))]); a.clone_from(&HashMap::from([(1, busy())])) }: core/src/clone.rs:236:5
+{ let mut a = BTreeMap::from([(1, c(1))]); a.clone_from(&BTreeMap::from([(1, busy())])) }: alloc/src/collections/btree/map.rs:264:56
+{ let mut a: Result<C, C> = Ok(c(1)); a.clone_from(&Ok(busy())) }: core/src/result.rs:1916:38
+{ let mut a: Result<C, C> = Ok(c(1)); a.clone_from(&Err(busy())) }: core/src/result.rs:1909:29
+{ let mut a = RefCell::new(c(1)); a.clone_from(&RefCell::new(busy())) }: HERE:0:124
+{ let mut a = RefCell::new(vec![c(1)]); a.clone_from(&RefCell::new(v())) }: core/src/ops/function.rs:166:5
+{ let mut a = RefCell::new(vec![c(1), c(1)]); a.clone_from(&RefCell::new(v())) }: alloc/src/slice.rs:838:16
+{ let mut a = S(c(1)); a.clone_from(&S(busy())) }: HERE:0:10
+{ let mut a = vec![S(c(1))]; a.clone_from(&vec![S(busy())]) }: HERE:0:10
+{ let mut a = G(vec![c(1)]); a.clone_from(&G(v())) }: alloc/src/slice.rs:432:38
+{ let mut a = c(1); gen_from(&mut a, &busy()) }: HERE:0:45
+{ let mut a = v(); gen_from(&mut a, &v()) }: alloc/src/slice.rs:838:16
+{ let mut a = OnceCell::from(c(1)); a.clone_from(&OnceCell::from(busy())) }: core/src/cell/once.rs:406:49
+{ let mut a = std::cmp::Reverse(c(1)); a.clone_from(&std::cmp::Reverse(busy())) }: core/src/cmp.rs:745:16
+{ let mut a = [c(1)]; a.clone_from_slice(&[busy()]) }: HERE:0:94
+{ let mut a = [c(1), c(1)]; a[..].clone_from_slice(&v()) }: HERE:0:109
+{ let mut a = [vec![c(1)]]; a[..].clone_from_slice(&[v()]) }: core/src/ops/function.rs:166:5
+{ let mut a = [vec![c(1), c(1)]]; a[..].clone_from_slice(&[v()]) }: alloc/src/slice.rs:838:16
+{ let mut a = v(); a.extend_from_within(..) }: alloc/src/vec/mod.rs:3993:45
+{ let mut a = v(); a.extend_from_within(1..2) }: alloc/src/vec/mod.rs:3993:45
+{ let mut a = vec![v()]; a.extend_from_within(..) }: alloc/src/slice.rs:432:38
+{ let mut a = vec![c(1)]; a.extend_from_slice(&v()) }: core/src/ops/function.rs:166:5
+{ [v(), v()].concat() }: core/src/ops/function.rs:166:5
+{ [vec![v()], vec![v()]].concat() }: alloc/src/slice.rs:432:38
+{ [v(), v()].join(&c(1)) }: core/src/ops/function.rs:166:5
+{ [vec![c(1)], vec![c(1)]].join(&busy()) }: alloc/src/slice.rs:770:29
+{ [vec![c(1)], vec![c(1)]].join(&v()[..]) }: core/src/ops/function.rs:166:5
+{ Rc::<[C]>::from(&v()[..]) }: core/src/ops/function.rs:250:5
+{ Rc::<[Vec<C>]>::from(&[v()][..]) }: alloc/src/slice.rs:432:38
+{ Arc::<[C]>::from(&v()[..]) }: core/src/ops/function.rs:250:5
+{ let r: Rc<[C]> = v()[..].into(); r }: core/src/ops/function.rs:250:5
+{ Box::<[C]>::from(&v()[..]) }: core/src/clone/uninit.rs:45:43
+{ Vec::<C>::from(&v()[..]) }: alloc/src/slice.rs:432:38
+{ Vec::<C>::from(&[busy()]) }: alloc/src/slice.rs:432:38
+{ let mut a: Rc<[C]> = v().into(); let b = a.clone(); Rc::make_mut(&mut a).len() }: core/src/clone/uninit.rs:45:43
+{ let mut a = Rc::new(busy()); let b = a.clone(); Rc::make_mut(&mut a).get_mut().len() }: core/src/clone/uninit.rs:20:33
+{ let mut a = Arc::new(busy()); let b = a.clone(); Arc::make_mut(&mut a).get_mut().len() }: core/src/clone/uninit.rs:20:33
+{ let mut a = Rc::new(v()); let b = a.clone(); Rc::make_mut(&mut a).len() }: alloc/src/slice.rs:432:38
+{ let a = Rc::new(busy()); let b = a.clone(); Rc::unwrap_or_clone(a) }: alloc/src/rcs/rc.rs:2312:56
+{ let a = Arc::new(busy()); let b = a.clone(); Arc::unwrap_or_clone(a) }: alloc/src/rcs/arc.rs:2753:59
+{ let a = busy(); let f = move || a.borrow().len(); f.clone() }: core/src/clone.rs:236:5
+{ let a = v(); let f = move || a.len(); f.clone() }: alloc/src/slice.rs:432:38
+{ let a = (busy(), 1); let f = move || a.0.borrow().len(); f.clone() }: core/src/clone.rs:236:5
+{ let a = S(busy()); let f = move || { let _ = &a; }; f.clone() }: HERE:0:10
+{ let a = (1, busy()); let f = move || { let _ = &a; }; f.clone() }: core/src/clone.rs:236:5
+{ let a = busy(); let f = move || { let _ = &a; }; let g = move || f(); vec![g].clone() }: core/src/clone.rs:236:5
+{ v().into_iter().clone() }: alloc/src/slice.rs:432:38
+{ vec![v()].into_iter().clone() }: alloc/src/slice.rs:432:38
+{ VecDeque::from(v()).into_iter().clone() }: core/src/ops/function.rs:166:5
+{ LinkedList::from([busy()]).into_iter().clone() }: core/src/ops/function.rs:166:5
+{ [busy()].into_iter().clone() }: core/src/array/iter/iter_inner.rs:132:31
+{ [c(1), busy()].into_iter().clone() }: core/src/array/iter/iter_inner.rs:132:31
+{ Some(busy()).into_iter().clone() }: core/src/option.rs:2280:31
+{ std::iter::once(busy()).clone() }: core/src/option.rs:2280:31
+{ std::iter::repeat(busy()).clone() }: core/src/iter/sources/repeat.rs:71:10
+{ std::iter::repeat_n(busy(), 2).clone() }: core/src/iter/sources/repeat_n.rs:63:10
+{ v().into_iter().map(|x| 1).clone() }: alloc/src/slice.rs:432:38
+{ v().into_iter().enumerate().skip(1).clone() }: alloc/src/slice.rs:432:38
+{ v().into_iter().chain(v()).clone() }: alloc/src/slice.rs:432:38
+{ let mut p = v().into_iter().peekable(); p.next(); p.peek(); p.clone() }: core/src/option.rs:2280:31
+{ let mut p = [busy()].into_iter().peekable(); p.peek(); p.clone() }: core/src/option.rs:2280:31
+{ std::iter::successors(Some(busy()), |_| None).clone() }: core/src/option.rs:2280:31
+{ v().into_iter().zip(1..).clone() }: alloc/src/slice.rs:432:38
+{ let mut i = [v()].into_iter().flatten(); i.next(); i.clone() }: alloc/src/slice.rs:432:38
+{ let mut i = v().into_iter().map(|x| [x]).flatten(); i.next(); i.next_back(); i.clone() }: ok
+{ BTreeMap::from([(1, busy())]).into_iter().count() }: ok
+{ BinaryHeap::from([1]).into_iter().clone() }: ok
+{ vec![busy(); 3] }: alloc/src/vec/spec_extend_with.rs:39:44
+{ vec![busy(); 1] }: ok
+{ let a: [C; 2] = std::array::from_fn(|_| busy()); a.clone() }: core/src/array/mod.rs:486:21
+{ [const { RefCell::new(1) }; 3].clone() }: ok
+{ v().iter().cloned().collect::<Vec<_>>() }: core/src/ops/function.rs:166:5
+{ v().iter().cloned().next(); v().iter().cloned().last() }: core/src/ops/function.rs:166:5
+{ v().iter().rev().cloned().collect::<VecDeque<_>>() }: core/src/ops/function.rs:166:5
+{ std::iter::zip(v().iter().cloned(), 0..).last() }: core/src/ops/function.rs:250:5
+{ Clone::clone(&busy()) }: HERE:0:44
+{ ToOwned::to_owned(&busy()) }: alloc/src/borrow.rs:78:14
+{ v().to_vec() }: alloc/src/slice.rs:432:38
+{ v()[..].to_owned() }: alloc/src/slice.rs:432:38
+{ v()[..].into_iter().cloned().for_each(drop) }: core/src/ops/function.rs:166:5
+{ let mut a = vec![c(1)]; a.resize(3, busy()) }: alloc/src/vec/spec_extend_with.rs:39:44
+{ let mut a = [c(1), c(2)]; a.fill(busy()) }: core/src/slice/specialize.rs:12:20
+{ let mut a = vec![c(1)]; a.splice(..0, v().iter().cloned()).count() }: core/src/ops/function.rs:250:5
+{ let mut d = VecDeque::from(vec![c(1)]); d.resize(4, busy()) }: core/src/iter/sources/repeat_n.rs:125:37
+{ let mut a = [c(1), c(2)]; v()[..].clone_into(&mut vec![c(1)]) }: core/src/ops/function.rs:166:5
+{ Some(&busy()).cloned() }: core/src/ops/function.rs:250:5
+{ v().iter().map(C::clone).count() }: core/src/ops/function.rs:166:5
+{ v().iter().map(|x| x.clone()).count() }: HERE:0:81

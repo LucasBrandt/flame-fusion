@@ -1,0 +1,50 @@
+area 0 Holder { n: 1, x: false }
+no
+true false 0
+false
+2
+Holder { n: 1, x: true }
+true
+false
+area 0 Holder { n: 1, x: None }
+area 0 Holder { n: 2, x: None }
+true
+none
+none
+area 3 Holder { n: 1, x: "ab!" }
+ab! true ab!c
+m
+ab!3
+area 9 Holder { n: 1, x: (3, 3) }
+3 3 3
+Holder { n: 1, x: (3, 9) } true
+area 6 Holder { n: 1, x: 6 }
+Some("six") Some("six")
+false true
+36 None 6
+true
+true
+6..9
+true
+[1, 6]
+high
+area 9223372036854775807 Holder { n: 1, x: inf }
+inf true inf
+true
+255
+area 3 Holder { n: 1, x: [3, 2, 1] }
+[1, 2, 3] true
+1 2 3 14
+12
+[1, 2, 3, 8]
+area 122 Holder { n: 1, x: 'z' }
+'z' z true
+z
+zb
+area 0 Holder { n: 1, x: () }
+() true
+area 1 Holder { n: 1, x: B(4) }
+B4
+true
+true
+B(4)

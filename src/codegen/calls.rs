@@ -530,6 +530,17 @@ impl Gen {
             sig.rb = sig.rb.replace("$0.copy_from_slice(", "$0.clone_from_slice("); // which says something else if they are not as long
             return self.fill(&sig, recv, callee, args, ret);
         }
+        if let ("extend_from_within", Some((before, copied))) = (sig.name.as_str(), sig.rb.split_once(".deep_dup")) {
+            let item = payload(&self.cx.full(&callee.self_ty))[0].clone();
+            if clone_place(&self.cx.exact(&item)).is_some() {
+                let mut sig = sig.clone();
+                sig.name = "extend".to_string(); // (not once more)
+                sig.rb = format!("{}.map{}", before, copied);
+                let (call, each) = (self.fill(&sig, recv, callee, args, ret), self.dup_block_at(&item, "alloc/src/vec/mod.rs:3993:45"));
+                let at = call.len() - copied.len();
+                return format!("{}{}{}", &call[..at], each, &call[at..]);
+            }
+        }
         // What a copy of `&T`, or of something with one inside, must leave alone.
         let made = ret.clone();
         if sig.rb.contains(".deep_dup") {
@@ -551,18 +562,25 @@ impl Gen {
             });
             if !how.is_empty() {
                 let mut sig = sig.clone();
+                let cells = match sig.name.as_str() {
+                    "repeat" => ".cells(\"core/src/iter/sources/repeat.rs:71:10\", true)",
+                    "repeat_n" => ".cells(\"core/src/iter/sources/repeat_n.rs:63:10\", true)",
+                    _ => "",
+                };
+                let itself = self.clones && clone_place(&self.cx.exact(&payload(&made)[0])) == Some("");
                 sig.name = "repeat_with".to_string();
-                return format!("{}{}", self.fill(&sig, recv, callee, args, ret), how);
+                return format!("{}{}{}", self.fill(&sig, recv, callee, args, ret), how, if itself { cells } else { "" });
             }
         }
         if sig.owner == "iter" && ["once", "successors"].contains(&sig.name.as_str()) && self.clones {
-            if let Some(parts) = self.dup_parts(&payload(&made)[0]) {
+            let cells = self.cells(&payload(&made)[0], "core/src/option.rs:2280:31");
+            if let Some(parts) = self.dup_parts(&payload(&made)[0]).or(Some("true".to_string()).filter(|_| !cells.is_empty())) {
                 let mut sig = sig.clone();
                 let more = sig.name == "successors";
                 sig.name = "repeat_with".to_string();
                 let s = self.fill(&sig, recv, callee, args, ret);
                 // (The block of `successors` is still to come.)
-                return if more { format!("{}, {})", s.strip_suffix(')').unwrap(), parts) } else { format!("{}.mine({})", s, parts) };
+                return if more { format!("{}, {}{})", s.strip_suffix(')').unwrap(), parts, cells.replace(".cells(", ", ").trim_end_matches(')')) } else { format!("{}.mine({}){}", s, parts, cells) };
             }
         }
         if sig.owner == "Cow" && (sig.name == "into_owned" || sig.name == "to_mut") {
@@ -576,7 +594,7 @@ impl Gen {
             }
         }
         if sig.name == "unwrap_or_clone" && !sig.user {
-            return format!("{}.unwrap_or_clone{}", atom(&args[0]), self.dup_block_at(&payload(&self.cx.full(&callee.self_ty))[0], "alloc/src/rcs/rc.rs:2312:56"));
+            return format!("{}.unwrap_or_clone{}", atom(&args[0]), self.dup_block(&payload(&self.cx.full(&callee.self_ty))[0]));
         }
         if let (true, Some(from)) = (sig.owner == "Cow" && sig.name == "from", callee.args.last()) {
             let from = self.cx.full(from);
@@ -649,6 +667,10 @@ impl Gen {
         }
         if sig.name == "clone_from" && !sig.user && matches!(self.cx.exact(&callee.self_ty), Ty::Ref(_)) {
             return format!("{}.v = {}", atom(recv), args[0]); // `Clone::clone_from(&mut r, &s)`, of two references
+        }
+        if let ("clone_into", false, Some(how)) = (sig.name.as_str(), sig.user, args.first().and_then(|_| self.refreshing(unborrowed(&self.cx.exact(callee.args.last()?).clone())))) {
+            let t = strip(callee.args.last().unwrap());
+            return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}, {})", args[0], recv, how) } else { format!("Rust.refresh_in({}, {}, {})", args[0], recv, how) };
         }
         if sig.name == "clone_from" && !sig.user {
             let t = replaceable(strip(&callee.self_ty), || true);
@@ -1048,7 +1070,13 @@ impl Gen {
             }
             if sig.rb.is_empty() {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
-                let how = if sig.name == "make_mut" { self.dup_block_at(&payload(&self.cx.full(&c.self_ty))[0], "core/src/clone/uninit.rs:20:33") } else { String::new() };
+                let how = if sig.name == "make_mut" { 
+                    let t = payload(&self.cx.full(&c.self_ty))[0].clone();
+                    if is_slice(&t) && clone_place(&self.cx.exact(&t)).is_some() {
+                        let copy = self.dup_with("x", &t, "deep_dup");
+                        format!(" {{ |x| {} }}", self.clone_site(copy, &payload(&t)[0], "core/src/clone/uninit.rs:45:43"))
+                    } else { self.dup_block_at(&t, "core/src/clone/uninit.rs:20:33") }
+                } else { String::new() };
                 return format!("Rust::{}.{}{}({}){}", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "), how);
             }
             if sig.owner == "array" && sig.name == "from_fn" {

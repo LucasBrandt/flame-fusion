@@ -58,6 +58,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `runtime/rust.rb` | The Ruby that the templates of std.rsi call. The other files there come along if a program needs them: |
 | `memory`, `os`, `test` | Raw pointers; files, processes and sockets; the tests of `--test`. |
 | `growth`, `drops`, `orders` | Capacities, if somebody asks; library calls that throw droppable things away (`list.tidy.clear`); types that compare in ways of their own: a `lt` or `ne`, or a PartialOrd that differs from its Ord. |
+| `cells` | Where in std a RefCell in use says no, if the runtime clones it in passing: `Rust.blame`. |
 | `refresh` | `clone_from`, where that is more than a new clone in the place of the old one and somebody can tell. |
 | `selves` | A list compared with itself, item by item, if some order may not say `Equal` then, can be heard or panics (`Gen::odd_order`). |
 | `sort`, `btree` | If somebody could tell how std sorts (driftsort, ipnsort and select, step by step), or which keys a BTreeMap compares: that keeps the shape of std's tree next to the sorted keys. |
@@ -350,6 +351,10 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - `&Holder<Circle>` as a `&Holder<dyn Shape>` is a copy of the Holder's outside that ends in the object (`Rust.unsize`), and remembers whose it
   is and what that ends in: `OpenType` gets sizes and places from there, or by rustc's formula from the object itself.
   Methods that are compiled for `Holder<dyn Shape>` or `Holder<[u8]>` alone are added to such an object then (`Rust.widen`).
+  Of a `&mut Holder<u8>` the Holder stays as it is, and the object is kept aside in it, with the field for its cell: whatever is compiled for a
+  `Holder<dyn Shape>` asks for that (`Rust.tail`, `found`: `tails`).
+- What std clones in passing says where: `Gen::clone_site`, `Gen::dup_block_at`, `Gen::cells` for what an iterator has to itself, and for `clone_from`
+  the last part of what `Gen::refreshing` tells. The place itself comes from `clone_place`, for the innermost type around the RefCell.
 - `fn boxed<T>(x: T) -> Box<Holder<T>>` where a `Box<Holder<[u8]>>` is wanted: T has to be Sized, so it does not come from there
   (`before_unsizing`), and what comes back is unsized. In src/std that needs a `T: Sized`, as above.
 - runtime/zips.rb has std's two ways to zip. Whatever is `indexed?` (TrustedRandomAccess) is asked by number (`at`) and never moves on
@@ -701,8 +706,8 @@ Each with a program that shows it. Take one out when it is fixed.
   asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
   And Ruby's table does not ask at all whether a key equals itself: one that says no to that (`eq` is `false`, or it has a NaN, in spite of its `Eq`) is
   found by the very same object.
-- A RefCell that is found mutably borrowed when std clones it in passing blames the line in std in most cases (`clone_place`, `Gen::dup_block_at`,
-  `ClonedCells`), but whoever called for it in `clone_from`, `extend_from_within`, `concat`, `Rc::<[T]>::from`, and when a closure or an owning iterator is cloned.
+- `let f: fn(&RefCell<u8>) -> RefCell<u8> = Clone::clone;`, called with one that is mutably borrowed, blames the line in std for a call through a
+  generic (function.rs), and not the one of `clone` itself, as for a function pointer.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
@@ -721,8 +726,9 @@ Each with a program that shows it. Take one out when it is fixed.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`. But a constant that is only `true` or `false`, in a module that is there
   only for Miri, says what this machine can do: whoever asks (`portable_atomic::AtomicU128::is_lock_free()`) is stopped (`Module::for_miri`).
-- A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder. Whoever goes on with the `u8` afterwards mostly
-  stops with a NoMethodError.
+- A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder if `dyn Shape` has a Debug, PartialEq, PartialOrd, Ord or
+  Hash that the program wrote for it, since a derived one of the Holder's has to find that. Whoever goes on with a `bool` afterwards has one
+  that is always true, with others it mostly stops with a NoMethodError.
 - `x = S { .. }` puts the new one where the old one was (`Gen::move_in`), also after `x` was moved away while somebody had its address: what goes is
   then a copy, and the place stays behind in the variable (`Renewed` in src/cuts.rs, `Rust.vacate` and `Rust.put`). Two cases are refused:
   a pattern that takes all of such a variable (`match x { y => .. }`), and a map that is pointed to as well as something inside of it.

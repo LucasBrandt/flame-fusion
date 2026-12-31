@@ -968,7 +968,7 @@ module Rust
     def borrow = @state < 0 ? raise(Panic, +"RefCell already mutably borrowed") : self
     def borrow_mut = @state == 0 ? self : raise(Panic, +busy)
     def busy = "RefCell already borrowed"
-    def deep_dup = (borrow; super)
+    def deep_dup = @state < 0 ? Rust.cannot_clone : super
     def dup_parts(...) = (borrow; super)
     # Comparing borrows both, on a line of its own in std for each operator.
     { :== => [1484, 15, 34], :<=> => [1498, 14, 43], :< => [1506, 15, 33], :<= => [1514, 15, 34], :> => [1522, 15, 33], :>= => [1530, 15, 34] }.each do |op, (line, *cols)|
@@ -1432,7 +1432,7 @@ module Rust
     def replace(other) = (other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }; self)
 
     def self.from_fn(&f) = Puller.new(nil, f)
-    def self.successors(first, parts = true, &f) = Successors.new(first, f).mine(parts)
+    def self.successors(first, parts = true, place = nil, &f) = Successors.new(first, f).mine(parts).tap { |it| it.cells(place) if place }
 
     attr_accessor :owned
 
@@ -3026,8 +3026,11 @@ module Rust
 
     def fused? = @steady
 
+    # How to go through one of them, if that is more than Rust.iter.
+    def opening(&f) = (@open = f; self)
+
     def outer(x)
-      return Rust.iter(x).tap { |it| it.owned ||= @owned } unless DONE.equal?(x)
+      return (@open ? @open.(x) : Rust.iter(x)).tap { |it| it.owned ||= @owned } unless DONE.equal?(x)
       nil
     end
 
@@ -6568,6 +6571,7 @@ module Rust
     # For what a method of std's says about itself, rather than about its caller.
     # Ruby cannot wait for as long as a Duration can say. Nobody lives to see thirty years pass.
     def seconds(ns) = Rational([ns, 10**18].min, 1_000_000_000)
+    def cannot_clone = raise(Panic, +"RefCell already mutably borrowed")
     def panic_in(place, message) = raise(Panic.new(message).tap { |e| e.place = place })
 
     # ---- where panics come from ----
@@ -7598,17 +7602,29 @@ module Rust
     # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`. Of a `&mut Holder<T>` it is
     # the struct itself that changes, and whoever owns it still sees the T.
     # What is `lent` still belongs to somebody for whom it ends in the thing itself. `real` is its type there.
+    # Of a `&mut Holder<T>` the object is kept `aside`, for those to whom it is a `Holder<dyn Tr>` (`Rust.tail`).
     # And what is compiled `as` the latter may have methods of its own.
-    def unsize(x, lent: false, depth: 0, real: nil, as: nil, &wrap)
+    def unsize(x, lent: false, aside: false, depth: 0, real: nil, as: nil, &wrap)
       key = :"@#{x.class.field_names.last}" # (it may also have learnt where it is)
       inner = x.instance_variable_get(key)
       to = lent ? x.clone(freeze: false) : x
       inner = inner.v if inner.is_a?(Seen)
       drop = inner.is_a?(ManuallyDrop)
-      to.instance_variable_set(key, drop || depth > 0 ? unsize(inner, lent:, depth: drop ? depth : depth - 1, &wrap) : wrap.(inner).tap { |o| o.extend(Seen) if !lent && o.is_a?(Dyn) })
+      to.instance_variable_set(:@tail, nil) if to.instance_variable_defined?(:@tail)
+      if aside && !drop && depth == 0
+        object = wrap.(FieldRef.new(x, key))
+        x.instance_variable_set(:@tail, object) if object.is_a?(Dyn)
+        x.instance_variable_set(:@real, [x, real]) if real
+        return as ? widen(x, as) : x
+      end
+      to.instance_variable_set(key, drop || depth > 0 ? unsize(inner, lent:, aside:, depth: drop ? depth : depth - 1, &wrap) : wrap.(inner).tap { |o| o.extend(Seen) if !lent && o.is_a?(Dyn) })
       to.instance_variable_set(:@real, [x, real]) if real
       as ? widen(to, as) : to
     end
+
+    # What a `Holder<dyn Tr>` ends in.
+    def tail(x, key) = x.instance_variable_get(:@tail) || x.instance_variable_get(key)
+    def tail_at(x, key) = tail(x, key.is_a?(::Integer) ? :"@_#{key}" : :"@#{key}")
 
     # Gives x the methods that only that class of the same struct has.
     def widen(x, as)

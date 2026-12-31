@@ -671,7 +671,7 @@ impl Gen {
             let whole = of.clone();
             let of_ty = self.cx.full(&of);
             let of = con_name(&of_ty);
-            if let ("clone" | "cloned" | "to_vec" | "to_owned" | "from" | "extend_from_slice", false) = (def.name.as_str(), self.cx.sigs[sig].user) {
+            if let ("clone" | "cloned" | "to_vec" | "to_owned" | "unwrap_or_clone" | "extend_from_slice", false) = (def.name.as_str(), self.cx.sigs[sig].user) {
                 // (A method of a Box is filed under what is in there.)
                 let recv = if let ExprKind::Method(recv, _, _, _) = &e.kind { unborrowed(&self.exact_ty(recv)).clone() } else { unit() };
                 let of = if clone_place(&recv).is_some() { recv } else { self.cx.exact(&whole) };
@@ -680,8 +680,12 @@ impl Gen {
                     "clone" => clone_place(&of).filter(|p| !p.is_empty()),
                     "cloned" if is_con(&of, "Option") => first("core/src/ops/function.rs:250:5"),
                     "cloned" if is_con(&of, "Result") => first("core/src/result.rs:1744:24"),
+                    "to_owned" if clone_place(&of) == Some("") => Some("alloc/src/borrow.rs:78:14"),
                     "to_vec" | "to_owned" => first("alloc/src/slice.rs:432:38"),
-                    "from" if is_con(&of, "Vec") => first("alloc/src/slice.rs:432:38"),
+                    "unwrap_or_clone" => {
+                        let ExprKind::Call(_, args) = &e.kind else { return String::new() };
+                        first(if is_arc(&self.cx.exact(&self.cx.types[args[0].id])) { "alloc/src/rcs/arc.rs:2753:59" } else { "alloc/src/rcs/rc.rs:2312:56" })
+                    }
                     "extend_from_slice" => first("core/src/ops/function.rs:166:5"),
                     _ => None,
                 };

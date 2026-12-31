@@ -30,7 +30,7 @@ use crate::loud::Loud;
 use crate::names::*;
 use crate::options::last_call;
 use crate::parser::int_value;
-use crate::places::{call_at, own_place, plain, Sites};
+use crate::places::{call_at, clone_place, own_place, plain, Sites};
 use crate::typename::{full_name, is_vague, unclear, unknown, with_nevers, with_paths};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
@@ -987,6 +987,9 @@ impl Gen {
                 if self.is_union(&t) {
                     let t = self.exact_ty(e);
                     return format!("{}.load({})", atom(&s), self.type_ref(&t));
+                }
+                if self.found.is_known("tails") && is_dyn(&strip(&self.own_ty(e))) && self.cx.is_user(&con_name(&t)) {
+                    return format!("Rust.tail({}, :@{})", strip_parens(&s), ident(name));
                 }
                 self.read_field(&s, name, &t)
             }

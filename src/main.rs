@@ -419,6 +419,7 @@ fn work() {
         "selves" => gen.odd_order,
         "orders" => gen.orders_differ(),
         "refresh" => body.contains("Rust.refresh"),
+        "cells" => ["Rust.refresh", ".join_cells(", ".cells(", "successors("].iter().any(|w| body.contains(w)), // (`Rust.blame`)
         "btree" => trees,
         "growth" => gen.asks_capacity,
         "heap" => gen.asked,

@@ -226,7 +226,7 @@ impl Gen {
             let mut parts = Vec::new();
             for (i, f) in fields.iter().enumerate() {
                 let ft = self.cx.field_ty(&generics, &args, &f.ty);
-                let refuses = if how == "deep_dup" { crate::places::clone_place(&self.cx.exact(&ft)) } else { None };
+                let refuses = if how == "deep_dup" { clone_place(&self.cx.exact(&ft)) } else { None };
                 let ft = self.cx.full(&ft);
                 needed = needed || self.dup_parts(&ft).is_some() || refuses.is_some();
                 let mut v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
@@ -269,10 +269,20 @@ impl Gen {
 
     // What runtime/refresh.rb has to know for a `clone_from` of such a type. None if that is a clone, and then the old value is dropped.
     pub(super) fn refreshing(&mut self, t: &Ty) -> Option<String> {
-        if self.own_clone_from.is_empty() && self.own_clones.is_empty() {
+        let t = self.cx.exact(t);
+        if self.own_clone_from.is_empty() && self.own_clones.is_empty() && (self.asks_capacity || !self.may_be_in_use(&t)) {
             return None;
         }
-        self.refresh_plan(&self.cx.exact(t))
+        self.refresh_plan(&t)
+    }
+
+    // May a `clone_from` meet a RefCell in use that is not itself what is cloned?
+    fn may_be_in_use(&self, t: &Ty) -> bool {
+        // (`clone_from_slice` is asked about the slice.)
+        match t {
+            Ty::Con(n, args) if n == "RefCell" || is_slice(t) => clone_place(&args[0]).is_some(),
+            _ => clone_place(t).is_some_and(|p| !p.is_empty()),
+        }
     }
 
     fn refresh_plan(&mut self, t: &Ty) -> Option<String> {
@@ -288,6 +298,9 @@ impl Gen {
                 return self.refresh_node("boxed", t, &payload(&args[0]));
             }
             let inside = self.refresh_plan(&args[0])?;
+            if clone_place(&args[0]) == Some("") {
+                return Some(format!("[:inside, {}, {}, nil, {:?}]", self.copied_and_dropped(t), inside, clone_place(t).unwrap()));
+            }
             return Some(if n == HELD && inside.starts_with("[:own_box") { format!("[:held, true, true, {}]", inside) } else { inside });
         }
         if self.own_clone_from.contains(n) {
@@ -296,7 +309,7 @@ impl Gen {
         }
         match n.as_str() {
             // (Only a `Box<[T]>` has a Clone, whatever became of the Box.)
-            "Vec" | "Array" => self.refresh_node(if is_slice(t) { "boxed" } else { "list" }, t, args),
+            "Vec" | "Array" => self.refresh_node(if is_slice(t) { "boxed" } else if n == "Array" { "array" } else { "list" }, t, args),
             "LinkedList" => self.refresh_node("linked", t, args),
             "BinaryHeap" => self.refresh_node("heap", t, args),
             "VecDeque" | "HashMap" | "HashSet" => self.refresh_node("afresh", t, args),
@@ -306,7 +319,8 @@ impl Gen {
                 let inside = if is_slice(&args[0]) { con1("Vec", payload(&args[0])[0].clone()) } else { args[0].clone() };
                 self.refresh_node("cow", t, &vec![inside])
             }
-            _ => None,
+            // What std clones as a whole.
+            _ => clone_place(t).map(|p| format!("[:new, {}, nil, nil, {:?}]", self.copied_and_dropped(t), p)),
         }
     }
 
@@ -319,15 +333,32 @@ impl Gen {
     fn refresh_node(&mut self, kind: &str, t: &Ty, inside: &[Ty]) -> Option<String> {
         let many = !["one", "cell", "cow"].contains(&kind);
         let plans: Vec<Option<String>> = inside.iter().map(|x| self.refresh_plan(x)).collect();
-        if plans.iter().all(|p| p.is_none()) && !(many && inside.iter().any(|x| self.is_heard_cloning(x))) {
+        let place = |x: &Ty| clone_place(x).map(|p| format!("{:?}", p)).unwrap_or("nil".to_string());
+        if plans.iter().all(|p| p.is_none()) && !(many && inside.iter().any(|x| self.is_heard_cloning(x))) && clone_place(t).is_none() {
             return None;
         }
         let mut node = format!("[:{}, {}", kind, self.copied_and_dropped(t));
         for (plan, x) in plans.into_iter().zip(inside) {
-            let plan = plan.unwrap_or_else(|| format!("[:new, {}]", self.copied_and_dropped(x)));
+            let plan = plan.unwrap_or_else(|| match clone_place(x) {
+                Some(p) => format!("[:new, {}, nil, nil, {:?}]", self.copied_and_dropped(x), p),
+                None => format!("[:new, {}]", self.copied_and_dropped(x)),
+            });
             node.push_str(&format!(", {}", plan));
         }
+        if clone_place(t).is_some() {
+            node.push_str(&format!("{}, {}", if inside.len() < 2 { ", nil" } else { "" }, place(t)));
+        }
         Some(node + "]")
+    }
+
+    // `text` ends in a clone of what is, or has in it, items of type `t`: if one is a RefCell in use, that is to say so at `place`, where std clones them.
+    pub(super) fn clone_site(&mut self, text: String, t: &Ty, place: &str) -> String {
+        let Some(at) = clone_place(&self.cx.exact(t)) else { return text };
+        let site = self.sites.mark_clone(if at.is_empty() { place } else { at });
+        match text.rfind(".deep_dup") {
+            Some(k) if !text.starts_with("Rust.dup_parts(") => format!("{}{}{}", &text[..k], site, &text[k..]),
+            _ => self.sites.at_place(&text, site),
+        }
     }
 
     fn copied_and_dropped(&mut self, t: &Ty) -> String {
@@ -426,7 +457,7 @@ impl Gen {
 
     // The same for what may be a RefCell that is in use, or have one in it: `place` is where std clones a `t` here.
     pub(super) fn dup_block_at(&mut self, t: &Ty, place: &str) -> String {
-        let Some(at) = crate::places::clone_place(&self.cx.exact(t)) else { return self.dup_block(t) };
+        let Some(at) = clone_place(&self.cx.exact(t)) else { return self.dup_block(t) };
         let copy = self.dup_with("x", t, "deep_dup");
         let site = self.sites.mark_clone(if at.is_empty() { place } else { at });
         format!(" {{ |x| {} }}", self.sites.at_place(&copy, site))
@@ -539,15 +570,31 @@ impl Gen {
     }
 
     // Whoever clones an iterator that has its items to itself clones the items, and `zip` cannot look ahead in it.
-    pub(super) fn keeping(&mut self, s: String, t: &Ty) -> String {
+    pub(super) fn keeping(&mut self, s: String, t: &Ty, from: &Ty) -> String {
         let Ty::Con(n, args) = t else { return s };
         if n != "Iter" || !self.zips && !self.clones {
             return s;
         }
-        match if self.clones { self.dup_parts(&self.cx.exact(&args[0])) } else { None } {
+        let list = match con_name(&strip(from)).as_str() {
+            "Vec" | "BinaryHeap" => "alloc/src/slice.rs:432:38",
+            "Array" => "core/src/array/iter/iter_inner.rs:132:31",
+            "Option" | "Result" => "core/src/option.rs:2280:31",
+            _ => "core/src/ops/function.rs:166:5",
+        };
+        let cells = if is_con(&strip(from), "Iter") { String::new() } else { self.cells(&args[0], list) };
+        let s = match if self.clones { self.dup_parts(&self.cx.exact(&args[0])) } else { None } {
             Some(parts) => format!("{}.mine({})", atom(&s), parts),
             None if self.zips || !self.cx.is_copy(&args[0]) || self.clones_itself(&args[0]) => format!("{}.mine", atom(&s)),
             None => s,
+        };
+        s + &cells
+    }
+
+    // For an iterator that has items of type `t` to itself, if there may be RefCells in use among them when it is cloned: std clones them at `place`.
+    pub(super) fn cells(&self, t: &Ty, place: &str) -> String {
+        match clone_place(&self.cx.exact(t)).filter(|_| self.clones) {
+            Some(at) => format!(".cells({:?})", if at.is_empty() { place } else { at }),
+            None => String::new(),
         }
     }
 

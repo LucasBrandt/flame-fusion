@@ -1,0 +1,20 @@
+flatten: Some(S([1])) Some(S([2, 7])) Some(S([3, 8])) | Some(S([2])) Some(S([3])) Some(S([1]))
+array: Some(S([1])) Some(S([2, 7])) Some(S([3, 8])) | Some(S([2])) Some(S([3])) Some(S([4]))
+array map: Some(S([0])) Some(S([1, 7])) Some(S([1, 8])) | Some(S([1])) Some(S([1])) Some(S([2]))
+deque: Some(S([0])) Some(S([1, 7])) Some(S([1, 8])) | Some(S([1])) Some(S([1])) Some(S([2]))
+linked: Some(S([0])) Some(S([1, 7])) Some(S([1, 8])) | Some(S([1])) Some(S([1])) Some(S([2]))
+heap: Some(S([1])) Some(S([0, 7])) Some(S([2, 8])) | Some(S([0])) Some(S([2])) Some(S([1]))
+option: Some(S([0])) Some(S([1, 7])) Some(S([2, 8])) | Some(S([1])) Some(S([2])) None
+nested: Some(S([1])) Some(S([2, 7])) Some(S([3, 8])) | Some(S([2])) Some(S([3])) Some(S([1]))
+map: Some(S([1, 0])) Some(S([2, 0, 7])) Some(S([3, 0, 8])) | Some(S([2, 0])) Some(S([3, 0])) Some(S([1, 1]))
+chain: Some(S([1])) Some(S([5, 7])) Some(S([6, 8])) | Some(S([5])) Some(S([6])) None
+chain heap: Some(S([7])) Some(S([6, 7])) Some(S([5, 8])) | Some(S([6])) Some(S([5])) None
+zip: Some(S([5])) Some(S([6, 7])) Some(S([7, 8])) | Some(S([6])) Some(S([7])) None
+linked itself: Some(S([5])) Some(S([6, 7])) Some(S([7, 8])) | Some(S([6])) Some(S([7])) None
+scan: Some(S([0, 1])) Some(S([0, 1, 2, 7])) Some(S([0, 1, 2, 3, 8])) | Some(S([0, 1, 2])) Some(S([0, 1, 2, 3])) None
+peekable: Some(S([1])) Some(S([2, 7])) Some(S([3, 8])) | Some(S([2])) Some(S([3])) Some(S([1]))
+from a function: Some(S([1])) Some(S([10, 7])) Some(S([2, 8])) | Some(S([10])) Some(S([2])) Some(S([20]))
+cycle: Some(S([1])) Some(S([2, 7])) Some(S([1, 8])) | Some(S([2])) Some(S([1])) Some(S([2]))
+fuse: Some(S([2])) Some(S([3, 7])) None | Some(S([3])) None None
+S([1, 9]) Some(S([2])) Some(S([1]))
+RefCell { value: 5 } Some(RefCell { value: 2 })

@@ -743,7 +743,7 @@ impl Gen {
                         let ty = self.type_ref(to);
                         self.found.want("dyn".to_string()); // whoever leads there has to know what it is
                         let x = object.unwrap_or(format!("{}.v", atom(&s)));
-                        return format!("Rust::Ptr.of({}, {})", self.unsized_as(&x, &strip(from), &strip(to), !is_mut, &inside), ty);
+                        return format!("Rust::Ptr.of({}, {})", self.unsized_as(&x, &strip(from), &strip(to), &if is_mut { mut_to(unit()) } else { ref_to(unit()) }, &inside), ty);
                     }
                     return self.retype(s, from, to);
                 }

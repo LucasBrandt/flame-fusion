@@ -410,7 +410,7 @@ impl Gen {
         if let Some(t) = many {
             block = self.dup_block_at(&t, match (sig.name.as_str(), sig.owner.as_str()) {
                 ("fill", _) => "core/src/slice/specialize.rs:12:20",
-                (_, "Vec") => "alloc/src/vec/spec_extend_with.rs:39:44",
+                (_, "Vec") if !is_con(&strip(&self.cx.full(&c.self_ty)), "VecDeque") => "alloc/src/vec/spec_extend_with.rs:39:44",
                 _ => "core/src/iter/sources/repeat_n.rs:125:37",
             });
         }
@@ -944,7 +944,7 @@ impl Gen {
                 Some(at) => format!("{}.{}{}", &own[..at], self.leaving(&self.own_ty(recv)), &own[at + 5..]),
                 None => own,
             };
-            self.keeping(own, &out)
+            self.keeping(own, &out, &self.own_ty(recv))
         } else {
             own
         };
@@ -1047,6 +1047,9 @@ impl Gen {
         }
         let moves_ref = name == "clone_from" && matches!(self.cx.exact(&res.recv), Ty::Ref(_)); // `r.clone_from(&&x)` lets r lead elsewhere
         let marked = if name.starts_with("clone_from") && !sig.user && !moves_ref { unborrowed(&self.cx.exact(&res.recv)).clone() } else { unit() };
+        // (A method of a Box is filed under what is in there.)
+        let boxed = if name == "clone_from" && clone_place(&marked).is_some() { unborrowed(&self.exact_ty(recv)).clone() } else { unit() };
+        let marked = if is_mark(&boxed, "Box") { boxed } else { marked };
         let whole = is_mark(&marked, "Pin") || name == "clone_from" && self.cx.is_user(&con_name(&peel(&marked))) && self.cx.clones_as_box(&marked);
         if whole || self.refreshing(&marked).is_some() {
             let from = if whole { self.val(&args[0]) } else { self.rv(&args[0]) };
@@ -1188,6 +1191,8 @@ impl Gen {
                         _ => {}
                     }
                 }
+                // Whoever clones it while it goes through one of them clones what is left of that.
+                let opened = if self.clones && [".mine", ".cells("].iter().any(|w| each.contains(w)) { format!(".opening {{ |x| {} }}", each) } else { String::new() };
                 if let Some(each) = told {
                     // `flat_map(3) { .. }`, but `flat_map(3, &method(:f))`
                     let at = atom(r).len() + 1 + name.len();
@@ -1197,7 +1202,7 @@ impl Gen {
                         call.insert_str(at, &format!("({})", each));
                     }
                 }
-                return call;
+                return call + &opened;
             }
             "next" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.first_char", &r[..r.len() - 11]),
             "count" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.length", &r[..r.len() - 11]),
@@ -1307,7 +1312,7 @@ impl Gen {
             "by_ref" if self.lends_iters() => return format!("{}.lend", atom(r)),
             "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => {
                 let parts = self.dup_parts(&payload(&recv_ty)[0]).unwrap_or("true".to_string());
-                return format!("{}.peekable({})", atom(r), parts);
+                return format!("{}.peekable({}){}", atom(r), parts, self.cells(&payload(&recv_ty)[0], "core/src/option.rs:2280:31"));
             }
             "partition" if con_name(&payload(out)[0]) != "Vec" => {
                 let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
@@ -1386,12 +1391,20 @@ impl Gen {
                     return format!("{}.join", atom(r));
                 }
                 let all = format!("{}.flatten(1)", atom(&unwrapped(r, &recv_ty)));
-                return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
+                let item = &payload(out)[0];
+                return if scalar(item) { all } else { let copy = self.dup_with(&all, out, "deep_dup"); self.clone_site(copy, item, "core/src/ops/function.rs:166:5") };
             }
             "join" | "connect" if con_name(out) == "Vec" => {
                 let sep = self.separator(&args[0]);
+                let item = payload(out)[0].clone();
+                if clone_place(&self.cx.exact(&item)).is_some() {
+                    // The separator by itself is cloned at a place of its own.
+                    let lone = !["Vec", "Array"].contains(&con_name(&strip(&self.own_ty(&args[0]))).as_str());
+                    let between = self.dup_block_at(&item, if lone { "alloc/src/slice.rs:770:29" } else { "core/src/ops/function.rs:166:5" });
+                    return format!("{}.join_cells({}, ->{}){}", atom(&unwrapped(r, &recv_ty)), sep, between.replacen(" { |x| ", "(x) { ", 1), self.dup_block_at(&item, "core/src/ops/function.rs:166:5"));
+                }
                 let all = format!("{}.join_slices({})", atom(&unwrapped(r, &recv_ty)), sep);
-                return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
+                return if scalar(&item) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "or_default" => {
                 let v = payload(&recv_ty)[1].clone();
@@ -1544,7 +1557,9 @@ impl Gen {
             let how = if ["Vec", "Array", "VecDeque", "BinaryHeap"].contains(&kind.as_str()) { self.dup_block(&payload(&recv_ty)[0]) } else { self.dup_block(&recv_ty) };
             return format!("{}.{}{}({}){}", r, name, if kind == "VecDeque" { "_deque" } else { "" }, from, how);
         }
-        let call = self.with_block(&res.callee, r, args, out);
+        // (It is a method of a Vec, which clones the item in another place.)
+        let callee = if name == "resize" && is_con(&recv_ty, "VecDeque") { Callee { self_ty: recv_ty.clone(), ..res.callee.clone() } } else { res.callee.clone() };
+        let call = self.with_block(&callee, r, args, out);
         if done && con_name(&recv_ty) == "VecDeque" && name.starts_with("retain") {
             return call.replacen(&format!(".tidy.{}", name), &format!(".tidy.{}_deque", name), 1);
         }

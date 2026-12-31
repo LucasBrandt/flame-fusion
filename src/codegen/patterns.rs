@@ -210,7 +210,15 @@ fn case_text(subject: &str, arms: Vec<(String, String)>, strict: bool) -> String
 }
 
 impl Gen {
+    // Is this what a `Holder<dyn Tr>` ends in, while that may be somebody's `Holder<T>`? See `Rust.tail`.
+    fn is_tail(&self, p: &Pat) -> bool {
+        matches!(&p.kind, PatKind::Bind(_, _, _, None)) && self.found.is_known("tails") && matches!(self.cx.full(&self.cx.types[p.id]), Ty::Ref(t) | Ty::RefMut(t) if is_dyn(&t))
+    }
+
     pub(super) fn needs_ref(&self, p: &Pat) -> bool {
+        if self.is_tail(p) {
+            return true;
+        }
         let by = self.cx.ref_binds.get(&p.id);
         let t = self.cx.full(&self.cx.types[p.id]);
         if let (Some(RefKind::Ref), Ty::Ref(x)) = (by, &t) {
@@ -253,7 +261,7 @@ impl Gen {
             if let PatKind::Bind(name, _, _, sub) = &p.kind {
                 self.holder(holder);
                 let ruby = self.declare(name, false, p.id);
-                self.prologue.push(format!("{} = {}.ref_at({})", ruby, holder, key));
+                self.prologue.push(if self.is_tail(p) { format!("{} = Rust.tail_at({}, {})", ruby, holder, key) } else { format!("{} = {}.ref_at({})", ruby, holder, key) });
                 if let Some(s) = sub {
                     return self.nested(s);
                 }

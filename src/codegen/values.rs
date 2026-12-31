@@ -757,8 +757,16 @@ impl Gen {
     }
 
     // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`. What is only lent stays as it is for its owner.
-    pub fn unsized_as(&mut self, s: &str, from: &Ty, target: &Ty, lent: bool, inside: &str) -> String {
-        let mut how = if lent { ", lent: true".to_string() } else { String::new() };
+    pub fn unsized_as(&mut self, s: &str, from: &Ty, target: &Ty, by: &Ty, inside: &str) -> String {
+        let mut how = match by {
+            Ty::Ref(_) => ", lent: true".to_string(),
+            // (If the trait object has a Debug or the like of its own, a derived one of the Holder's has to come upon it in there.)
+            Ty::RefMut(_) if inside != "x" && !payload(target).last().is_some_and(|t| ["Debug", "PartialEq", "PartialOrd", "Ord", "Hash"].iter().any(|n| self.cx.has_impl(t, n))) => {
+                self.found.want("tails".to_string());
+                ", aside: true".to_string()
+            }
+            _ => String::new(),
+        };
         let depth = self.cx.depth_of_tail(target);
         if depth > 0 {
             how.push_str(&format!(", depth: {}", depth));
@@ -882,7 +890,7 @@ impl Gen {
             }
         }
         if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
-            return self.unsized_as(&s, &strip(&h), &target, matches!(have, Ty::Ref(_)), &inside);
+            return self.unsized_as(&s, &strip(&h), &target, have, &inside);
         }
         if name == "Iter" && con_name(&h) != "Iter" {
             let text = self.to_iter(&s, &h);
@@ -1184,11 +1192,11 @@ impl Gen {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
             let room = if self.destructors { self.whose_room(t) } else { String::new() };
             let items = con1("Iter", item);
-            let text = self.keeping(format!("{}.{}{}", atom(s), self.leaving(t), room), &items);
+            let text = self.keeping(format!("{}.{}{}", atom(s), self.leaving(t), room), &items, t);
             return self.owning(text, &items);
         }
         let text = format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)));
-        if matches!(t, Ty::Con(_, _)) && ["Vec", "Array", "VecDeque", "Option", "Result"].contains(&n.as_str()) { self.keeping(text, &con1("Iter", payload(t)[0].clone())) } else { text }
+        if matches!(t, Ty::Con(_, _)) && ["Vec", "Array", "VecDeque", "LinkedList", "BinaryHeap", "Option", "Result"].contains(&n.as_str()) { self.keeping(text, &con1("Iter", payload(t)[0].clone()), t) } else { text }
     }
 
     // Ruby keeps frozen copies of the Strings in a Hash or a Set; those that leave it for good must not be.
