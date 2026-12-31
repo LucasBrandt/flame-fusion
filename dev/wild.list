@@ -18,14 +18,7 @@
 # ever replaced because Flame Fusion fails on it. READ a program, all of it and its Cargo.toml, before adding it: this runs it.
 #
 # One of the twenty, rosetta-24-game-solve, turned out not to end natively either (it starts its permutations over each time),
-# so there are nineteen that count. Nothing took its place: twenty is what the owner of this machine agreed to.
-#
-# Passed over: rosetta _15-puzzle-game, _2048, _24-game (random, or a terminal), _9-billion-names (gigabytes of numbers);
-# TheAlgorithms fast_factorial (needs the rest of the crate); benchmarksgame binary_trees, fannkuch, k_nucleotide, mandelbrot
-# (crates, but no Cargo.toml that says which), chameneos_redux (threads: another result every time); Programming Rust
-# actix-gcd (network), ascii (undefined behaviour on purpose). Whole repositories: rust-by-example (Markdown only), rust-in-action
-# (no licence), AxlLind/AdventOfCode2022 (a procedural macro of its own), maneatingape/advent-of-code-rust (no inputs),
-# comprehensive-rust (mostly for Android and bare metal).
+# so there are nineteen that count. Nothing took its place.
 #
 # The second batch, `batch: 2`: twenty again, and larger. Its rule, written down before anybody looked for a program:
 # GitHub's search for repositories, without an account, `language:Rust size:<=300 archived:false` and the words below,
@@ -52,33 +45,6 @@
 #
 # What came of it on 2026-12-29, all by reading and before cargo or Flame Fusion ran on any. The std lines and the spare std lines
 # together gave nine programs and not ten, so a third one came from the spare crates lines: nine std, eleven crates.
-# Passed over, line by line, up to the one taken (nothing is said of those without a licence that GitHub knows):
-#   brainfuck: huonw/brainfuck_macros (procedural macro)
-#   json parser: tinyjson, squirrel-json, hifijson (too long), gray-matter-rs, body-parser, fast-query-parsers, rupantor-rs, repair-json (crates),
-#     lite-json (workspace), lua-json5, include-json (parts of something else, or a macro): none, so forth
-#   life: taken at once. huffman: huffman-compress, compressing (crates), huffman-codec (too short)
-#   sudoku: sudoku-solver-cli, sudoku-rs (too short), sudoku_web, SudokuSolverRust (workspace, wasm), dlx (too long)
-#   ray tracer: raytracer.rs, Spheres (too long), clay (OpenCL), terminal-ray-tracer (terminal), rust-tracerayer, partyarty, rsrt, rray (crates):
-#     none, so lz77. Of tokenizer and matrix none is std only
-#   markdown parser: markdown.rs, medical-markdown, minimad, concisemark, discord-md (too long, crates), medium-to-markdown (network),
-#     others too short or for wasm: none, so (minesweeper and base64 have none that is std only and long enough) sorting algorithms
-#   virtual machine: zub-vm, wavm, ptoxide, pinocchio (too long, crates), NoVM, inside-vm, vibe, v8_killer (about the machine itself): none, and no
-#     elevator without crates either
-#   data structures: rust-algorithms (first batch), slotmap (too long), ods, obake (workspaces), coitrees, sokoban, chronofold, binary-layout (too long),
-#     craftql, gigatrace (crates); ordsearch was next
-#   lisp interpreter, regex engine (after resharp-grep, sed-rs and regex: too long; simple-regex-engine: too short), maze generator: no others
-#   expression parser: cron, meval-rs, two-timer, nixon (too long), matheval (workspace), rsexp (macro of its own)
-#   chess: type-system-chess, vampirc-uci, sunfish_rs, Crabby, crust, zero_sum, chesswav (too long), perftree, aix (workspaces), the two of
-#     rohingosling (too long), cosmwasm-chess (a crate from git), blindfold-chess, selfmate (crates few know; too short): none, so roman numerals
-#     (septem, xvii, numerus are std only, others too short)
-#   neural network: rust-snake-ai (terminal), rust-ml (luck), candle-simplified-example, nsfw (a model that is not there), rust-simple-nn, rust-lstm, koho,
-#     revonet (too long), fuzzyneural (std only, endless), pyrus-nn (needs Python), wasm_nn (exports a `free` of its own, which its own test program
-#     would call for C's): none, so toml (document-features: macro)
-#   lambda calculus: eole (build script). sat solver: cp_sat (C++), concurrent-sat-solver-rs, rustc-sat (too short, starts rustc), backtrack-rs (std
-#     only), sat (starts minisat), cadical-rs, kissat-rs, cadical-sys (C), dimacs-parser (too long)
-#   csv: bdt (huge crates), Data-Stream-Simulator (server), xlsx2csv.rs (needs a spreadsheet, crates few know)
-#   genetic algorithm: oxigen (workspace), ga-pixel-art (luck, writes a picture), genx (too long)
-#   tic tac toe: sunjay's and a copy of it (std only). graph algorithms: DunMaoSSSP, graphalgs (too long)
 # csv2html gets the first command of its README that prints something and whose input is there; embed-forth what its README says to type, and `bye`;
 # lambda-rlci the only input that its README gives.
 #
@@ -106,7 +72,7 @@
 #   force-graph          right     0.1 s, natively 0.29 s
 # dev/wild.scores says how they do now. lambda-rlci needs assembly (crate psm, by way of pest and stacker), which cc assembles and nothing links.
 #
-# The third batch, `batch: 3`: twenty again (the owner of this machine said yes on 2026-12-30), 300 to 1500 lines, chosen like the second one. Its rule,
+# The third batch, `batch: 3`: twenty again, 300 to 1500 lines, chosen like the second one. Its rule,
 # written down before anybody looked for a program: GitHub's search for repositories, without an account,
 # `language:Rust size:<=300 archived:false` and the words below, most stars first. For each line the first of the first 30 that has
 #   - a licence that GitHub knows; an author who is not in this list yet;
@@ -128,28 +94,7 @@
 #   spare std: trie; morse; tokenizer language; priority queue; connect four; checksum; cipher; state machine; inventory; matrix determinant; wc
 #   spare crates: bibtex; assembler; interpreter; invoice; color palette; changelog; knapsack; music theory; word frequency; todo; dice notation; geometry
 #
-# What came of it on 2026-12-30, all by reading and before cargo or Flame Fusion ran on any: ten std, ten crates. Passed over, line by line, up to the
-# one taken (nothing is said of those without a licence that GitHub knows, nor of workspaces and build scripts):
-#   cpu emulator: mediatek-pcm-emu (needs a firmware), rust-r8, sv-cpu (too short), emu6502 (endless, sleeps), ik8bvm (too long), others crates: none
-#   assembler: jvm-assembler, crustal (too long). text adventure: CursedInting (no input shown, no tests): none
-#   bigint: u2N (undefined behaviour: a slice of twice the length). hexdump: pretty-hex (crates), rhexdump (too long), others too short: none
-#   scheduling simulator: servesim, emberchip (too long), nasaminu13's (too short): none. bank: a patch for a console: none
-#   So five spare ones. trie: komora-io/art (too long). morse: morse-codec (too long). tokenizer language: none std only. priority queue: echelon (too long),
-#     pqueue, fpq (too short), min_heap (luck), queue-queue (`unsafe` that is unsound), rs-task-queue (clock): none. connect four: taken at once.
-#     checksum: crc_all (too short). cipher: libaes
-#   static site generator: blades (crates few know), cinnog, Adduce (too long), itsy-gitsy (C). log analyzer: elb-rebar (too short),
-#     log-security-analyzer (its log is not there, its tests write outside of its directory)
-#   template engine: TinyTemplate (too long), zapper (macro of its own), axum-template (server), rusty_engine (JavaScript), uci-chess-engine-template (a crate few know)
-#   sql parser: sql-parser-demo, clickhouse-sql-parser, parse-mediawiki-sql, mdf-rs (too long). tembodb says itself that it has no SQL; the search gives it
-#   compiler: scriptisto, cargo-ndk (start programs), cranelift-jit-demo (machine code), crafting-interpreters-rs, r9cc, crust (too long), castaway (`unsafe`
-#     is what it is for): none. subtitle: ai-no-jimaku-gumi (network), vobsubocr (C), subparse (too long)
-#   calendar: linkal (server), chinese-lunisolar-calendar (too long), cursive_calendar_view (terminal)
-#   unit converter: rconv (a crate few know), BakrLabs' (network), two too short, two too long: none
-#   k-means: image_to_pixel_art_wasm (a crate few know), kmean-rs (too long), rust-kmeans (a crate from git), image-kmeans (wasm), k_means_rs (luck),
-#     periodicaidan/kmeans (luck: of all the pairs of points its integer test can start from, a few end in a division by zero), dominant-colours
-#   json query: fast-query-parsers (Python), jsonbb (too long), njq (a crate from git), diesel_json (PostgreSQL), dop (C), crt.sh (network)
-#   So two spare ones. bibtex: doi2bib, bibelot (network), bibtex-formatter (too long). assembler: capsule-identity (a crate few know), asm6502,
-#     fox32asm, ggbasm (too long)
+# What came of it on 2026-12-30, all by reading and before cargo or Flame Fusion ran on any: ten std, ten crates.
 # kmeansn gets the first command of its README, with the file of that name in examples/.
 #
 # The first score, on 2026-12-30 with Flame Fusion as it was at 22a358dc and nothing fixed: std 10 of 10 right; crates 7 of 10 right, 3 rejected; none
@@ -159,14 +104,11 @@
 #   csv2bibtex           rejected  expected identifier, found `)`, in biblatex 0.6.1
 # Next to native: connect-mnk 64 s for 9 s; all others at most 1.2 s, starting up included.
 #
-# The fourth batch, `batch: 4`: forty, twenty std and twenty with crates (the owner of this machine said yes on 2026-12-31). Chosen by numbers only (a licence, the
+# The fourth batch, `batch: 4`: forty, twenty std and twenty with crates. Chosen by numbers only (a licence, the
 # size, the number of tests, which crates), then read, all of each, before it came in here. One is left out only if it is harmful, says something else each time or
 # does not build natively, and the next spare one of that kind takes its place. What is run: a main with input that shows what it does, else the tests,
 # lib if there are any there, or the file in tests/ that has clearly more of them.
 #   morse-codec: its other tests read the keyboard. risp: its main prints a HashMap. datalog: a test of its own ends in panic!() on purpose, so exit 101 is right.
-# Left out, as they do not build natively, by cargo test on the stable compiler: stelar-labs/opis-rs (nine errors in its own tests);
-# quickwit-oss/levenshtein-automata and the first spare one of std, advancedresearch/debug_sat (both want nightly's `feature(test)`).
-# Come in for them: sorting-rs and incr-stats.
 # The first score, on 2026-12-31 with Flame Fusion as it was at a0d8b2aa and nothing fixed: std 14 of 20 right, 6 rejected; crates 17 of 20 right,
 # 1 rejected, 2 wrong. Every step of it ran in the sandbox. The nine:
 #   asm6502              wrong     its test parse_absolute_dec fails
@@ -180,7 +122,7 @@
 #   fast-hilbert         rejected  the build script of rav1e 0.8.1 panics: no environment variable RUSTDOC
 # On the same day, all forty run again after the fixes: std 19 of 20, crates 20 of 20, none wrong. fast-hilbert is left: its tests draw with the crate image, and
 # that brings all of the AV1 encoder rav1e. rav1e compiles; next is `where [C::Inner]: TiffValue` in image, a bound on something that holds a parameter
-# of the method's own. The branch wild4-bounds-on-parts gets past that, but asks without end in typenum (dev/breadth). After it comes `f64::from(..)` in
+# of the method's own. After that comes `f64::from(..)` in
 # the test itself, which takes zerocopy's `From<F32<O>>`: `|b| f64::from(10u32 - b)` with an `impl Sub<U32> for u32` around is a small case of it.
 # Next to native: bdays 4.8 s for 2.5 s, path-to-regexp 3.0 s for 1.1 s; all others at most 1.0 s, starting up included.
 rosetta-24-game-solve:

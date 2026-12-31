@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
-# The scores of each landing, for the page that shows them over time. Costs a second: it reads what dev/land has
-# committed and logged, and runs no test.
+# The scores of each landing, over time. Costs a second: it reads what dev/land has committed and logged, and runs no test.
+# Whoever keeps a page that shows them has a target/progress/page.json, {"slug": .., "how": ..}: which page, and how to put them there.
 #   dev/progress           writes target/progress/new/*.json in the main checkout, one for each landing not yet on the
 #                          page, and says how to put them there
 #   dev/progress sent      notes that they are there
@@ -10,10 +10,10 @@ require "fileutils"
 require "json"
 MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
 Dir.chdir(MAIN)
-PAGE = "fb85c12d-0107-49b7-8b39-6584a6f9f0d4"
 HERE = "target/progress"
 NEW = "#{HERE}/new"
 SENT = "#{HERE}/sent"
+PAGE = "#{HERE}/page.json"
 # What was measured afterwards for commits from before the logs that are still there: {"<sha>": {"hello": 2.3, ...}}
 OLDER = File.exist?("#{HERE}/older.json") ? JSON.parse(File.read("#{HERE}/older.json")) : {}
 COLUMNS = %w[id sha at subject commits] +
@@ -87,7 +87,7 @@ when "sent"
   File.write(SENT, there.map { |file| "#{File.basename(file)[/\w+(?=\.json)/]}\n" }.join, mode: "a")
   FileUtils.rm_f(there)
 else
-  sent = File.readlines(SENT, chomp: true)
+  sent = File.exist?(SENT) ? File.readlines(SENT, chomp: true) : []
   FileUtils.mkdir_p(NEW)
   files = landed.reject { |sha| sent.any? { |known| sha.start_with?(known) } }.last(50).map do |sha|
     row = landing(sha)
@@ -96,7 +96,7 @@ else
     { op: "set", path: "data/landings/#{row["id"]}", file_path: file }
   end
   abort "nothing new" if files.empty?
-  puts "Call the tool mcp__claude-artifacts__db_write_files (ToolSearch loads it) with this, then run `dev/progress sent`.",
-       "If it says that a document exists already, somebody else has just sent it: only run `dev/progress sent`.",
-       JSON.generate({ slug: PAGE, files: files })
+  abort "wrote #{files.size} to #{NEW}; there is no #{PAGE}" unless File.exist?(PAGE)
+  page = JSON.parse(File.read(PAGE))
+  puts page["how"], JSON.generate({ slug: page["slug"], files: files })
 end

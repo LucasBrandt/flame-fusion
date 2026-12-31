@@ -20,7 +20,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 
 | File | Job |
 |---|---|
-| `bin/fuse-cargo` | Packages: Cargo.toml, features, versions, downloads, build scripts. Hand-written Ruby. Writes a plan. |
+| `bin/fuse-cargo.rb` | Packages: Cargo.toml, features, versions, downloads, build scripts. Hand-written Ruby. Writes a plan. `bin/fuse-cargo` starts it. |
 | `src/main.rs` | Options, the order of the steps, and which parts of the runtime a program gets. |
 | `src/crates.rs` | The crates of one program: reads the plan, answers `cfg`, reads attributes. |
 | `src/lexer.rs`, `src/tokens.rs` | Tokens. Each carries a hygiene `mark`, and the crate it was written in. And back to text, for `stringify!`. |
@@ -549,7 +549,7 @@ A trait method's parameter without a name needs no question: whoever may not lea
 
 Ruby reads and compiles all of a file before it does anything, and a program that needs a large stack has to start twice
 (`Rust.run(deep: true)`). So one over 300 KB, the compiler first of all, is written below an `__END__`, with a few lines above
-it that start it again (`RESTART` in `src/main.rs`): it is read once. Whoever reads generated Ruby has to look there.
+it that start it again (`RESTART` in `src/main.rs`): it is read once, and a Ruby that is too old for it says so. Whoever reads generated Ruby has to look there.
 Any program that goes to a pipe instead of a file is, too (`PIPED`): Ruby keeps no text of what it reads from one, and a panic looks up where it was.
 
 A program only gets the part of `runtime/*.rb` that it can reach, and what can be reached is decided by

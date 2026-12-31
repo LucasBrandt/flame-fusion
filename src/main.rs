@@ -58,6 +58,7 @@ const FROZEN: &str = "# frozen_string_literal: true\n";
 // Before a large program that needs a large stack. Ruby reads all of a file before it does anything, and `Rust.run` can only then
 // start it again; this way that comes first, and the program is read once.
 const RESTART: &str = r#"# Ruby gets a larger stack only when it starts, so this starts twice. What is below __END__ is not read before the second time.
+abort $0 + " needs Ruby 3.4 or newer, and this is Ruby " + RUBY_VERSION if RUBY_VERSION.to_f < 3.4
 if __FILE__ == $0 && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?(__FILE__)
   require "rbconfig"
   exec({ "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }, RbConfig.ruby, "--disable-gems", __FILE__, *ARGV)
