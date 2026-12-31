@@ -677,7 +677,8 @@ impl Gen {
                     r = self.step(r, &t);
                     t = *x.clone();
                 }
-                return self.dup_with(&r, &out, "deep_dup");
+                let parts = self.dup_parts(&out);
+                return parts.map_or_else(|| format!("{}.deep_dup", atom(&r)), |parts| self.dup_text(&r, &parts, "deep_dup"));
             }
             if let Ty::Ref(_) = &recv_ty {
                 return self.hold(recv);
