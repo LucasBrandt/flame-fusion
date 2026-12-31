@@ -863,7 +863,7 @@ impl Gen {
         if name == "Iter" && con_name(&h) != "Iter" {
             let text = self.to_iter(&s, &h);
             // A `dyn Iterator` has nothing but `next`, `nth` and `size_hint` of what is in it.
-            let hidden = self.own_ways && matches!(want, Ty::Con(_, _)) && payload(&target).get(1).is_some_and(|x| is_con(x, "boxed"));
+            let hidden = (self.own_ways || self.found.is_known("held closures")) && matches!(want, Ty::Con(_, _)) && payload(&target).get(1).is_some_and(|x| is_con(x, "boxed"));
             return if hidden { format!("{}.boxed", text) } else { self.housed(text, &h) };
         }
         if name == "Iter" && self.lends_iters() {
@@ -1062,6 +1062,12 @@ impl Gen {
         if of_box { format!("{}.housed", text) } else { text }
     }
 
+    // `*b` of such a Box is the iterator itself.
+    pub fn unhoused(&self, text: String, e: &Expr) -> String {
+        let known = self.own_ways || self.found.is_known("held closures");
+        if known && !text.ends_with(".unhoused") && is_con(&self.own_ty(e), "Iter") { format!("{}.unhoused", atom(&text)) } else { text }
+    }
+
     pub(super) fn to_iter(&mut self, s: &str, t: &Ty) -> String {
         let text = self.into_items(s, t);
         if self.found.is_known_for_all("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
@@ -1205,6 +1211,7 @@ impl Gen {
             }
         }
         let s = self.val_or_junk(e);
+        let s = match &e.kind { ExprKind::Unary(op, inner) if op == "*" && self.is_boxed(inner) => self.unhoused(s, e), _ => s };
         self.unit_value(e, s)
     }
 

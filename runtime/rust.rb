@@ -1459,6 +1459,8 @@ module Rust
     def sized(size, align) = (@sized = [size, align]; self)
     # Whoever collects these makes a new list, and not one where the old one was: because the items are larger, say.
     def anew = (@anew = true; self)
+    # They come from a Vec that a collect() may take over.
+    def vec = (@vec = true; self)
     # A LinkedList is made by `for_each`, and not by `next`.
     def linked = (@linked = true; anew)
     def linked? = @linked
@@ -1507,6 +1509,9 @@ module Rust
     def nth_item(n) = n > 0 && advance(n) > 0 ? DONE : pull
     def nth_back_item(n) = n > 0 && advance_back(n) > 0 ? DONE : pull_back
 
+    # Can one tell that one `try_each` was not many a `next`? (Of a flat_map: by when its inner iterators go. See runtime/drops.rb.)
+    def flat? = false
+
     # What a `for` loop does.
     def each
       until DONE.equal?(x = pull)
@@ -1546,14 +1551,19 @@ module Rust
       raise
     end
 
-    def to_a
+    # `by_next`: whoever wants them never goes by `fold`.
+    def to_a(by_next = false)
       out = []
       Rust.panic_in(hint[1] ? "alloc/src/raw_vec/mod.rs:29:5" : "alloc/src/vec/spec_from_iter_nested.rs:57:18", "capacity overflow") if trusted? && hint[0] >= 1 << 60
-      trusted? || @linked ? fold_each { |x| out << x } : each { |x| out << x }
-      release
+      place = in_place? && !@anew
+      if @linked || trusted? && !place && !by_next
+        use_up { |x| out << x }
+      else
+        each { |x| out << x }
+        release
+      end
       out
     rescue StandardError
-      place = in_place? && !@anew
       release unless place
       Rust.in_spite(out) { |x| toss(x) } unless place && forgets?
       release if place
@@ -1730,7 +1740,7 @@ module Rust
       Rust.in_spite([other, self], &:release)
       c
     ensure
-      Rust.in_spite([self, other], &:release) unless done
+      Rust.in_spite([other, self], &:release) unless done
     end
 
     # Where lengths can be trusted, different ones are all it takes.
@@ -1748,8 +1758,9 @@ module Rust
 
     def sorted?
       return true if DONE.equal?(a = pull)
+      tried([@given]) if @given # see runtime/closures.rb
       try_each do |b|
-        unless yield(a, b)
+        unless @owned ? Rust.or_toss(self, b) { yield(a, b) } : yield(a, b)
           toss(b)
           return false
         end
@@ -1758,6 +1769,7 @@ module Rust
       end
       true
     ensure
+      Rust.drop(@given)
       toss(a)
       release
     end
@@ -1799,7 +1811,8 @@ module Rust
       key = Rust.or_drop(-> { Rust.in_spite([-> { toss(out) }, method(:release)], &:call) }) { yield(out) }
       use_up(-> { toss_key(key); toss(out) }) do |x|
         k = Rust.or_toss(self, x) { yield(x) }
-        k, key, x, out = key, k, out, x unless Rust.lt?(k, key) == (worse < 0)
+        less = @owned || @keyed ? Rust.or_drop(-> { toss_key(k); toss(x) }) { Rust.lt?(k, key) } : Rust.lt?(k, key)
+        k, key, x, out = key, k, out, x unless less == (worse < 0)
         kept, out, kept_key, key = out, DONE, key, nil
         toss_key(k)
         toss(x)
@@ -1901,7 +1914,7 @@ module Rust
       raise
     end
 
-    def to_rc = Rc.new((trusted? ? anew : self).to_a)
+    def to_rc = Rc.new(trusted? ? anew.to_a(true) : to_a)
     def to_unit = (for_each { |x| toss(x) }; nil)
 
     def try_collect(ok, into)
@@ -2036,14 +2049,15 @@ module Rust
     end
 
     # Do the items lie side by side, so that many of them can be dropped by one call?
-    def at_once? = true
+    def at_once? = !@drained
+    def drained = (@drained = true; fixed)
     def simple? = instance_of?(ArrayIter) || instance_of?(CharsIter)
     def rest_array = @a.is_a?(::Array) ? @a[@i, @j - @i] : @a.to_a[@i, @j - @i]
     def into_slice = (@list || @a).slice_mut(@i...@j)
     # `array` is a copy of this list, which into_slice has to go back to.
     def over(list) = (@list = list; self)
 
-    def to_a
+    def to_a(*)
       return super if @owned || !simple?
       rest_array.tap { @i = @j }
     end
@@ -2066,7 +2080,7 @@ module Rust
       toss_rest if @owned && @i < @j
     end
 
-    def in_place? = @owned && !@fixed && (@sized || true)
+    def in_place? = (@owned || @vec) && !@fixed && (@sized || true)
   end
 
   # An array's worth of items whose Rust original does not know its length so well.
@@ -2175,6 +2189,7 @@ module Rust
     def initialize(items, list, lo) = (super(items); @list, @lo = list, lo)
     def abandon = @rest = @list.slice!(@lo..)
     def indexed? = false
+    def at_once? = false
     # A ManuallyDrop can still be dropped.
     def release = (super; @list.concat(@rest) if @rest)
   end
@@ -2816,6 +2831,7 @@ module Rust
 
     def forgets? = @it.forgets?
     def fused? = @it.fused?
+    def flat? = !!@it&.flat?
     def folding_back = @it.folding_back
 
     # The closure that looks at each item. If it panics, the item it looked at is dropped.
@@ -2849,8 +2865,16 @@ module Rust
 
   class Boxed < ByRef
     def trusted? = false
+    def fused? = false
     def fold_each(&) = @it.each(&)
+    def try_each(&) = @it.each(&)
     def release = @it.release
+
+    def back_each
+      until DONE.equal?(x = @it.pull_back)
+        yield x
+      end
+    end
   end
 
   class Guessing < ByRef
@@ -3070,8 +3094,7 @@ module Rust
       end
       front, @front = @front, nil
       parts.(front) if front
-      @it.fold_each { |x| parts.(outer(x)) }
-      @it.release
+      @it.use_up(-> { x, out = out, DONE; toss(x) }) { |x| parts.(outer(x)) }
       rear, @rear = @rear, nil
       parts.(rear) if rear
       DONE.equal?(out) ? None : Some[out]
@@ -3217,13 +3240,16 @@ module Rust
 
     # (std counts what it takes no more here.)
     def back_each(&)
-      return if @n == 0
-      if (more = extra) > 0
-        return if DONE.equal?(x = @it.nth_back_item(more - 1))
-        toss(x)
-      end
+      return if @n == 0 || !past_extra
       @it.folding_back if @by_value
       @it.back_each(&)
+    end
+
+    def past_extra
+      return true if (more = extra) == 0
+      return false if DONE.equal?(x = @it.nth_back_item(more - 1))
+      toss(x)
+      true
     end
 
     def folding_back = @by_value = true
@@ -3462,6 +3488,7 @@ module Rust
     def end_of_b = (b, @b = @b, nil; b&.release)
     def trusted? = @sure
     def fused? = @steady
+    def flat? = !!(@a&.flat? || @b&.flat?)
     def folding_back = (@back_first = true; @b&.folding_back)
 
     def last
@@ -3801,7 +3828,7 @@ module Rust
 
     def pull = try_each { |x| return x }.then { DONE }
     # (Every `next` is a try_fold of its own, as an iterator of the program's may notice.)
-    def each(&) = @it.fused? ? try_each(&) : super
+    def each(&) = @it.fused? && !@it.flat? ? try_each(&) : super
     def fold_each(&) = try_each(&)
     def in_place? = @it.in_place?
 
@@ -8507,7 +8534,7 @@ class Array
 
   def drain(range)
     lo, hi = bounds(range)
-    Rust::Iter.of(slice!(lo...hi)).fixed
+    Rust::Iter.of(slice!(lo...hi)).drained
   end
 
   def drain_open(range)

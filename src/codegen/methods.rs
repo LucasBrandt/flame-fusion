@@ -175,7 +175,7 @@ impl Gen {
             self.hold(recv) // a method of `&T`, called on a T
         } else if chain.len() == 1 && kind == SelfKind::Value && matches!(res.recv, Ty::RefMut(_)) && !matches!(self.cx.shallow(&chain[0]), Ty::RefMut(_)) {
             self.mutref(recv)
-        } else if chain.len() == 1 && kind == SelfKind::Value {
+        } else if kind == SelfKind::Value && (chain.len() == 1 || res.to_iter && chain[..chain.len() - 1].iter().all(|t| unboxed(&self.cx.exact(t)).is_some())) {
             self.val(recv)
         } else if kind == SelfKind::Mut && chain.len() == 1 && !is_any(&own) {
             self.mutref(recv)
@@ -351,6 +351,9 @@ impl Gen {
                 let hollow = wants_result(&sig, i) && self.is_procedure(a);
                 self.outlived = outlives(&sig, out);
                 let (inside, text) = self.block_arg(a, hollow);
+                if sig.owner == "Iter" && is_con(out, "Iter") && inside && self.owns_code(a, &text[1..]) {
+                    self.found.want("held closures".to_string());
+                }
                 in_parens = inside;
                 block = text;
             } else if is_con(&sig.params[i], "Range") && !sig.owner.starts_with("BTree") {
@@ -414,6 +417,7 @@ impl Gen {
         // What is given a closure is the last to have it, unless that is a borrowed one.
         let by_name = args.iter().zip(&vals).position(|(a, v)| sig.params.iter().any(|p| is_con(p, "Pattern")) && self.owns_code(a, v));
         let ends = in_parens && args.last().is_some_and(|a| self.owns_code(a, &block[1..]));
+        self.owning_iters = self.owning_iters || ends && (sig.owner == "Iter" || sig.owner == "iter");
         if by_name.is_none() && !ends {
             return self.call_text(sig, c, recv, vals, out, block, in_parens);
         }
@@ -1145,6 +1149,10 @@ impl Gen {
                     _ => payload(&recv_ty)[0].clone(),
                 };
                 let inside = strip(&inner);
+                let known = self.asks_size || self.found.is_known("held closures");
+                if self.needs_drop(&inner) {
+                    self.tidies = true; // for `flat?`
+                }
                 let each = self.to_iter("x", &inner);
                 let each = match args.first() {
                     _ if !self.own_ways => each,
@@ -1159,7 +1167,7 @@ impl Gen {
                 if special {
                     // Runtime's flatten can only guess how to go through things.
                     let r = if name == "flatten" { r.to_string() } else { self.with_block(&res.callee, r, args, out).replacen(".flat_map", ".map", 1) };
-                    let told = if self.asks_size && is_con(&inside, "Result") { "(:maybe)" } else { "" };
+                    let told = if known && is_con(&inside, "Result") { "(:maybe)" } else { "" };
                     return format!("{}.map {{ |x| {} }}.flatten{}", atom(&r), each, told);
                 }
                 let mut call = self.with_block(&res.callee, r, args, out);
@@ -1172,7 +1180,7 @@ impl Gen {
                 let mut told = None;
                 if con_name(&held) == "Array" && call[atom(r).len()..].starts_with('.') {
                     told = Some(con_name(&payload(&held)[1])[1..].to_string());
-                } else if self.asks_size && ["Option", "Result"].contains(&con_name(&inner).as_str()) {
+                } else if known && (["Option", "Result"].contains(&con_name(&inner).as_str()) || match args.first() { Some(f) => self.one_shot(f), None => self.of_one_shots(recv) }) {
                     told = Some(":maybe".to_string());
                 }
                 if let Some(each) = told {
@@ -1508,6 +1516,7 @@ impl Gen {
                     let (inside, text) = self.block_arg(a, hollow);
                     let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
                     if inside && !is_con(&out, "Iter") && self.owns_code(a, &text[1..]) {
+                        self.owning_iters = self.owning_iters || sig.owner == "Iter";
                         let mut recv = r.to_string();
                         let (before, used_up) = self.used_by_call(&text, &mut recv, &mut vals, "");
                         vals.push("&f".to_string());
@@ -1565,8 +1574,44 @@ impl Gen {
         self.cx.from_iter(t, from)
     }
 
+    // Does this make an iterator that std sees to have one item at most? (Of its type we only know that it is an iterator.)
+    fn one_shot(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Closure(_, body, _) => self.one_shot(body),
+            ExprKind::Block(Block { tail: Some(x), .. }) | ExprKind::If(_, Block { tail: Some(x), .. }, _) | ExprKind::Ref(true, x) => self.one_shot(x),
+            ExprKind::Match(_, arms) => arms.iter().any(|a| self.one_shot(&a.body)),
+            ExprKind::Call(f, _) => self.one_shot(f),
+            ExprKind::Path(p) => ["once", "once_with", "empty"].contains(&p.canon[p.canon.len() - 1].as_str()) && self.cx.calls.get(&e.id).is_some_and(|c| self.cx.sigs[c.sig].owner == "iter"),
+            ExprKind::Method(x, m, _, _) => match m.as_str() {
+                "map" | "filter" | "filter_map" | "cloned" | "copied" | "by_ref" => is_con(&strip(&self.own_ty(x)), "Iter") && self.one_shot(x),
+                "iter" | "iter_mut" | "into_iter" => match strip(&self.own_ty(x)) {
+                    Ty::Con(n, args) if n == "Array" => ["#0", "#1"].contains(&con_name(&args[1]).as_str()),
+                    t => ["Option", "Result"].contains(&con_name(&t).as_str()) || self.one_shot(x),
+                },
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn of_one_shots(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Method(x, m, _, args) => match m.as_str() {
+                "map" => args.first().is_some_and(|f| self.one_shot(f)),
+                "iter" | "iter_mut" | "into_iter" | "drain" | "by_ref" | "rev" | "filter" | "inspect" | "fuse" | "peekable" | "skip" | "take" | "step_by" | "skip_while" | "take_while" | "chain" => self.of_one_shots(x),
+                _ => false,
+            },
+            ExprKind::Array(xs, _) => xs.iter().any(|x| self.one_shot(x)),
+            _ => false,
+        }
+    }
+
     // What to say of `into_iter()` of this: that a collect() can not take over its memory, or how large its items are, if somebody asks.
     pub(super) fn whose_room(&mut self, t: &Ty) -> String {
+        if !self.needs_drop(&self.cx.full(&strip(t))) {
+            // Only closures can tell then.
+            return if con_name(t) == "Vec" && self.found.is_known("held closures") { ".vec".to_string() } else { String::new() };
+        }
         match con_name(t).as_str() {
             "Iter" => String::new(),
             "Vec" | "BinaryHeap" if self.found.is_known("room") => {
@@ -1606,7 +1651,7 @@ impl Gen {
         if is_con(&t, "LinkedList") && (self.own_iters || self.any_drop && self.needs_drop(&self.cx.full(&t))) {
             return ".linked".to_string();
         }
-        if !self.destructors || self.asks_capacity || !self.needs_drop(&self.cx.full(&t)) {
+        if !self.destructors || self.asks_capacity || !self.needs_drop(&self.cx.full(&t)) && !self.found.is_known("held closures") {
             return String::new();
         }
         let items = payload(&t);

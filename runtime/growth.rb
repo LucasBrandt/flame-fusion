@@ -244,7 +244,7 @@ module Rust
   # A Vec being consumed: it remembers whose allocation it is, and how big its items are.
   class VecIter < ArrayIter
     attr_reader :at, :item_size, :align
-    def initialize(array, size, align) = (super(array, true); @caps = array.caps; @item_size = size; @align = align)
+    def initialize(array, size, align) = (super(array, true); @caps = array.caps; @item_size = size; @align = align; @vec = true)
     def source = self
     def caps = @caps
 
@@ -314,7 +314,7 @@ module Rust
     end
 
     def to_heap_of(size, align) = BinaryHeap.new(to_vec(size, align))
-    def to_rc_of(size, align) = Rc.new(to_vec(size, align))
+    def to_rc_of(size, align) = Rc.new(trusted? ? anew.to_a(true) : to_vec(size, align))
     def to_btree_map_of(size, align) = BTreeMap.from(to_vec(size, align)) { |pair| toss(pair) }
     def to_btree_set_of(size, align) = BTreeSet.new(to_vec(size, align)) { |x| toss(x) }
     def to_hash_set = into_table(Set.new) { |t, x| t.insert(x) || toss(x) }

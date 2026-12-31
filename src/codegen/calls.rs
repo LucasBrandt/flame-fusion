@@ -1316,7 +1316,10 @@ impl Gen {
                     if is_slice(&strip(&self.own_ty(e))) && con_name(&self.ty(&args[0])) == "str" {
                         return format!("{}.bytes", atom(&self.rv(&args[0])));
                     }
-                    let v = self.val(&args[0]);
+                    let mut v = self.val(&args[0]);
+                    if is_con(&out, "Iter") && (self.own_ways || self.found.is_known("held closures")) && is_con(&self.own_ty(&args[0]), "Iter") {
+                        v = format!("{}.housed", atom(&v)); // a Box of an adapter, see `housed`
+                    }
                     let copy = if p.canon[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &strip(&out)) } else { None };
                     let of = self.own_ty(&args[0]);
                     return if p.canon[n - 2] == "Pin" || p.canon[n - 1] == "from" && is_held(&of) { v } else { self.boxed_up(copy.unwrap_or(v), &out) };

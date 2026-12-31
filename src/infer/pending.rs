@@ -639,7 +639,10 @@ impl Cx {
                 }
                 _ => {
                     if !args.is_empty() {
-                        self.unify(&args[0], item);
+                        // (An `Rc<[T]>` has its items one level down.)
+                        let made = self.resolved(&args[0]);
+                        let one = if is_slice(&made) { payload(&made)[0].clone() } else { made };
+                        self.unify(&one, item);
                     }
                 }
             }

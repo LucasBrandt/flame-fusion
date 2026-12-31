@@ -280,10 +280,11 @@ module Rust
 
   # into_keys and into_values: the other half of each pair goes as it comes along.
   class TidyPairs < Iter
-    def initialize(pairs, half, parts) = (@pairs, @half, @parts = pairs, half, parts)
+    def initialize(pairs, half, parts) = (@pairs, @half, @parts, @owned = pairs, half, parts, true)
     def owning(_ = true) = self
     def iter = self
     def hint = @pairs.hint
+    def trusted? = @pairs.trusted?
     def toss(x, i = @half) = DONE.equal?(x) ? nil : Rust.drop_parts(x, @parts.fetch(i, true))
     def pull = part(@pairs.pull)
     def pull_back = part(@pairs.pull_back)
@@ -367,16 +368,22 @@ module Rust
     end
   end
 
+  class Flatten
+    def flat? = true
+  end
+
   # What was gathered so far goes if the iterator panics. While the closure runs it is the closure's.
   class TidyIter < Tidy
-    def fold(acc)
+    def fold(acc, &f)
+      @x.given = f if f.instance_variable_get(:@given)
       @x.use_up(-> { toss(acc) }) { |x| held, acc = acc, nil; acc = yield(held, x) }
       acc
     end
 
     def rfold(acc, &f) = TidyIter.new(@x.rev, @parts).fold(acc, &f)
 
-    def try_fold(good, acc)
+    def try_fold(good, acc, &f)
+      @x.tried([f]) if (given = f.instance_variable_get(:@given))
       @x.try_each do |x|
         held, acc = acc, nil
         r = yield(held, x)
@@ -385,6 +392,7 @@ module Rust
       end
       good[acc]
     rescue StandardError
+      Rust.drop(f) if given && @x.late?
       toss(acc) unless @x.forgets?
       raise
     end

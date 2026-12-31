@@ -1,0 +1,1278 @@
+own.for_each 0: ! ~0 ~own9 !
+own.for_each 1: ! ~0 ~own9 !
+own.for_each 2: ! ~0 ~own9 !
+own.for_each 3: ! ~0 ~own9 !
+own.for_each 4: ! ~0 ~own9 !
+own.for_each 5: ! ~0 ~own9 !
+own.for_each 6: ! ~0 ~own9 !
+own.for_each 7: ~0 ~own9 
+own.max_by 0: ! ~0 ~own9 !
+own.max_by 1: ! ~0 ~own9 !
+own.max_by 2: ! ~0 ~own9 !
+own.max_by 3: ! ~0 ~own9 !
+own.max_by 4: ! ~0 ~own9 !
+own.max_by 5: ! ~0 ~own9 !
+own.max_by 6: ~0 ~own9 
+own.mapD.for_each 0: ! ~0 ~2 ~own9 !
+own.mapD.for_each 1: ! ~0 ~2 ~own9 !
+own.mapD.for_each 2: ! ~42 ~0 ~2 ~own9 !
+own.mapD.for_each 3: ~42 ! ~0 ~2 ~own9 !
+own.mapD.for_each 4: ~42 ! ~0 ~2 ~own9 !
+own.mapD.for_each 5: ~42 ! ~41 ~0 ~2 ~own9 !
+own.mapD.for_each 6: ~42 ~41 ! ~0 ~2 ~own9 !
+own.mapD.for_each 7: ~42 ~41 ! ~0 ~2 ~own9 !
+own.mapD.for_each 8: ~42 ~41 ! ~40 ~0 ~2 ~own9 !
+own.mapD.for_each 9: ~42 ~41 ~40 ! ~0 ~2 ~own9 !
+own.mapD.for_each 10: ~42 ~41 ~40 ~0 ~2 ~own9 
+gives.map.for_each 0: ! ~0 ~1 ~gives9 !
+gives.map.for_each 1: ! ~22 ~0 ~1 ~gives9 !
+gives.map.for_each 2: ~22 ! ~0 ~1 ~gives9 !
+gives.map.for_each 3: ~22 ! ~0 ~1 ~gives9 !
+gives.map.for_each 4: ~22 ! ~21 ~0 ~1 ~gives9 !
+gives.map.for_each 5: ~22 ~21 ! ~0 ~1 ~gives9 !
+gives.map.for_each 6: ~22 ~21 ! ~0 ~1 ~gives9 !
+gives.map.for_each 7: ~22 ~21 ! ~20 ~0 ~1 ~gives9 !
+gives.map.for_each 8: ~22 ~21 ~20 ! ~0 ~1 ~gives9 !
+gives.map.for_each 9: ~22 ~21 ~20 ! ~0 ~1 ~gives9 !
+gives.map.for_each 10: ~22 ~21 ~20 ~0 ~1 ~gives9 
+arr.map.Vec 0: ! ~21 ~1 ~22 ~23 !
+arr.map.Vec 1: ~21 ! ~22 ~1 ~23 !
+arr.map.Vec 2: ~21 ~22 ! ~23 ~1 !
+arr.map.Vec 3: ~21 ~22 ~23 ~1 
+own.map.rev.max_by_keyD 0: ! ~own9 ~1 ~0 !
+own.map.rev.max_by_keyD 1: ! ~own9 ~1 ~0 !
+own.map.rev.max_by_keyD 2: ! ~own9 ~1 ~0 !
+own.map.rev.max_by_keyD 3: ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 4: ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 5: ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 6: ! ~72 ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 7: ~72 ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 8: ~72 ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 9: ~72 ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 10: ~72 ! ~71 ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 11: ~72 ~71 ! ~73 ~0 ~1 ~own9 !
+own.map.rev.max_by_keyD 12: ~72 ~71 ~0 ~1 ~own9 ~73 
+arr.filter.for_each 0: ! ~21 ~1 ~0 ~22 ~23 !
+arr.filter.for_each 1: ! ~21 ~1 ~0 ~22 ~23 !
+arr.filter.for_each 2: ~21 ! ~22 ~1 ~0 ~23 !
+arr.filter.for_each 3: ~21 ~22 ! ~23 ~1 ~0 !
+arr.filter.for_each 4: ~21 ~22 ! ~23 ~1 ~0 !
+arr.filter.for_each 5: ~21 ~22 ~23 ~1 ~0 
+vec.filter.String 0: ! ~21 ~22 ~23 ~1 !
+vec.filter.String 1: ~21 ! ~22 ~1 ~23 !
+vec.filter.String 2: ~21 ~22 ! ~23 ~1 !
+vec.filter.String 3: ~21 ~22 ~23 ~1 
+own.filter.by_ref.Vec 0: ! ~own9 ~1 !
+own.filter.by_ref.Vec 1: ! ~own9 ~1 !
+own.filter.by_ref.Vec 2: ! ~own9 ~1 !
+own.filter.by_ref.Vec 3: ! ~own9 ~1 !
+own.filter.by_ref.Vec 4: ! ~own9 ~1 !
+own.filter.by_ref.Vec 5: ! ~own9 ~1 !
+own.filter.by_ref.Vec 6: ! ~own9 ~1 !
+own.filter.by_ref.Vec 7: ~own9 ~1 
+vec.filter_map.for_each 0: ! ~21 ~1 ~0 ~22 ~23 !
+vec.filter_map.for_each 1: ~21 ! ~1 ~0 ~22 ~23 !
+vec.filter_map.for_each 2: ~21 ! ~22 ~1 ~0 ~23 !
+vec.filter_map.for_each 3: ~21 ~22 ! ~23 ~1 ~0 !
+vec.filter_map.for_each 4: ~21 ~22 ~23 ! ~1 ~0 !
+vec.filter_map.for_each 5: ~21 ~22 ~23 ~1 ~0 
+own.filter_map.all 0: ! ~0 ~own9 ~1 !
+own.filter_map.all 1: ! ~0 ~own9 ~1 !
+own.filter_map.all 2: ! ~0 ~own9 ~1 !
+own.filter_map.all 3: ! ~0 ~own9 ~1 !
+own.filter_map.all 4: ! ~0 ~own9 ~1 !
+own.filter_map.all 5: ! ~0 ~own9 ~1 !
+own.filter_map.all 6: ! ~0 ~own9 ~1 !
+own.filter_map.all 7: ! ~0 ~own9 ~1 !
+own.filter_map.all 8: ~0 ~own9 ~1 
+own.filter_map.filter.HashMap 0: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 1: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 2: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 3: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 4: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 5: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 6: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 7: ! ~1 ~2 ~own9 !
+own.filter_map.filter.HashMap 8: ~1 ~2 ~own9 
+range.inspect.for_each 0: ! ~1 ~0 !
+range.inspect.for_each 1: ! ~1 ~0 !
+range.inspect.for_each 2: ! ~1 ~0 !
+range.inspect.for_each 3: ! ~1 ~0 !
+range.inspect.for_each 4: ! ~1 ~0 !
+range.inspect.for_each 5: ! ~1 ~0 !
+range.inspect.for_each 6: ~1 ~0 
+arr.inspect.is_sorted_by_key 0: ! ~21 ~22 ~23 ~1 ~0 !
+arr.inspect.is_sorted_by_key 1: ! ~21 ~22 ~23 ~1 ~0 !
+arr.inspect.is_sorted_by_key 2: ~21 ! ~22 ~23 ~1 ~0 !
+arr.inspect.is_sorted_by_key 3: ~21 ! ~22 ~23 ~1 ~0 !
+arr.inspect.is_sorted_by_key 4: ~21 ~22 ! ~23 ~1 ~0 !
+arr.inspect.is_sorted_by_key 5: ~21 ~22 ! ~23 ~1 ~0 !
+arr.inspect.is_sorted_by_key 6: ~21 ~22 ~23 ~1 ~0 
+own.inspect.flat_deep.extendS 0: ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 1: ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 2: ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 3: ! ~52 ~own2 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 4: ! ~52 ~own2 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 5: ! ~52 ~own2 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 6: ! ~52 ~own2 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 7: ! ~52 ~own2 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 8: ~52 ~own2 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 9: ~52 ~own2 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 10: ~52 ~own2 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 11: ~52 ~own2 ! ~52 ~own1 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 12: ~52 ~own2 ! ~52 ~own1 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 13: ~52 ~own2 ! ~52 ~own1 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 14: ~52 ~own2 ! ~52 ~own1 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 15: ~52 ~own2 ! ~52 ~own1 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 16: ~52 ~own2 ~52 ~own1 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 17: ~52 ~own2 ~52 ~own1 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 18: ~52 ~own2 ~52 ~own1 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 19: ~52 ~own2 ~52 ~own1 ! ~52 ~own0 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 20: ~52 ~own2 ~52 ~own1 ! ~52 ~own0 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 21: ~52 ~own2 ~52 ~own1 ! ~52 ~own0 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 22: ~52 ~own2 ~52 ~own1 ! ~52 ~own0 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 23: ~52 ~own2 ~52 ~own1 ! ~52 ~own0 ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 24: ~52 ~own2 ~52 ~own1 ~52 ~own0 ! ~1 ~2 ~own9 !
+own.inspect.flat_deep.extendS 25: ~52 ~own2 ~52 ~own1 ~52 ~own0 ~1 ~2 ~own9 
+slice.mapD.for_each 0: ! ~0 ~1 !
+slice.mapD.for_each 1: ! ~40 ~0 ~1 !
+slice.mapD.for_each 2: ~40 ! ~0 ~1 !
+slice.mapD.for_each 3: ~40 ! ~41 ~0 ~1 !
+slice.mapD.for_each 4: ~40 ~41 ! ~0 ~1 !
+slice.mapD.for_each 5: ~40 ~41 ! ~42 ~0 ~1 !
+slice.mapD.for_each 6: ~40 ~41 ~42 ~0 ~1 
+vec.mapD.max 0: ! ~21 ~22 ~23 ~1 !
+vec.mapD.max 1: ~21 ~61 ! ~22 ~1 ~23 !
+vec.mapD.max 2: ~21 ~61 ~22 ~62 ! ~23 ~1 !
+vec.mapD.max 3: ~21 ~61 ~22 ~62 ~23 ~63 ~1 
+own.mapD.chain.find 0: ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 1: ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 2: ~42 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 3: ~42 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 4: ~42 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 5: ~42 ~41 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 6: ~42 ~41 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 7: ~42 ~41 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 8: ~42 ~41 ~40 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 9: ~42 ~41 ~40 ! ~0 ~own9 ~1 ~own7 ~2 !
+own.mapD.chain.find 10: ~42 ~41 ~40 ~own9 ~1 ! ~0 ~own7 ~2 !
+own.mapD.chain.find 11: ~42 ~41 ~40 ~own9 ~1 ! ~0 ~own7 ~2 !
+own.mapD.chain.find 12: ~42 ~41 ~40 ~own9 ~1 ! ~0 ~own7 ~2 !
+own.mapD.chain.find 13: ~42 ~41 ~40 ~own9 ~1 ! ~0 ~own7 ~2 !
+own.mapD.chain.find 14: ~42 ~41 ~40 ~own9 ~1 ! ~0 ~own7 ~2 !
+own.mapD.chain.find 15: ~42 ~41 ~40 ~own9 ~1 ! ~0 ~own7 ~2 !
+own.mapD.chain.find 16: ~42 ~41 ~40 ~own9 ~1 ~0 ~own7 ~2 
+vecu.keep.for_each 0: ! ~1 ~0 !
+vecu.keep.for_each 1: ! ~1 ~0 !
+vecu.keep.for_each 2: ! ~1 ~0 !
+vecu.keep.for_each 3: ! ~1 ~0 !
+vecu.keep.for_each 4: ! ~1 ~0 !
+vecu.keep.for_each 5: ! ~1 ~0 !
+vecu.keep.for_each 6: ~1 ~0 
+own.keep.letfor 0: ! ~1 ~0 ~own9 !
+own.keep.letfor 1: ! ~1 ~0 ~own9 !
+own.keep.letfor 2: ! ~1 ~0 ~own9 !
+own.keep.letfor 3: ! ~1 ~0 ~own9 !
+own.keep.letfor 4: ! ~1 ~0 ~own9 !
+own.keep.letfor 5: ! ~1 ~0 ~own9 !
+own.keep.letfor 6: ! ~1 ~0 ~own9 !
+own.keep.letfor 7: ! ~1 ~0 ~own9 !
+own.keep.letfor 8: ! ~1 ~0 ~own9 !
+own.keep.letfor 9: ! ~1 ~0 ~own9 !
+own.keep.letfor 10: ~1 ~0 ~own9 
+own.keep.startedb.is_sorted_by 0: ! ~own9 ~1 ~0 !
+own.keep.startedb.is_sorted_by 1: ! ~own9 ~1 ~0 !
+own.keep.startedb.is_sorted_by 2: ! ~0 ~own9 ~1 !
+own.keep.startedb.is_sorted_by 3: ! ~0 ~own9 ~1 !
+own.keep.startedb.is_sorted_by 4: ! ~0 ~own9 ~1 !
+own.keep.startedb.is_sorted_by 5: ! ~0 ~own9 ~1 !
+own.keep.startedb.is_sorted_by 6: ! ~0 ~own9 ~1 !
+own.keep.startedb.is_sorted_by 7: ! ~0 ~own9 ~1 !
+own.keep.startedb.is_sorted_by 8: ~0 ~own9 ~1 
+dyn.take_while.for_each 0: ! ~0 ~own9 ~1 !
+dyn.take_while.for_each 1: ! ~0 ~own9 ~1 !
+dyn.take_while.for_each 2: ! ~0 ~own9 ~1 !
+dyn.take_while.for_each 3: ! ~0 ~own9 ~1 !
+dyn.take_while.for_each 4: ! ~0 ~own9 ~1 !
+dyn.take_while.for_each 5: ~0 ~own9 ~1 
+arr.take_while.fold 0: ! ~21 ~60 ~0 ~22 ~23 ~1 !
+arr.take_while.fold 1: ! ~21 ~60 ~0 ~22 ~23 ~1 !
+arr.take_while.fold 2: ~21 ! ~22 ~60 ~0 ~23 ~1 !
+arr.take_while.fold 3: ~21 ~22 ~0 ~23 ~1 ~60 
+own.take_while.scan.drop 0: ~own9 ~1 ~2 ~32 
+empty.skip_while.for_each 0: ~0 ~1 
+vec.skip_while.last 0: ! ~21 ~22 ~23 ~1 !
+vec.skip_while.last 1: ~21 ~22 ~1 ~23 
+deque.map_while.for_each 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map_while.for_each 1: ~21 ! ~0 ~22 ~23 ~1 !
+deque.map_while.for_each 2: ~21 ! ~22 ~0 ~23 ~1 !
+deque.map_while.for_each 3: ~21 ~22 ~0 ~23 ~1 
+own.map_while.HashMap 0: ! ~own9 ~1 !
+own.map_while.HashMap 1: ! ~own9 ~1 !
+own.map_while.HashMap 2: ! ~own9 ~1 !
+own.map_while.HashMap 3: ! ~own9 ~1 !
+own.map_while.HashMap 4: ~own9 ~1 
+own.map_while.cloned.letfor 0: ! ~own9 ~1 ~0 !
+own.map_while.cloned.letfor 1: ! ~own9 ~1 ~0 !
+own.map_while.cloned.letfor 2: ! ~own9 ~1 ~0 !
+own.map_while.cloned.letfor 3: ! ~own9 ~1 ~0 !
+own.map_while.cloned.letfor 4: ~own9 ~1 ! ~0 !
+own.map_while.cloned.letfor 5: ~own9 ~1 ~0 
+opt.scan.for_each 0: ! ~21 ~0 ~1 ~31 !
+opt.scan.for_each 1: ~21 ! ~0 ~1 ~31 !
+opt.scan.for_each 2: ~21 ~0 ~1 ~31 
+arr.scan.unzip 0: ! ~21 ~22 ~23 ~1 ~31 !
+arr.scan.unzip 1: ~21 ! ~22 ~23 ~1 ~31 !
+arr.scan.unzip 2: ~21 ~22 ~23 ~1 ~31 
+own.scan.take_while.then 0: ! ~own9 ~1 ~31 ~2 !
+own.scan.take_while.then 1: ! ~own9 ~1 ~31 ~2 !
+own.scan.take_while.then 2: ! ~own9 ~1 ~31 ~2 !
+own.scan.take_while.then 3: ! ~own9 ~1 ~31 ~2 !
+own.scan.take_while.then 4: ! ~own9 ~1 ~31 ~2 !
+own.scan.take_while.then 5: ~own9 ~1 ~31 ~2 after 
+once.flat_map.for_each 0: ! ~21 ~1 ~0 !
+once.flat_map.for_each 1: ~21 ! ~own21 ~1 ~0 !
+once.flat_map.for_each 2: ~21 ! ~own21 ~1 ~0 !
+once.flat_map.for_each 3: ~21 ! ~own21 ~1 ~0 !
+once.flat_map.for_each 4: ~21 ~own21 ~1 ~0 
+vec.flat_map.try_for_each 0: ! ~21 ~0 ~22 ~23 ~1 !
+vec.flat_map.try_for_each 1: ~21 ! ~0 ~22 ~23 ~1 ~own21 !
+vec.flat_map.try_for_each 2: ~21 ! ~0 ~22 ~23 ~1 ~own21 !
+vec.flat_map.try_for_each 3: ~21 ! ~0 ~22 ~23 ~1 ~own21 !
+vec.flat_map.try_for_each 4: ~21 ! ~22 ~0 ~23 ~1 ~own21 !
+vec.flat_map.try_for_each 5: ~21 ~22 ~own21 ! ~0 ~23 ~1 ~own22 !
+vec.flat_map.try_for_each 6: ~21 ~22 ~own21 ! ~0 ~23 ~1 ~own22 !
+vec.flat_map.try_for_each 7: ~21 ~22 ~own21 ! ~0 ~23 ~1 ~own22 !
+vec.flat_map.try_for_each 8: ~21 ~22 ~own21 ! ~23 ~0 ~1 ~own22 !
+vec.flat_map.try_for_each 9: ~21 ~22 ~own21 ~23 ~own22 ! ~0 ~1 ~own23 !
+vec.flat_map.try_for_each 10: ~21 ~22 ~own21 ~23 ~own22 ! ~0 ~1 ~own23 !
+vec.flat_map.try_for_each 11: ~21 ~22 ~own21 ~23 ~own22 ! ~0 ~1 ~own23 !
+vec.flat_map.try_for_each 12: ~21 ~22 ~own21 ~23 ~own22 ~own23 ~0 ~1 
+own.flat_map.take9.min_by_key 0: ! ~own9 ~1 ~0 !
+own.flat_map.take9.min_by_key 1: ! ~own9 ~1 ~0 !
+own.flat_map.take9.min_by_key 2: ! ~own9 ~1 ~own2 ~0 !
+own.flat_map.take9.min_by_key 3: ! ~own9 ~1 ~own2 ~0 !
+own.flat_map.take9.min_by_key 4: ! ~0 ~own9 ~1 ~own2 !
+own.flat_map.take9.min_by_key 5: ~own2 ! ~0 ~own9 ~1 !
+own.flat_map.take9.min_by_key 6: ~own2 ! ~0 ~own9 ~1 !
+own.flat_map.take9.min_by_key 7: ~own2 ! ~0 ~own9 ~1 ~own1 !
+own.flat_map.take9.min_by_key 8: ~own2 ! ~0 ~own9 ~1 ~own1 !
+own.flat_map.take9.min_by_key 9: ~own2 ! ~0 ~own9 ~1 ~own1 !
+own.flat_map.take9.min_by_key 10: ~own2 ! ~0 ~own9 ~1 ~own1 !
+own.flat_map.take9.min_by_key 11: ~own2 ! ~0 ~own9 ~1 ~own1 !
+own.flat_map.take9.min_by_key 12: ~own2 ~own1 ! ~0 ~own9 ~1 ~own0 !
+own.flat_map.take9.min_by_key 13: ~own2 ~own1 ! ~0 ~own9 ~1 ~own0 !
+own.flat_map.take9.min_by_key 14: ~own2 ~own1 ! ~0 ~own9 ~1 ~own0 !
+own.flat_map.take9.min_by_key 15: ~own2 ~own1 ! ~0 ~own9 ~1 ~own0 !
+own.flat_map.take9.min_by_key 16: ~own2 ~own1 ~own9 ~1 ~own0 ~0 
+set.flat_vec.for_each 0: ! ~1 ~0 !
+set.flat_vec.for_each 1: ! ~1 ~0 !
+set.flat_vec.for_each 2: ! ~1 ~0 !
+set.flat_vec.for_each 3: ! ~1 ~0 !
+set.flat_vec.for_each 4: ! ~1 ~0 !
+set.flat_vec.for_each 5: ! ~1 ~0 !
+set.flat_vec.for_each 6: ~1 ~0 
+own.flat_vec.eq 0: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 1: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 2: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 3: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 4: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 5: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 6: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 7: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 8: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 9: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 10: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 11: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 12: ! ~own6 ~0 ~own9 ~1 !
+own.flat_vec.eq 13: ~own9 ~1 ! ~own6 ~0 !
+own.flat_vec.eq 14: ~own9 ~1 ~own6 ~0 
+own.flat_vec.cycle.sum 0: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 1: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 2: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 3: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 4: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 5: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 6: ! ~1 ~own9 ~2 !
+own.flat_vec.cycle.sum 7: ~1 ~own9 ~2 
+map.flat_deep.for_each 0: ! ~21 ~1 ~22 ~0 !
+map.flat_deep.for_each 1: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 2: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 3: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 4: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 5: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 6: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 7: ~21 ! ~51 ~own21 ~1 ~22 ~0 !
+map.flat_deep.for_each 8: ~21 ~51 ~own21 ! ~22 ~1 ~0 !
+map.flat_deep.for_each 9: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 10: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 11: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 12: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 13: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 14: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 15: ~21 ~51 ~own21 ~22 ! ~51 ~own22 ~1 ~0 !
+map.flat_deep.for_each 16: ~21 ~51 ~own21 ~22 ~51 ~own22 ~1 ~0 
+own.flat_deep.inspect.Rc 0: ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 1: ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 2: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 3: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 4: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 5: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 6: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 7: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 8: ! ~own9 ~1 ~own2 ~51 ~2 !
+own.flat_deep.inspect.Rc 9: ~own2 ~51 ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 10: ~own2 ~51 ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 11: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 12: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 13: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 14: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 15: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 16: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 17: ~own2 ~51 ! ~own9 ~1 ~own1 ~51 ~2 !
+own.flat_deep.inspect.Rc 18: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 19: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 20: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 21: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 22: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 23: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 24: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 25: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 26: ~own2 ~51 ~own1 ~51 ! ~own9 ~1 ~own0 ~51 ~2 !
+own.flat_deep.inspect.Rc 27: ~own2 ~51 ~own1 ~51 ~own0 ~51 ! ~own9 ~1 ~2 !
+own.flat_deep.inspect.Rc 28: ~own2 ~51 ~own1 ~51 ~own0 ~51 ~own9 ~1 ~2 
+from_fn.flatten.for_each 0: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 1: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 2: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 3: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 4: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 5: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 6: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 7: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 8: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 9: ! ~0 ~1 ~8 !
+from_fn.flatten.for_each 10: ~0 ~1 ~8 
+vec.flatten.then 0: ! ~21 ~1 ~22 ~23 !
+vec.flatten.then 1: ~21 ! ~22 ~1 ~23 !
+vec.flatten.then 2: ~21 ~22 ! ~23 ~1 !
+vec.flatten.then 3: ~21 ~22 ~23 ~1 after 
+own.flatten.enumerate.extend 0: ! ~own9 ~1 !
+own.flatten.enumerate.extend 1: ! ~own9 ~1 !
+own.flatten.enumerate.extend 2: ! ~own9 ~1 !
+own.flatten.enumerate.extend 3: ! ~own9 ~1 !
+own.flatten.enumerate.extend 4: ! ~own9 ~1 !
+own.flatten.enumerate.extend 5: ! ~own9 ~1 !
+own.flatten.enumerate.extend 6: ! ~own9 ~1 !
+own.flatten.enumerate.extend 7: ~own9 ~1 
+succ.enumerate.for_each 0: ! ~0 ~8 !
+succ.enumerate.for_each 1: ! ~0 ~8 !
+succ.enumerate.for_each 2: ! ~0 ~8 !
+succ.enumerate.for_each 3: ! ~0 ~8 !
+succ.enumerate.for_each 4: ! ~0 ~8 !
+succ.enumerate.for_each 5: ! ~0 ~8 !
+succ.enumerate.for_each 6: ! ~0 ~8 !
+succ.enumerate.for_each 7: ! ~0 ~8 !
+succ.enumerate.for_each 8: ~0 ~8 
+own.enumerate.partition 0: ! ~0 ~own9 !
+own.enumerate.partition 1: ! ~0 ~own9 !
+own.enumerate.partition 2: ! ~0 ~own9 !
+own.enumerate.partition 3: ! ~0 ~own9 !
+own.enumerate.partition 4: ! ~0 ~own9 !
+own.enumerate.partition 5: ! ~0 ~own9 !
+own.enumerate.partition 6: ! ~0 ~own9 !
+own.enumerate.partition 7: ~0 ~own9 
+own.enumerate.zip.all 0: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 1: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 2: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 3: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 4: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 5: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 6: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 7: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 8: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 9: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 10: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 11: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 12: ! ~0 ~own9 ~own7 ~2 !
+own.enumerate.zip.all 13: ~0 ~own9 ~own7 ~2 
+arr.rev.BoxS 0: ~23 ~22 ~21 
+own.rev.map.try_for_each 0: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 1: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 2: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 3: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 4: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 5: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 6: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 7: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 8: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 9: ! ~0 ~own9 ~2 !
+own.rev.map.try_for_each 10: ~0 ~own9 ~2 
+drain.take.for_each 0: ! ~21 ~0 ~22 ~23 !
+drain.take.for_each 1: ~21 ! ~22 ~0 ~23 !
+drain.take.for_each 2: ~21 ~22 ~0 ~23 
+vec.take.extendS 0: ~21 ~22 ~23 
+own.take.flat_vec.nth 0: ! ~own9 ~2 !
+own.take.flat_vec.nth 1: ! ~own9 ~2 !
+own.take.flat_vec.nth 2: ! ~own9 ~2 !
+own.take.flat_vec.nth 3: ! ~own9 ~2 !
+own.take.flat_vec.nth 4: ~own9 ~2 
+oncew.take9.for_each 0: ! ~8 ~0 !
+oncew.take9.for_each 1: ~8 ! ~0 !
+oncew.take9.for_each 2: ~8 ~0 
+own.take9.position 0: ! ~0 ~own9 !
+own.take9.position 1: ! ~0 ~own9 !
+own.take9.position 2: ! ~0 ~own9 !
+own.take9.position 3: ! ~0 ~own9 !
+own.take9.position 4: ~0 ~own9 
+own.take9.peekable.min 0: ! ~own9 !
+own.take9.peekable.min 1: ! ~own9 !
+own.take9.peekable.min 2: ! ~own9 !
+own.take9.peekable.min 3: ! ~own9 !
+own.take9.peekable.min 4: ~own9 
+own.skip.for_each 0: ! ~0 ~own9 !
+own.skip.for_each 1: ! ~0 ~own9 !
+own.skip.for_each 2: ! ~0 ~own9 !
+own.skip.for_each 3: ! ~0 ~own9 !
+own.skip.for_each 4: ! ~0 ~own9 !
+own.skip.for_each 5: ! ~0 ~own9 !
+own.skip.for_each 6: ~0 ~own9 
+arr.skip.nth 0: ~21 ~22 ~23 
+own.skip.started.mutfor 0: ! ~own9 ~0 !
+own.skip.started.mutfor 1: ! ~own9 ~0 !
+own.skip.started.mutfor 2: ! ~0 ~own9 !
+own.skip.started.mutfor 3: ! ~0 ~own9 !
+own.skip.started.mutfor 4: ! ~0 ~own9 !
+own.skip.started.mutfor 5: ~0 | ~own9 
+gives.skip9.for_each 0: ! ~0 ~gives9 !
+gives.skip9.for_each 1: ~22 ! ~0 ~gives9 !
+gives.skip9.for_each 2: ~22 ~21 ! ~0 ~gives9 !
+gives.skip9.for_each 3: ~22 ~21 ~20 ! ~0 ~gives9 !
+gives.skip9.for_each 4: ~22 ~21 ~20 ~0 ~gives9 
+vec.skip9.rfind 0: ~0 ~21 ~22 ~23 
+own.skip9.map_while.pass 0: ! ~0 ~own9 ~2 !
+own.skip9.map_while.pass 1: ! ~0 ~own9 ~2 !
+own.skip9.map_while.pass 2: ! ~0 ~own9 ~2 !
+own.skip9.map_while.pass 3: ! ~0 ~own9 ~2 !
+own.skip9.map_while.pass 4: ~0 ~own9 ~2 
+arr.step_by.for_each 0: ! ~21 ~0 ~22 ~23 !
+arr.step_by.for_each 1: ~21 ~22 ! ~23 ~0 !
+arr.step_by.for_each 2: ~21 ~22 ~23 ~0 
+own.step_by.maxkey0 0: ! ~own9 ~0 !
+own.step_by.maxkey0 1: ! ~0 ~own9 !
+own.step_by.maxkey0 2: ! ~0 ~own9 !
+own.step_by.maxkey0 3: ! ~0 ~own9 !
+own.step_by.maxkey0 4: ~0 ~own9 
+own.step_by.skip9.max_by 0: ! ~0 ~own9 !
+own.step_by.skip9.max_by 1: ! ~0 ~own9 !
+own.step_by.skip9.max_by 2: ! ~0 ~own9 !
+own.step_by.skip9.max_by 3: ! ~0 ~own9 !
+own.step_by.skip9.max_by 4: ~0 ~own9 
+vec.fuse.for_each 0: ! ~21 ~0 ~22 ~23 !
+vec.fuse.for_each 1: ~21 ! ~22 ~0 ~23 !
+vec.fuse.for_each 2: ~21 ~22 ! ~23 ~0 !
+vec.fuse.for_each 3: ~21 ~22 ~23 ~0 
+arr.fuse.min_by_key 0: ! ~21 ~22 ~23 ~0 !
+arr.fuse.min_by_key 1: ! ~22 ~21 ~0 ~23 !
+arr.fuse.min_by_key 2: ~22 ! ~23 ~21 ~0 !
+arr.fuse.min_by_key 3: ~22 ~23 ~0 ~21 
+own.fuse.dyn.last 0: ! ~own9 !
+own.fuse.dyn.last 1: ! ~own9 !
+own.fuse.dyn.last 2: ! ~own9 !
+own.fuse.dyn.last 3: ! ~own9 !
+own.fuse.dyn.last 4: ~own9 
+range.peekable.for_each 0: ! ~0 !
+range.peekable.for_each 1: ! ~0 !
+range.peekable.for_each 2: ! ~0 !
+range.peekable.for_each 3: ~0 
+vec.peekable.VecDeque 0: ~21 ~22 ~23 
+own.peekable.keep.BoxS 0: ! ~own9 ~2 !
+own.peekable.keep.BoxS 1: ! ~own9 ~2 !
+own.peekable.keep.BoxS 2: ! ~own9 ~2 !
+own.peekable.keep.BoxS 3: ! ~own9 ~2 !
+own.peekable.keep.BoxS 4: ! ~own9 ~2 !
+own.peekable.keep.BoxS 5: ! ~own9 ~2 !
+own.peekable.keep.BoxS 6: ! ~own9 ~2 !
+own.peekable.keep.BoxS 7: ~own9 ~2 
+slice.chain.for_each 0: ! ~0 ~own7 ~1 !
+slice.chain.for_each 1: ! ~0 ~own7 ~1 !
+slice.chain.for_each 2: ! ~0 ~own7 ~1 !
+slice.chain.for_each 3: ! ~0 ~1 ~own7 !
+slice.chain.for_each 4: ! ~0 ~1 ~own7 !
+slice.chain.for_each 5: ! ~0 ~1 ~own7 !
+slice.chain.for_each 6: ! ~0 ~1 ~own7 !
+slice.chain.for_each 7: ! ~0 ~1 ~own7 !
+slice.chain.for_each 8: ! ~0 ~1 ~own7 !
+slice.chain.for_each 9: ! ~0 ~1 ~own7 !
+slice.chain.for_each 10: ! ~0 ~1 ~own7 !
+slice.chain.for_each 11: ! ~0 ~1 ~own7 !
+slice.chain.for_each 12: ! ~0 ~1 ~own7 !
+slice.chain.for_each 13: ~0 ~1 ~own7 
+own.chain.Result 0: ! ~own9 ~own7 ~1 !
+own.chain.Result 1: ~own9 ~own7 ~1 
+own.chain.take.Result 0: ! ~own9 ~own7 ~1 !
+own.chain.take.Result 1: ~own9 ~own7 ~1 
+vecu.chain2.for_each 0: ! ~0 ~1 ~51 !
+vecu.chain2.for_each 1: ! ~0 ~1 ~51 !
+vecu.chain2.for_each 2: ! ~0 ~1 ~51 !
+vecu.chain2.for_each 3: ! ~1 ~51 ~0 !
+vecu.chain2.for_each 4: ! ~1 ~51 ~0 !
+vecu.chain2.for_each 5: ! ~1 ~51 ~0 !
+vecu.chain2.for_each 6: ! ~1 ~51 ~0 !
+vecu.chain2.for_each 7: ~1 ~51 ~0 
+arr.chain2.find 0: ~21 ! ~0 ~22 ~23 ~1 ~51 !
+arr.chain2.find 1: ~21 ~22 ! ~0 ~23 ~1 ~51 !
+arr.chain2.find 2: ~21 ~22 ~23 ! ~0 ~1 ~51 !
+arr.chain2.find 3: ~21 ~22 ~23 ! ~0 ~1 ~51 !
+arr.chain2.find 4: ~21 ~22 ~23 ! ~0 ~1 ~51 !
+arr.chain2.find 5: ~21 ~22 ~23 ! ~0 ~1 ~51 !
+arr.chain2.find 6: ~21 ~22 ~23 ! ~0 ~1 ~51 !
+arr.chain2.find 7: ~21 ~22 ~23 ~0 ~1 ~51 
+own.chain2.intoref.any 0: ! ~0 ~own9 ~1 ~51 !
+own.chain2.intoref.any 1: ! ~0 ~own9 ~1 ~51 !
+own.chain2.intoref.any 2: ! ~0 ~own9 ~1 ~51 !
+own.chain2.intoref.any 3: ! ~0 ~own9 ~1 ~51 !
+own.chain2.intoref.any 4: ~0 ~own9 ~1 ~51 
+dyn.zip.for_each 0: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 1: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 2: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 3: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 4: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 5: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 6: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 7: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 8: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 9: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 10: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 11: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 12: ! ~0 ~own9 ~own7 ~1 !
+dyn.zip.for_each 13: ~0 ~own9 ~own7 ~1 
+vec.zip.for 0: ! ~21 ~22 ~23 ~own7 ~1 !
+vec.zip.for 1: ! ~21 ~22 ~23 ~own7 ~1 !
+vec.zip.for 2: ! ~21 ~22 ~23 ~own7 ~1 !
+vec.zip.for 3: ~21 ! ~22 ~23 ~own7 ~1 !
+vec.zip.for 4: ~21 ! ~22 ~23 ~own7 ~1 !
+vec.zip.for 5: ~21 ! ~22 ~23 ~own7 ~1 !
+vec.zip.for 6: ~21 ~22 ! ~23 ~own7 ~1 !
+vec.zip.for 7: ~21 ~22 ! ~23 ~own7 ~1 !
+vec.zip.for 8: ~21 ~22 ! ~23 ~own7 ~1 !
+vec.zip.for 9: ~21 ~22 ~23 ~own7 ~1 
+own.zip.filter_map.try_fold 0: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 1: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 2: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 3: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 4: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 5: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 6: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 7: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 8: ! ~60 ~0 ~own9 ~own7 ~1 ~2 !
+own.zip.filter_map.try_fold 9: ~60 ~0 ~own9 ~own7 ~1 ~2 
+empty.by_ref.for_each 0: ~0 
+own.by_ref.min 0: ! ~own9 !
+own.by_ref.min 1: ! ~own9 !
+own.by_ref.min 2: ! ~own9 !
+own.by_ref.min 3: ! ~own9 !
+own.by_ref.min 4: ~own9 
+own.by_ref.flatten.next 0: ! ~2 ~own9 !
+own.by_ref.flatten.next 1: ! ~2 ~own9 !
+own.by_ref.flatten.next 2: ~2 ~own9 
+deque.intoref.for_each 0: ! ~21 ~0 ~22 ~23 !
+deque.intoref.for_each 1: ~21 ! ~22 ~0 ~23 !
+deque.intoref.for_each 2: ~21 ~22 ! ~23 ~0 !
+deque.intoref.for_each 3: ~21 ~22 ~23 ~0 
+arr.intoref.mutg 0: ! ~21 ~22 ~23 ~0 !
+arr.intoref.mutg 1: ~21 ! ~22 ~23 ~0 !
+arr.intoref.mutg 2: ~21 ~22 ! ~23 ~0 !
+arr.intoref.mutg 3: ~21 ~22 ~23 | ~0 
+own.intoref.chain2.max 0: ! ~own9 ~2 ~52 !
+own.intoref.chain2.max 1: ! ~own9 ~2 ~52 !
+own.intoref.chain2.max 2: ! ~own9 ~2 ~52 !
+own.intoref.chain2.max 3: ! ~own9 ~2 ~52 !
+own.intoref.chain2.max 4: ~own9 ! ~2 ~52 !
+own.intoref.chain2.max 5: ~own9 ! ~2 ~52 !
+own.intoref.chain2.max 6: ~own9 ~2 ~52 
+opt.cycle.for_each 0: ~21 ! ~0 ~1 !
+opt.cycle.for_each 1: ~21 ~1 ! ~0 !
+opt.cycle.for_each 2: ~21 ~1 ~0 
+vec.cycle.reduce 0: ~21 ~22 ! ~23 ~0 ~1 !
+vec.cycle.reduce 1: ~21 ~22 ~23 ! ~0 ~1 !
+vec.cycle.reduce 2: ~21 ~22 ~23 ~1 ! ~0 !
+vec.cycle.reduce 3: ~21 ~22 ~23 ~1 ~0 
+once.box.for_each 0: ! ~21 ~0 !
+once.box.for_each 1: ~21 ~0 
+own.box.sum 0: ! ~own9 !
+own.box.sum 1: ! ~own9 !
+own.box.sum 2: ! ~own9 !
+own.box.sum 3: ! ~own9 !
+own.box.sum 4: ~own9 
+own.box.flat_map.maxkey0 0: ! ~own9 ~2 ~0 !
+own.box.flat_map.maxkey0 1: ! ~own9 ~2 ~0 !
+own.box.flat_map.maxkey0 2: ! ~own9 ~2 ~own2 ~0 !
+own.box.flat_map.maxkey0 3: ! ~own2 ~0 ~own9 ~2 !
+own.box.flat_map.maxkey0 4: ~own2 ! ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 5: ~own2 ! ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 6: ~own2 ! ~own1 ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 7: ~own2 ! ~own1 ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 8: ~own2 ~own1 ! ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 9: ~own2 ~own1 ! ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 10: ~own2 ~own1 ! ~own0 ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 11: ~own2 ~own1 ! ~own0 ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 12: ~own2 ~own1 ~own0 ! ~2 ~own9 ~0 !
+own.box.flat_map.maxkey0 13: ~own2 ~own1 ~own0 ~2 ~own9 ~0 
+set.dyn.for_each 0: ! ~0 !
+set.dyn.for_each 1: ! ~0 !
+set.dyn.for_each 2: ! ~0 !
+set.dyn.for_each 3: ~0 
+arr.dyn.BTreeSet 0: ~21 ~22 ~23 
+own.dyn.fuse.reduce 0: ! ~0 ~own9 !
+own.dyn.fuse.reduce 1: ! ~0 ~own9 !
+own.dyn.fuse.reduce 2: ! ~0 ~own9 !
+own.dyn.fuse.reduce 3: ! ~0 ~own9 !
+own.dyn.fuse.reduce 4: ! ~0 ~own9 !
+own.dyn.fuse.reduce 5: ! ~0 ~own9 !
+own.dyn.fuse.reduce 6: ~0 ~own9 
+map.cloned.for_each 0: ~21 ~22 ! ~0 !
+map.cloned.for_each 1: ~21 ~22 ! ~0 !
+map.cloned.for_each 2: ~21 ~22 ~0 
+vec.cloned.any 0: ~21 ~22 ~23 ! ~0 !
+vec.cloned.any 1: ~21 ~22 ~23 ! ~0 !
+vec.cloned.any 2: ~21 ~22 ~23 ! ~0 !
+vec.cloned.any 3: ~21 ~22 ~23 ~0 
+from_fn.peeked.for_each 0: ! ~8 ~0 !
+from_fn.peeked.for_each 1: ! ~0 ~8 !
+from_fn.peeked.for_each 2: ! ~0 ~8 !
+from_fn.peeked.for_each 3: ! ~0 ~8 !
+from_fn.peeked.for_each 4: ! ~0 ~8 !
+from_fn.peeked.for_each 5: ! ~0 ~8 !
+from_fn.peeked.for_each 6: ! ~0 ~8 !
+from_fn.peeked.for_each 7: ~0 ~8 
+own.peeked.is_sorted_by 0: ! ~own9 ~0 !
+own.peeked.is_sorted_by 1: ! ~0 ~own9 !
+own.peeked.is_sorted_by 2: ! ~0 ~own9 !
+own.peeked.is_sorted_by 3: ! ~0 ~own9 !
+own.peeked.is_sorted_by 4: ! ~0 ~own9 !
+own.peeked.is_sorted_by 5: ! ~0 ~own9 !
+own.peeked.is_sorted_by 6: ~0 ~own9 
+own.peeked.skip_while.List 0: ! ~own9 ~2 !
+own.peeked.skip_while.List 1: ! ~own9 ~2 !
+own.peeked.skip_while.List 2: ! ~own9 ~2 !
+own.peeked.skip_while.List 3: ! ~own9 ~2 !
+own.peeked.skip_while.List 4: ! ~own9 ~2 !
+own.peeked.skip_while.List 5: ! ~own9 ~2 !
+own.peeked.skip_while.List 6: ~own9 ~2 
+succ.started.for_each 0: ! ~8 ~0 !
+succ.started.for_each 1: ! ~0 ~8 !
+succ.started.for_each 2: ! ~0 ~8 !
+succ.started.for_each 3: ! ~0 ~8 !
+succ.started.for_each 4: ! ~0 ~8 !
+succ.started.for_each 5: ! ~0 ~8 !
+succ.started.for_each 6: ! ~0 ~8 !
+succ.started.for_each 7: ~0 ~8 
+arr.started.cmp 0: ~21 ~22 ~23 
+own.started.skip.String 0: ! ~own9 !
+own.started.skip.String 1: ! ~own9 !
+own.started.skip.String 2: ! ~own9 !
+own.started.skip.String 3: ! ~own9 !
+own.started.skip.String 4: ~own9 
+vec.startedb.mutfor 0: ~23 ! ~21 ~0 ~22 !
+vec.startedb.mutfor 1: ~23 ~21 ! ~22 ~0 !
+vec.startedb.mutfor 2: ~23 ~21 ~22 ~0 | 
+own.startedb.box.unzip 0: ! ~own9 !
+own.startedb.box.unzip 1: ! ~own9 !
+own.startedb.box.unzip 2: ! ~own9 !
+own.startedb.box.unzip 3: ! ~own9 !
+own.startedb.box.unzip 4: ~own9 
+own.map.for_each 0: ! ~0 ~1 ~own9 !
+own.map.for_each 1: ! ~0 ~1 ~own9 !
+own.map.for_each 2: ! ~0 ~1 ~own9 !
+own.map.for_each 3: ! ~0 ~1 ~own9 !
+own.map.for_each 4: ! ~0 ~1 ~own9 !
+own.map.for_each 5: ! ~0 ~1 ~own9 !
+own.map.for_each 6: ! ~0 ~1 ~own9 !
+own.map.for_each 7: ! ~0 ~1 ~own9 !
+own.map.for_each 8: ! ~0 ~1 ~own9 !
+own.map.for_each 9: ! ~0 ~1 ~own9 !
+own.map.for_each 10: ~0 ~1 ~own9 
+gives.map.fold 0: ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 1: ! ~22 ~60 ~0 ~1 ~gives9 !
+gives.map.fold 2: ~22 ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 3: ~22 ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 4: ~22 ! ~21 ~60 ~0 ~1 ~gives9 !
+gives.map.fold 5: ~22 ~21 ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 6: ~22 ~21 ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 7: ~22 ~21 ! ~20 ~60 ~0 ~1 ~gives9 !
+gives.map.fold 8: ~22 ~21 ~20 ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 9: ~22 ~21 ~20 ! ~60 ~0 ~1 ~gives9 !
+gives.map.fold 10: ~22 ~21 ~20 ~0 ~1 ~gives9 ~60 
+deque.map.reduce 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map.reduce 1: ~21 ! ~22 ~0 ~1 ~23 !
+deque.map.reduce 2: ~21 ~22 ! ~0 ~1 ~23 !
+deque.map.reduce 3: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.reduce 4: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.reduce 5: ~21 ~22 ~23 ~0 ~1 
+own.map.max_by 0: ! ~0 ~own9 ~1 !
+own.map.max_by 1: ! ~0 ~own9 ~1 !
+own.map.max_by 2: ! ~0 ~1 ~own9 !
+own.map.max_by 3: ! ~0 ~1 ~own9 !
+own.map.max_by 4: ! ~0 ~1 ~own9 !
+own.map.max_by 5: ! ~0 ~1 ~own9 !
+own.map.max_by 6: ! ~0 ~1 ~own9 !
+own.map.max_by 7: ! ~0 ~1 ~own9 !
+own.map.max_by 8: ! ~0 ~1 ~own9 !
+own.map.max_by 9: ~0 ~1 ~own9 
+gives.map.min_by_key 0: ! ~gives9 ~1 ~0 !
+gives.map.min_by_key 1: ! ~22 ~gives9 ~1 ~0 !
+gives.map.min_by_key 2: ~22 ! ~gives9 ~1 ~0 !
+gives.map.min_by_key 3: ~22 ! ~0 ~1 ~gives9 !
+gives.map.min_by_key 4: ~22 ! ~21 ~0 ~1 ~gives9 !
+gives.map.min_by_key 5: ~22 ~21 ! ~0 ~1 ~gives9 !
+gives.map.min_by_key 6: ~22 ~21 ! ~0 ~1 ~gives9 !
+gives.map.min_by_key 7: ~22 ~21 ! ~20 ~0 ~1 ~gives9 !
+gives.map.min_by_key 8: ~22 ~21 ~20 ! ~0 ~1 ~gives9 !
+gives.map.min_by_key 9: ~22 ~21 ~20 ! ~0 ~1 ~gives9 !
+gives.map.min_by_key 10: ~22 ~21 ~20 ~0 ~1 ~gives9 
+deque.map.max_by_keyD 0: ! ~21 ~22 ~23 ~1 ~0 !
+deque.map.max_by_keyD 1: ~21 ! ~22 ~23 ~1 ~0 !
+deque.map.max_by_keyD 2: ~21 ! ~22 ~92 ~0 ~1 ~23 !
+deque.map.max_by_keyD 3: ~21 ~22 ! ~92 ~0 ~1 ~23 !
+deque.map.max_by_keyD 4: ~21 ~22 ! ~93 ~92 ~0 ~1 ~23 !
+deque.map.max_by_keyD 5: ~21 ~22 ~92 ! ~23 ~93 ~0 ~1 !
+deque.map.max_by_keyD 6: ~21 ~22 ~92 ~23 ! ~93 ~0 ~1 !
+deque.map.max_by_keyD 7: ~21 ~22 ~92 ~23 ! ~94 ~93 ~0 ~1 !
+deque.map.max_by_keyD 8: ~21 ~22 ~92 ~23 ~93 ~0 ~1 ~94 
+own.map.partition 0: ! ~0 ~1 ~own9 !
+own.map.partition 1: ! ~0 ~1 ~own9 !
+own.map.partition 2: ! ~0 ~1 ~own9 !
+own.map.partition 3: ! ~0 ~1 ~own9 !
+own.map.partition 4: ! ~0 ~1 ~own9 !
+own.map.partition 5: ! ~0 ~1 ~own9 !
+own.map.partition 6: ! ~0 ~1 ~own9 !
+own.map.partition 7: ! ~0 ~1 ~own9 !
+own.map.partition 8: ! ~0 ~1 ~own9 !
+own.map.partition 9: ! ~0 ~1 ~own9 !
+own.map.partition 10: ~0 ~1 ~own9 
+gives.map.count 0: ! ~1 ~gives9 !
+gives.map.count 1: ! ~22 ~1 ~gives9 !
+gives.map.count 2: ~22 ! ~1 ~gives9 !
+gives.map.count 3: ~22 ! ~21 ~1 ~gives9 !
+gives.map.count 4: ~22 ~21 ! ~1 ~gives9 !
+gives.map.count 5: ~22 ~21 ! ~20 ~1 ~gives9 !
+gives.map.count 6: ~22 ~21 ~20 ! ~1 ~gives9 !
+gives.map.count 7: ~22 ~21 ~20 ~1 ~gives9 
+deque.map.last 0: ! ~21 ~1 ~22 ~23 !
+deque.map.last 1: ~21 ! ~22 ~1 ~23 !
+deque.map.last 2: ~21 ~22 ! ~23 ~1 !
+deque.map.last 3: ~21 ~22 ~23 ~1 
+own.map.sum 0: ! ~1 ~own9 !
+own.map.sum 1: ! ~1 ~own9 !
+own.map.sum 2: ! ~1 ~own9 !
+own.map.sum 3: ! ~1 ~own9 !
+own.map.sum 4: ! ~1 ~own9 !
+own.map.sum 5: ! ~1 ~own9 !
+own.map.sum 6: ! ~1 ~own9 !
+own.map.sum 7: ~1 ~own9 
+gives.map.Vec 0: ! ~gives9 ~1 !
+gives.map.Vec 1: ! ~22 ~gives9 ~1 !
+gives.map.Vec 2: ~22 ! ~gives9 ~1 !
+gives.map.Vec 3: ~22 ! ~21 ~gives9 ~1 !
+gives.map.Vec 4: ~22 ~21 ! ~gives9 ~1 !
+gives.map.Vec 5: ~22 ~21 ! ~20 ~gives9 ~1 !
+gives.map.Vec 6: ~22 ~21 ~20 ! ~gives9 ~1 !
+gives.map.Vec 7: ~22 ~21 ~20 ~gives9 ~1 
+deque.map.VecDeque 0: ! ~21 ~1 ~22 ~23 !
+deque.map.VecDeque 1: ~21 ! ~22 ~1 ~23 !
+deque.map.VecDeque 2: ~21 ~22 ! ~23 ~1 !
+deque.map.VecDeque 3: ~21 ~22 ~23 ~1 
+own.map.List 0: ! ~1 ~own9 !
+own.map.List 1: ! ~1 ~own9 !
+own.map.List 2: ! ~1 ~own9 !
+own.map.List 3: ! ~1 ~own9 !
+own.map.List 4: ! ~1 ~own9 !
+own.map.List 5: ! ~1 ~own9 !
+own.map.List 6: ! ~1 ~own9 !
+own.map.List 7: ~1 ~own9 
+gives.map.BoxS 0: ! ~gives9 ~1 !
+gives.map.BoxS 1: ! ~22 ~gives9 ~1 !
+gives.map.BoxS 2: ~22 ! ~gives9 ~1 !
+gives.map.BoxS 3: ~22 ! ~21 ~gives9 ~1 !
+gives.map.BoxS 4: ~22 ~21 ! ~gives9 ~1 !
+gives.map.BoxS 5: ~22 ~21 ! ~20 ~gives9 ~1 !
+gives.map.BoxS 6: ~22 ~21 ~20 ! ~gives9 ~1 !
+gives.map.BoxS 7: ~22 ~21 ~20 ~gives9 ~1 
+deque.map.Rc 0: ! ~21 ~22 ~23 ~1 !
+deque.map.Rc 1: ~21 ! ~22 ~23 ~1 !
+deque.map.Rc 2: ~21 ~22 ! ~23 ~1 !
+deque.map.Rc 3: ~21 ~22 ~23 ~1 
+own.map.HashMap 0: ! ~1 ~own9 !
+own.map.HashMap 1: ! ~1 ~own9 !
+own.map.HashMap 2: ! ~1 ~own9 !
+own.map.HashMap 3: ! ~1 ~own9 !
+own.map.HashMap 4: ! ~1 ~own9 !
+own.map.HashMap 5: ! ~1 ~own9 !
+own.map.HashMap 6: ! ~1 ~own9 !
+own.map.HashMap 7: ~1 ~own9 
+gives.map.BTreeSet 0: ! ~gives9 ~1 !
+gives.map.BTreeSet 1: ! ~22 ~gives9 ~1 !
+gives.map.BTreeSet 2: ~22 ! ~gives9 ~1 !
+gives.map.BTreeSet 3: ~22 ! ~21 ~gives9 ~1 !
+gives.map.BTreeSet 4: ~22 ~21 ! ~gives9 ~1 !
+gives.map.BTreeSet 5: ~22 ~21 ! ~20 ~gives9 ~1 !
+gives.map.BTreeSet 6: ~22 ~21 ~20 ! ~gives9 ~1 !
+gives.map.BTreeSet 7: ~22 ~21 ~20 ~gives9 ~1 
+deque.map.String 0: ! ~21 ~22 ~23 ~1 !
+deque.map.String 1: ~21 ! ~22 ~1 ~23 !
+deque.map.String 2: ~21 ~22 ! ~23 ~1 !
+deque.map.String 3: ~21 ~22 ~23 ~1 
+own.map.Result 0: ! ~own9 ~1 !
+own.map.Result 1: ! ~own9 ~1 !
+own.map.Result 2: ! ~own9 ~1 !
+own.map.Result 3: ! ~own9 ~1 !
+own.map.Result 4: ~own9 ~1 
+gives.map.extend 0: ! ~gives9 ~1 !
+gives.map.extend 1: ! ~22 ~gives9 ~1 !
+gives.map.extend 2: ~22 ! ~gives9 ~1 !
+gives.map.extend 3: ~22 ! ~21 ~gives9 ~1 !
+gives.map.extend 4: ~22 ~21 ! ~gives9 ~1 !
+gives.map.extend 5: ~22 ~21 ! ~20 ~gives9 ~1 !
+gives.map.extend 6: ~22 ~21 ~20 ! ~gives9 ~1 !
+gives.map.extend 7: ~22 ~21 ~20 ~gives9 ~1 
+deque.map.extendS 0: ! ~21 ~1 ~22 ~23 !
+deque.map.extendS 1: ~21 ! ~22 ~1 ~23 !
+deque.map.extendS 2: ~21 ~22 ! ~23 ~1 !
+deque.map.extendS 3: ~21 ~22 ~23 ~1 
+own.map.extendM 0: ! ~1 ~own9 !
+own.map.extendM 1: ! ~1 ~own9 !
+own.map.extendM 2: ! ~1 ~own9 !
+own.map.extendM 3: ! ~1 ~own9 !
+own.map.extendM 4: ! ~1 ~own9 !
+own.map.extendM 5: ! ~1 ~own9 !
+own.map.extendM 6: ! ~1 ~own9 !
+own.map.extendM 7: ~1 ~own9 
+gives.map.unzip 0: ! ~1 ~gives9 !
+gives.map.unzip 1: ! ~22 ~1 ~gives9 !
+gives.map.unzip 2: ~22 ! ~1 ~gives9 !
+gives.map.unzip 3: ~22 ! ~21 ~1 ~gives9 !
+gives.map.unzip 4: ~22 ~21 ! ~1 ~gives9 !
+gives.map.unzip 5: ~22 ~21 ! ~20 ~1 ~gives9 !
+gives.map.unzip 6: ~22 ~21 ~20 ! ~1 ~gives9 !
+gives.map.unzip 7: ~22 ~21 ~20 ~1 ~gives9 
+deque.map.any 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map.any 1: ~21 ! ~0 ~22 ~23 ~1 !
+deque.map.any 2: ~21 ! ~22 ~0 ~23 ~1 !
+deque.map.any 3: ~21 ~22 ! ~0 ~23 ~1 !
+deque.map.any 4: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.any 5: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.any 6: ~21 ~22 ~23 ~0 ~1 
+own.map.all 0: ! ~0 ~own9 ~1 !
+own.map.all 1: ! ~0 ~own9 ~1 !
+own.map.all 2: ! ~0 ~own9 ~1 !
+own.map.all 3: ! ~0 ~own9 ~1 !
+own.map.all 4: ! ~0 ~own9 ~1 !
+own.map.all 5: ! ~0 ~own9 ~1 !
+own.map.all 6: ! ~0 ~own9 ~1 !
+own.map.all 7: ! ~0 ~own9 ~1 !
+own.map.all 8: ! ~0 ~own9 ~1 !
+own.map.all 9: ! ~0 ~own9 ~1 !
+own.map.all 10: ~0 ~own9 ~1 
+gives.map.find 0: ! ~0 ~gives9 ~1 !
+gives.map.find 1: ! ~22 ~0 ~gives9 ~1 !
+gives.map.find 2: ~22 ! ~0 ~gives9 ~1 !
+gives.map.find 3: ~22 ! ~0 ~gives9 ~1 !
+gives.map.find 4: ~22 ! ~21 ~0 ~gives9 ~1 !
+gives.map.find 5: ~22 ~21 ! ~0 ~gives9 ~1 !
+gives.map.find 6: ~22 ~21 ! ~0 ~gives9 ~1 !
+gives.map.find 7: ~22 ~21 ! ~20 ~0 ~gives9 ~1 !
+gives.map.find 8: ~22 ~21 ~20 ! ~0 ~gives9 ~1 !
+gives.map.find 9: ~22 ~21 ~20 ! ~0 ~gives9 ~1 !
+gives.map.find 10: ~22 ~21 ~20 ~0 ~gives9 ~1 
+deque.map.find_map 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map.find_map 1: ~21 ! ~0 ~22 ~23 ~1 !
+deque.map.find_map 2: ~21 ! ~22 ~0 ~23 ~1 !
+deque.map.find_map 3: ~21 ~22 ! ~0 ~23 ~1 !
+deque.map.find_map 4: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.find_map 5: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.find_map 6: ~21 ~22 ~23 ~0 ~1 
+own.map.position 0: ! ~0 ~own9 ~1 !
+own.map.position 1: ! ~0 ~own9 ~1 !
+own.map.position 2: ! ~0 ~own9 ~1 !
+own.map.position 3: ! ~0 ~own9 ~1 !
+own.map.position 4: ! ~0 ~own9 ~1 !
+own.map.position 5: ! ~0 ~own9 ~1 !
+own.map.position 6: ! ~0 ~own9 ~1 !
+own.map.position 7: ! ~0 ~own9 ~1 !
+own.map.position 8: ! ~0 ~own9 ~1 !
+own.map.position 9: ~0 ~own9 ~1 
+gives.map.try_fold 0: ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 1: ! ~22 ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 2: ~22 ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 3: ~22 ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 4: ~22 ! ~21 ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 5: ~22 ~21 ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 6: ~22 ~21 ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 7: ~22 ~21 ! ~20 ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 8: ~22 ~21 ~20 ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 9: ~22 ~21 ~20 ! ~60 ~0 ~gives9 ~1 !
+gives.map.try_fold 10: ~22 ~21 ~20 ~0 ~60 ~gives9 ~1 
+deque.map.try_for_each 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map.try_for_each 1: ~21 ! ~0 ~22 ~23 ~1 !
+deque.map.try_for_each 2: ~21 ! ~22 ~0 ~23 ~1 !
+deque.map.try_for_each 3: ~21 ~22 ! ~0 ~23 ~1 !
+deque.map.try_for_each 4: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.try_for_each 5: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.try_for_each 6: ~21 ~22 ~23 ~0 ~1 
+own.map.is_sorted_by 0: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 1: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 2: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 3: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 4: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 5: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 6: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 7: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 8: ! ~0 ~own9 ~1 !
+own.map.is_sorted_by 9: ~0 ~own9 ~1 
+gives.map.is_sorted_by_key 0: ! ~gives9 ~1 ~0 !
+gives.map.is_sorted_by_key 1: ! ~22 ~gives9 ~1 ~0 !
+gives.map.is_sorted_by_key 2: ~22 ! ~gives9 ~1 ~0 !
+gives.map.is_sorted_by_key 3: ~22 ! ~gives9 ~1 ~0 !
+gives.map.is_sorted_by_key 4: ~22 ! ~21 ~gives9 ~1 ~0 !
+gives.map.is_sorted_by_key 5: ~22 ~21 ! ~gives9 ~1 ~0 !
+gives.map.is_sorted_by_key 6: ~22 ~21 ~gives9 ~1 ~0 
+deque.map.for 0: ! ~21 ~22 ~23 ~1 !
+deque.map.for 1: ~21 ! ~22 ~23 ~1 !
+deque.map.for 2: ~21 ! ~22 ~23 ~1 !
+deque.map.for 3: ~21 ~22 ! ~23 ~1 !
+deque.map.for 4: ~21 ~22 ! ~23 ~1 !
+deque.map.for 5: ~21 ~22 ~23 ! ~1 !
+deque.map.for 6: ~21 ~22 ~23 ~1 
+own.map.next 0: ! ~own9 ~1 !
+own.map.next 1: ! ~own9 ~1 !
+own.map.next 2: ~own9 ~1 
+gives.map.nth 0: ! ~gives9 ~1 !
+gives.map.nth 1: ! ~22 ~gives9 ~1 !
+gives.map.nth 2: ~22 ! ~gives9 ~1 !
+gives.map.nth 3: ~22 ! ~21 ~gives9 ~1 !
+gives.map.nth 4: ~22 ~21 ~gives9 ~1 
+deque.map.drop 0: ~21 ~22 ~23 ~1 
+own.map.eq 0: ! ~own6 ~0 ~own9 ~1 !
+own.map.eq 1: ! ~own6 ~0 ~own9 ~1 !
+own.map.eq 2: ! ~own6 ~0 ~own9 ~1 !
+own.map.eq 3: ! ~own6 ~0 ~own9 ~1 !
+own.map.eq 4: ~own6 ~0 ~own9 ~1 
+gives.map.cmp 0: ! ~gives9 ~1 !
+gives.map.cmp 1: ! ~22 ~gives9 ~1 !
+gives.map.cmp 2: ~22 ~gives9 ~1 
+deque.map.max 0: ! ~21 ~22 ~23 ~1 !
+deque.map.max 1: ~21 ! ~22 ~1 ~23 !
+deque.map.max 2: ~21 ~22 ! ~23 ~1 !
+deque.map.max 3: ~21 ~22 ~23 ~1 
+own.map.min 0: ! ~own9 ~1 !
+own.map.min 1: ! ~own9 ~1 !
+own.map.min 2: ! ~1 ~own9 !
+own.map.min 3: ! ~1 ~own9 !
+own.map.min 4: ! ~1 ~own9 !
+own.map.min 5: ! ~1 ~own9 !
+own.map.min 6: ! ~1 ~own9 !
+own.map.min 7: ~1 ~own9 
+gives.map.rfold 0: ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 1: ! ~22 ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 2: ~22 ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 3: ~22 ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 4: ~22 ! ~21 ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 5: ~22 ~21 ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 6: ~22 ~21 ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 7: ~22 ~21 ! ~20 ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 8: ~22 ~21 ~20 ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 9: ~22 ~21 ~20 ! ~60 ~0 ~1 ~gives9 !
+gives.map.rfold 10: ~22 ~21 ~20 ~0 ~1 ~gives9 ~60 
+deque.map.rfind 0: ! ~23 ~0 ~21 ~22 ~1 !
+deque.map.rfind 1: ~23 ! ~0 ~21 ~22 ~1 !
+deque.map.rfind 2: ~23 ! ~22 ~0 ~21 ~1 !
+deque.map.rfind 3: ~23 ~22 ! ~0 ~21 ~1 !
+deque.map.rfind 4: ~23 ~22 ! ~21 ~0 ~1 !
+deque.map.rfind 5: ~23 ~22 ~21 ! ~0 ~1 !
+deque.map.rfind 6: ~23 ~22 ~21 ~0 ~1 
+own.map.revfor 0: ! ~0 ~1 ~own9 !
+own.map.revfor 1: ! ~0 ~1 ~own9 !
+own.map.revfor 2: ! ~0 ~1 ~own9 !
+own.map.revfor 3: ! ~0 ~1 ~own9 !
+own.map.revfor 4: ! ~0 ~1 ~own9 !
+own.map.revfor 5: ! ~0 ~1 ~own9 !
+own.map.revfor 6: ! ~0 ~1 ~own9 !
+own.map.revfor 7: ! ~0 ~1 ~own9 !
+own.map.revfor 8: ! ~0 ~1 ~own9 !
+own.map.revfor 9: ! ~0 ~1 ~own9 !
+own.map.revfor 10: ~0 ~1 ~own9 
+gives.map.rposition 0: ! ~0 ~gives9 ~1 !
+gives.map.rposition 1: ! ~22 ~0 ~gives9 ~1 !
+gives.map.rposition 2: ~22 ! ~0 ~gives9 ~1 !
+gives.map.rposition 3: ~22 ! ~0 ~gives9 ~1 !
+gives.map.rposition 4: ~22 ! ~21 ~0 ~gives9 ~1 !
+gives.map.rposition 5: ~22 ~21 ! ~0 ~gives9 ~1 !
+gives.map.rposition 6: ~22 ~21 ! ~0 ~gives9 ~1 !
+gives.map.rposition 7: ~22 ~21 ! ~20 ~0 ~gives9 ~1 !
+gives.map.rposition 8: ~22 ~21 ~20 ! ~0 ~gives9 ~1 !
+gives.map.rposition 9: ~22 ~21 ~20 ! ~0 ~gives9 ~1 !
+gives.map.rposition 10: ~22 ~21 ~20 ~0 ~gives9 ~1 
+deque.map.mutfor 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map.mutfor 1: ~21 ! ~0 ~22 ~23 ~1 !
+deque.map.mutfor 2: ~21 ! ~22 ~0 ~23 ~1 !
+deque.map.mutfor 3: ~21 ~22 ! ~0 ~23 ~1 !
+deque.map.mutfor 4: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.mutfor 5: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.mutfor 6: ~21 ~22 ~23 ~0 | ~1 
+own.map.letfor 0: ! ~0 ~1 ~own9 !
+own.map.letfor 1: ! ~0 ~1 ~own9 !
+own.map.letfor 2: ! ~0 ~1 ~own9 !
+own.map.letfor 3: ! ~0 ~1 ~own9 !
+own.map.letfor 4: ! ~0 ~1 ~own9 !
+own.map.letfor 5: ! ~0 ~1 ~own9 !
+own.map.letfor 6: ! ~0 ~1 ~own9 !
+own.map.letfor 7: ! ~0 ~1 ~own9 !
+own.map.letfor 8: ! ~0 ~1 ~own9 !
+own.map.letfor 9: ! ~0 ~1 ~own9 !
+own.map.letfor 10: ~0 ~1 ~own9 
+gives.map.mutg 0: ! ~1 ~gives9 ~0 !
+gives.map.mutg 1: ! ~22 ~1 ~gives9 ~0 !
+gives.map.mutg 2: ~22 ! ~1 ~gives9 ~0 !
+gives.map.mutg 3: ~22 ! ~1 ~gives9 ~0 !
+gives.map.mutg 4: ~22 ! ~21 ~1 ~gives9 ~0 !
+gives.map.mutg 5: ~22 ~21 ! ~1 ~gives9 ~0 !
+gives.map.mutg 6: ~22 ~21 ! ~1 ~gives9 ~0 !
+gives.map.mutg 7: ~22 ~21 ! ~20 ~1 ~gives9 ~0 !
+gives.map.mutg 8: ~22 ~21 ~20 ! ~1 ~gives9 ~0 !
+gives.map.mutg 9: ~22 ~21 ~20 ! ~1 ~gives9 ~0 !
+gives.map.mutg 10: ~22 ~21 ~20 ~1 ~gives9 | ~0 
+deque.map.boxg 0: ! ~21 ~0 ~1 ~22 ~23 !
+deque.map.boxg 1: ~21 ! ~0 ~1 ~22 ~23 !
+deque.map.boxg 2: ~21 ! ~22 ~0 ~1 ~23 !
+deque.map.boxg 3: ~21 ~22 ! ~0 ~1 ~23 !
+deque.map.boxg 4: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.boxg 5: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.boxg 6: ~21 ~22 ~23 ~0 ~1 
+own.map.maxkey0 0: ! ~own9 ~1 ~0 !
+own.map.maxkey0 1: ! ~own9 ~1 ~0 !
+own.map.maxkey0 2: ! ~0 ~1 ~own9 !
+own.map.maxkey0 3: ! ~0 ~1 ~own9 !
+own.map.maxkey0 4: ! ~0 ~1 ~own9 !
+own.map.maxkey0 5: ! ~0 ~1 ~own9 !
+own.map.maxkey0 6: ! ~0 ~1 ~own9 !
+own.map.maxkey0 7: ~0 ~1 ~own9 
+gives.map.pass 0: ! ~0 ~1 ~gives9 !
+gives.map.pass 1: ! ~22 ~0 ~1 ~gives9 !
+gives.map.pass 2: ~22 ! ~0 ~1 ~gives9 !
+gives.map.pass 3: ~22 ! ~0 ~1 ~gives9 !
+gives.map.pass 4: ~22 ! ~21 ~0 ~1 ~gives9 !
+gives.map.pass 5: ~22 ~21 ! ~0 ~1 ~gives9 !
+gives.map.pass 6: ~22 ~21 ! ~0 ~1 ~gives9 !
+gives.map.pass 7: ~22 ~21 ! ~20 ~0 ~1 ~gives9 !
+gives.map.pass 8: ~22 ~21 ~20 ! ~0 ~1 ~gives9 !
+gives.map.pass 9: ~22 ~21 ~20 ! ~0 ~1 ~gives9 !
+gives.map.pass 10: ~22 ~21 ~20 ~0 ~1 ~gives9 
+deque.map.then 0: ! ~21 ~1 ~22 ~23 !
+deque.map.then 1: ~21 ! ~22 ~1 ~23 !
+deque.map.then 2: ~21 ~22 ! ~23 ~1 !
+deque.map.then 3: ~21 ~22 ~23 ~1 after 
+empty.fuse.peeked.fold 0: ~0 ~60 
+from_fn.enumerate.filter_map.Vec 0: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 1: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 2: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 3: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 4: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 5: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 6: ! ~8 ~2 !
+from_fn.enumerate.filter_map.Vec 7: ~8 ~2 
+vec.peekable.box.HashMap 0: ~21 ~22 ~23 
+set.started.keep.eq 0: ! ~own6 ~0 ~2 !
+set.started.keep.eq 1: ! ~own6 ~0 ~2 !
+set.started.keep.eq 2: ! ~own6 ~0 ~2 !
+set.started.keep.eq 3: ! ~own6 ~0 ~2 !
+set.started.keep.eq 4: ! ~own6 ~0 ~2 !
+set.started.keep.eq 5: ! ~own6 ~0 ~2 !
+set.started.keep.eq 6: ~own6 ~0 ~2 
+dyn.flat_deep.find_map 0: ! ~0 ~own9 ~2 !
+dyn.flat_deep.find_map 1: ! ~0 ~own9 ~2 !
+dyn.flat_deep.find_map 2: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 3: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 4: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 5: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 6: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 7: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 8: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 9: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 10: ! ~0 ~own9 ~2 ~own2 ~52 !
+dyn.flat_deep.find_map 11: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 12: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 13: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 14: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 15: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 16: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 17: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 18: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 19: ~own2 ~52 ! ~0 ~own9 ~2 ~own1 ~52 !
+dyn.flat_deep.find_map 20: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 21: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 22: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 23: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 24: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 25: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 26: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 27: ~own2 ~52 ~own1 ~52 ! ~0 ~own9 ~2 ~own0 ~52 !
+dyn.flat_deep.find_map 28: ~own2 ~52 ~own1 ~52 ~own9 ~2 ~own0 ~52 ~0 
+empty.flat_map.chain.Vec 0: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 1: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 2: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 3: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 4: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 5: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 6: ~1 ! ~own7 ~2 !
+empty.flat_map.chain.Vec 7: ~1 ~own7 ~2 
+arr.skip_while.intoref.last 0: ! ~21 ~22 ~23 ~1 !
+arr.skip_while.intoref.last 1: ~21 ~22 ~1 ~23 
+range.BoxS 0: 
+vecu.scan.scan.Result 0: ! ~1 ~31 ~2 ~32 !
+vecu.scan.scan.Result 1: ! ~1 ~31 ~2 ~32 !
+vecu.scan.scan.Result 2: ! ~1 ~31 ~2 ~32 !
+vecu.scan.scan.Result 3: ~1 ~31 ~2 ~32 
+vecu.flat_map.flat_vec.all 0: ! ~0 ~1 ~2 !
+vecu.flat_map.flat_vec.all 1: ! ~0 ~1 ~own0 ~2 !
+vecu.flat_map.flat_vec.all 2: ! ~0 ~1 ~own0 ~2 !
+vecu.flat_map.flat_vec.all 3: ! ~0 ~1 ~own0 ~2 !
+vecu.flat_map.flat_vec.all 4: ! ~0 ~1 ~own0 ~2 !
+vecu.flat_map.flat_vec.all 5: ! ~0 ~1 ~own0 ~2 !
+vecu.flat_map.flat_vec.all 6: ~own0 ! ~0 ~1 ~own1 ~2 !
+vecu.flat_map.flat_vec.all 7: ~own0 ! ~0 ~1 ~own1 ~2 !
+vecu.flat_map.flat_vec.all 8: ~own0 ! ~0 ~1 ~own1 ~2 !
+vecu.flat_map.flat_vec.all 9: ~own0 ! ~0 ~1 ~own1 ~2 !
+vecu.flat_map.flat_vec.all 10: ~own0 ! ~0 ~1 ~own1 ~2 !
+vecu.flat_map.flat_vec.all 11: ~own0 ~own1 ! ~0 ~1 ~own2 ~2 !
+vecu.flat_map.flat_vec.all 12: ~own0 ~own1 ! ~0 ~1 ~own2 ~2 !
+vecu.flat_map.flat_vec.all 13: ~own0 ~own1 ! ~0 ~1 ~own2 ~2 !
+vecu.flat_map.flat_vec.all 14: ~own0 ~own1 ! ~0 ~1 ~own2 ~2 !
+vecu.flat_map.flat_vec.all 15: ~own0 ~own1 ~own2 ~0 ~1 ~2 
+deque.map.peekable.find_map 0: ! ~21 ~0 ~22 ~23 ~1 !
+deque.map.peekable.find_map 1: ~21 ! ~0 ~22 ~23 ~1 !
+deque.map.peekable.find_map 2: ~21 ! ~22 ~0 ~23 ~1 !
+deque.map.peekable.find_map 3: ~21 ~22 ! ~0 ~23 ~1 !
+deque.map.peekable.find_map 4: ~21 ~22 ! ~23 ~0 ~1 !
+deque.map.peekable.find_map 5: ~21 ~22 ~23 ! ~0 ~1 !
+deque.map.peekable.find_map 6: ~21 ~22 ~23 ~0 ~1 
+opt.skip.max 0: ~21 
+opt.inspect.skip.unzip 0: ! ~21 ~1 !
+opt.inspect.skip.unzip 1: ~21 ~1 
+deque.box.skip9.VecDeque 0: ~21 ~22 ~23 
+succ.box.flat_map.max_by 0: ! ~0 ~8 ~2 !
+succ.box.flat_map.max_by 1: ! ~0 ~8 ~2 !
+succ.box.flat_map.max_by 2: ! ~0 ~8 ~2 ~own1 !
+succ.box.flat_map.max_by 3: ! ~own1 ~0 ~8 ~2 !
+succ.box.flat_map.max_by 4: ~own1 ! ~2 ~8 ~0 !
+succ.box.flat_map.max_by 5: ~own1 ! ~2 ~8 ~0 !
+succ.box.flat_map.max_by 6: ~own1 ! ~own2 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 7: ~own1 ! ~own2 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 8: ~own1 ! ~own2 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 9: ~own1 ~own2 ! ~2 ~8 ~0 !
+succ.box.flat_map.max_by 10: ~own1 ~own2 ! ~2 ~8 ~0 !
+succ.box.flat_map.max_by 11: ~own1 ~own2 ! ~own3 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 12: ~own1 ~own2 ! ~own3 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 13: ~own1 ~own2 ! ~own3 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 14: ~own1 ~own2 ~own3 ! ~2 ~8 ~0 !
+succ.box.flat_map.max_by 15: ~own1 ~own2 ~own3 ! ~2 ~8 ~0 !
+succ.box.flat_map.max_by 16: ~own1 ~own2 ~own3 ! ~own4 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 17: ~own1 ~own2 ~own3 ! ~own4 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 18: ~own1 ~own2 ~own3 ! ~own4 ~2 ~8 ~0 !
+succ.box.flat_map.max_by 19: ~own1 ~own2 ~own3 ~own4 ~2 ~8 ~0 
+empty.map.fuse.find 0: ~0 ~1 
+own.startedb.zip.any 0: ! ~own9 ~0 ~2 !
+own.startedb.zip.any 1: ! ~0 ~own9 ~own7 ~2 !
+own.startedb.zip.any 2: ! ~0 ~own9 ~own7 ~2 !
+own.startedb.zip.any 3: ! ~0 ~own9 ~own7 ~2 !
+own.startedb.zip.any 4: ! ~0 ~own9 ~own7 ~2 !
+own.startedb.zip.any 5: ~0 ~own9 ~own7 ~2 
+set.intoref.reduce 0: ! ~0 !
+set.intoref.reduce 1: ! ~0 !
+set.intoref.reduce 2: ~0 
+slice.flat_vec.take_while.maxkey0 0: ! ~1 ~2 ~0 !
+slice.flat_vec.take_while.maxkey0 1: ! ~1 ~2 ~0 !
+slice.flat_vec.take_while.maxkey0 2: ! ~0 ~1 ~2 !
+slice.flat_vec.take_while.maxkey0 3: ! ~0 ~1 ~2 !
+slice.flat_vec.take_while.maxkey0 4: ~0 ~1 ~2 
+dyn.cycle.fuse.for 0: ! ~own9 ~1 !
+dyn.cycle.fuse.for 1: ! ~own9 ~1 !
+dyn.cycle.fuse.for 2: ! ~own9 ~1 !
+dyn.cycle.fuse.for 3: ! ~own9 ~1 !
+dyn.cycle.fuse.for 4: ~own9 ~1 
+once.peeked.rev.pass 0: ! ~21 ~0 !
+once.peeked.rev.pass 1: ~21 ~0 
+from_fn.keep.peekable.Result 0: ! ~8 ~1 !
+from_fn.keep.peekable.Result 1: ! ~8 ~1 !
+from_fn.keep.peekable.Result 2: ~8 ~1 
+gives.by_ref.mapD.BoxS 0: ! ~2 ~gives9 !
+gives.by_ref.mapD.BoxS 1: ! ~22 ~2 ~gives9 !
+gives.by_ref.mapD.BoxS 2: ~22 ! ~2 ~62 ~gives9 !
+gives.by_ref.mapD.BoxS 3: ~22 ! ~21 ~2 ~62 ~gives9 !
+gives.by_ref.mapD.BoxS 4: ~22 ~21 ! ~2 ~62 ~61 ~gives9 !
+gives.by_ref.mapD.BoxS 5: ~22 ~21 ! ~20 ~2 ~62 ~61 ~gives9 !
+gives.by_ref.mapD.BoxS 6: ~22 ~21 ~20 ! ~2 ~62 ~61 ~60 ~gives9 !
+gives.by_ref.mapD.BoxS 7: ~22 ~21 ~20 ~2 ~62 ~61 ~60 ~gives9 
+opt.cloned.peekable.sum 0: ~21 
+opt.take.started.max_by_keyD 0: ~21 ~0 
+deque.skip9.skip.VecDeque 0: ~21 ~22 ~23 
+arr.map_while.skip.is_sorted_by 0: ! ~21 ~0 ~22 ~23 ~1 !
+arr.map_while.skip.is_sorted_by 1: ~21 ! ~22 ~0 ~23 ~1 !
+arr.map_while.skip.is_sorted_by 2: ~21 ~22 ~0 ~23 ~1 
+slice.filter_map.mapD.max 0: ! ~1 ~2 !
+slice.filter_map.mapD.max 1: ! ~1 ~2 !
+slice.filter_map.mapD.max 2: ! ~1 ~2 !
+slice.filter_map.mapD.max 3: ~41 ! ~1 ~2 !
+slice.filter_map.mapD.max 4: ~41 ~1 ~2 
+drain.chain2.filter.HashMap 0: ~21 ! ~22 ~23 ~2 ~1 ~51 !
+drain.chain2.filter.HashMap 1: ~21 ~22 ! ~23 ~2 ~1 ~51 !
+drain.chain2.filter.HashMap 2: ~21 ~22 ~23 ! ~2 ~1 ~51 !
+drain.chain2.filter.HashMap 3: ~21 ~22 ~23 ! ~1 ~51 ~2 !
+drain.chain2.filter.HashMap 4: ~21 ~22 ~23 ! ~1 ~51 ~2 !
+drain.chain2.filter.HashMap 5: ~21 ~22 ~23 ! ~1 ~51 ~2 !
+drain.chain2.filter.HashMap 6: ~21 ~22 ~23 ! ~1 ~51 ~2 !
+drain.chain2.filter.HashMap 7: ~21 ~22 ~23 ~1 ~51 ~2 
+once.rev.cycle.rfind 0: ~2 ! ~0 ~21 !
+once.rev.cycle.rfind 1: ~2 ~21 ! ~0 !
+once.rev.cycle.rfind 2: ~2 ~21 ~0 
+gives.dyn.step_by.BoxS 0: ! ~gives9 !
+gives.dyn.step_by.BoxS 1: ! ~gives9 ~22 !
+gives.dyn.step_by.BoxS 2: ~21 ! ~gives9 ~22 !
+gives.dyn.step_by.BoxS 3: ~21 ! ~gives9 ~22 ~20 !
+gives.dyn.step_by.BoxS 4: ~21 ~gives9 ~22 ~20 
+range.skip_while.zip.partition 0: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 1: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 2: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 3: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 4: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 5: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 6: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 7: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 8: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 9: ! ~0 ~1 ~own7 ~2 !
+range.skip_while.zip.partition 10: ~0 ~1 ~own7 ~2 
+slice.by_ref.peekable.sum 0: 
+gives.zip.take9.sum 0: ! ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 1: ! ~22 ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 2: ! ~22 ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 3: ~22 ! ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 4: ~22 ! ~21 ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 5: ~22 ! ~21 ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 6: ~22 ~21 ! ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 7: ~22 ~21 ! ~20 ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 8: ~22 ~21 ! ~20 ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 9: ~22 ~21 ~20 ! ~gives9 ~own7 ~1 !
+gives.zip.take9.sum 10: ~22 ~21 ~20 ~gives9 ~own7 ~1 
+from_fn.scan.peeked.try_for_each 0: ! ~8 ~1 ~31 ~0 !
+from_fn.scan.peeked.try_for_each 1: ! ~8 ~1 ~31 ~0 !
+from_fn.scan.peeked.try_for_each 2: ! ~0 ~8 ~1 ~31 !
+from_fn.scan.peeked.try_for_each 3: ! ~0 ~8 ~1 ~31 !
+from_fn.scan.peeked.try_for_each 4: ! ~0 ~8 ~1 ~31 !
+from_fn.scan.peeked.try_for_each 5: ~0 ~8 ~1 ~31 
+succ.skip9.box.String 0: ! ~8 !
+succ.skip9.box.String 1: ! ~8 !
+succ.skip9.box.String 2: ! ~8 !
+succ.skip9.box.String 3: ! ~8 !
+succ.skip9.box.String 4: ~8 
+deque.box.chain2.sum 0: ~21 ~22 ~23 ! ~2 ~52 !
+deque.box.chain2.sum 1: ~21 ~22 ~23 ! ~2 ~52 !
+deque.box.chain2.sum 2: ~21 ~22 ~23 ~2 ~52 

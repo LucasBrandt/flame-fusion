@@ -249,6 +249,7 @@ pub struct Gen {
     std_args: HashSet<usize>, // what is handed to a function: no `impl Iterator` comes of that
     pub own_iters: bool, // the program has iterators of its own
     pub own_ways: bool, // some iterator of the program's has a `fold` of its own, or another of WAYS
+    pub owning_iters: bool, // some iterator is given a closure that may own something
     asks_error: bool, // some error's real type matters
     pub any_drop: bool, // something in this program notices when it is dropped
     counts: bool,   // reference counts are observable
@@ -1446,7 +1447,8 @@ impl Gen {
     fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> String {
         if op == "*" {
             if self.is_boxed(inner) {
-                return self.hold(inner);
+                let s = self.hold(inner);
+                return self.unhoused(s, e);
             }
             let live = std::mem::replace(&mut self.live, false) || self.cx.low && self.written.contains(&e.id) && is_mark(&self.exact_ty(inner), "*ptr");
             let s = self.hold(inner);

@@ -402,7 +402,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   an `iterated` (`iter_glue`) that makes a `Rust::OwnIter` (runtime/folds.rb), which knows what those are called; a `fold` is compiled once for all,
   for a `()`, as it cannot tell what it folds into. `lend`, `on_loan` (by_ref), `housed` (a `Box<T>`) and `boxed` (a `Box<dyn Iterator>`) say what is around it.
   What Ruby could not find out is refused (`unseen_ways`): `ne` with an `eq` of its own, or a `sum` of its own behind an `impl Iterator`.
-  Closures that own something go before the iterator that they are folded with: runtime/closures.rb.
+  Closures that own something, the adapters' and the one that `for_each` or `fold` gets, go into one that std drops before the iterator that it
+  folds; which of them goes first depends on the adapter. runtime/closures.rb knows that, and is there only if some adapter is given such a closure
+  (`"held closures"`). What makes one item at most (`Some(x)`, `once(x)`) is folded otherwise in a flat_map: `one_shot` in src/codegen/methods.rs.
   In doubt, write all adapters times all consumers into one program and compare: that is how these were found.
 - Everything `{}` and `{:?}` print goes through `Rust::Formatter` in the runtime, a port of core::fmt.
   `write!` is a plain interpolated string unless the program could tell (`Gen::streams`: it has its
@@ -645,15 +647,15 @@ forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`.
 
 Each with a program that shows it. Take one out when it is fixed.
 
-- An iterator that is used up drops its closures and itself in another order where one of them owns something with a destructor, if the
-  closure is the one that `for_each`, `reduce` or `fold` got, or if there is a `chain`, `flatten`, `peekable` or `fuse` in between:
-  `it.map(f).for_each(g)` drops g, f and it with rustc, and f, it, g here.
 - How often a HashMap asks the `hash` and `eq` of its keys, if those can be heard (they print or count). std hashes once for each call, and all keys that
   are there when the table grows: 1 + 3 for the 4th key, 1 + 7 for the 8th, 1 + 14 for the 15th. Here `insert` takes 2 (3 if the key is there),
   `entry(k).or_insert(..)` 4 or 5, `clone` one for each key (std: none), and Ruby's table hashes all of them again at the 9th key instead. A HashSet
   asks once. To be exact would take std's table itself: 400 times `remove` and `insert` on 28 keys took 854, 881 or 908 with rustc, from run to run.
 - A RefCell that is found mutably borrowed when std clones it in passing blames the line in std in most cases (`clone_place`, `Gen::dup_block_at`,
   `ClonedCells`), but whoever called for it in `clone_from`, `extend_from_within`, `concat`, `Rc::<[T]>::from`, and when a closure or an owning iterator is cloned.
+- An `iter::once(x)` in a flat_map or flatten is known by how it is written (`one_shot`). If it comes out of a variable or a function of the
+  program's, the closure that `for_each` or `fold` got goes after that of the flat_map, and not before it:
+  `it.flat_map(move |x| { let o = once(x); f(); o }).for_each(g)`.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.

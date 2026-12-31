@@ -19,9 +19,26 @@ module Rust
     # (What is folded into is a `()`: the block has the real thing.)
     def fold_each(&f) = @own[:fold] ? give(:fold, nil, folder(f)) : super
     def back_each(&f) = @by_value && @own[:rfold] ? give(:rfold, nil, folder(f)) : super
-    # What the program's method drops with it is what the adapters have put into it: see `let_go`.
-    def folder(f) = Rust.owning(->(_, x) { f.(x); nil }) { Rust.in_spite(@held || [], &:close) }
-    def closing(held) = @held = held
+    # What the program's method drops with it is what the adapters have put into it: see runtime/closures.rb. Should that be because
+    # of a panic in there, what it has so far goes first.
+    def folder(f)
+      was = $!
+      Rust.owning(->(_, x) { f.(x); nil }) do
+        @undo&.call unless was.equal?($!)
+        Rust.drop_each(@held || [])
+      end
+    end
+
+    def use_up(undo = nil, &)
+      @undo = undo && -> { f, undo = undo, nil; f&.call }
+      super(@undo, &)
+    end
+
+    def folded(held, back, undo, &)
+      @held, @undo = held, undo
+      super
+    end
+
     def folding_back = @by_value = true
     def for_each(&f) = @own[:for_each] ? give(:for_each, f) : super
     def count = @own[:count] ? give(:count) : super
@@ -56,6 +73,9 @@ module Rust
 
   # A `Box<Counter>`. (What `boxed` makes is a `Box<dyn Iterator>`, whose `last` goes by `next`.)
   class Housed < Boxed
+    def fused? = @it.fused?
+    def flat? = !!@it&.flat?
+    def unhoused = @it
     def last = @it.last
   end
 
@@ -71,6 +91,7 @@ module Rust
   class Iter
     def on_loan = OnLoan.new(self).tap { |it| it.owned = @owned }
     def housed = Housed.new(self).tap { |it| it.owned = @owned }
+    def unhoused = self
 
     def one_by_one
       until DONE.equal?(x = pull)
@@ -128,13 +149,11 @@ module Rust
   end
 
   class Filter
-    def each(&) = @it.choosy? ? one_by_one(&) : @it.each { |x| test(x) ? yield(x) : toss(x) }
     def pull = @it.choosy? ? through(@it).find(&tester).unwrap_or(DONE) : try_each { |x| return x }.then { DONE }
     def pull_back = @it.choosy? ? through(@it).rfind(&tester).unwrap_or(DONE) : back_each { |x| return x }.then { DONE }
   end
 
   class FilterMap
-    def each(&) = @it.choosy? ? one_by_one(&) : try_each(&)
     def pull = @it.choosy? ? @it.find_map(&@f).unwrap_or(DONE) : try_each { |x| return x }.then { DONE }
   end
 
@@ -148,8 +167,7 @@ module Rust
       n = 0
       front, @front = @front, nil
       n += front.count if front
-      @it.fold_each { |x| n += outer(x).count }
-      @it.release
+      @it.use_up { |x| n += outer(x).count }
       rear, @rear = @rear, nil
       n += rear.count if rear
       n
